@@ -3,7 +3,7 @@ package ai.hybrid.commandcenter.ui
 import android.content.Context
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -29,11 +29,11 @@ object NexusColors {
     val ElevatedSurface: Color get() = Cyber.PanelHigh
 
     // HUD layers (accent-tinted, translucent over the backdrop)
-    val GlassFillTop: Color get() = Cyber.Cyan.copy(alpha = 0.08f)
+    val GlassFillTop: Color get() = Cyber.Cyan.copy(alpha = 0.025f)
     val GlassFillBottom = Color(0x05000000)
-    val GlassBorderTop: Color get() = Cyber.Cyan.copy(alpha = 0.40f)
-    val GlassBorderBottom: Color get() = Cyber.Cyan.copy(alpha = 0.08f)
-    val Hairline: Color get() = Cyber.Cyan.copy(alpha = 0.14f)
+    val GlassBorderTop: Color get() = Cyber.Cyan.copy(alpha = 0.16f)
+    val GlassBorderBottom: Color get() = Cyber.Cyan.copy(alpha = 0.05f)
+    val Hairline: Color get() = Cyber.Cyan.copy(alpha = 0.10f)
 
     // Text
     val TextPrimary: Color get() = Cyber.Text
@@ -55,10 +55,10 @@ object NexusColors {
 
 object NexusBrushes {
     /** Primary action: primary through tertiary into secondary. */
-    val Primary: Brush get() = Brush.linearGradient(listOf(Cyber.Cyan, Cyber.Violet, Cyber.Magenta))
+    val Primary: Brush get() = Brush.linearGradient(listOf(Cyber.Cyan, Cyber.Cyan.copy(alpha = 0.88f)))
 
     /** Cool accent: primary into tertiary. */
-    val Cool: Brush get() = Brush.linearGradient(listOf(Cyber.Cyan, Cyber.Violet))
+    val Cool: Brush get() = Brush.linearGradient(listOf(Cyber.Cyan, Cyber.Violet.copy(alpha = 0.82f)))
 
     /** Wordmark of the current theme. */
     val Wordmark: Brush get() = Cyber.Wordmark
@@ -77,11 +77,11 @@ object NexusShapes {
     val PanelRadius = 14.dp
     val SheetRadius = 18.dp
 
-    val Control = CutCornerShape(topStart = ControlRadius, topEnd = 0.dp, bottomEnd = ControlRadius, bottomStart = 0.dp)
-    val Card = CutCornerShape(topStart = CardRadius, topEnd = 0.dp, bottomEnd = CardRadius, bottomStart = 0.dp)
-    val Panel = CutCornerShape(topStart = PanelRadius, topEnd = 0.dp, bottomEnd = PanelRadius, bottomStart = 0.dp)
-    val Sheet = CutCornerShape(topStart = SheetRadius, topEnd = 0.dp, bottomEnd = SheetRadius, bottomStart = 0.dp)
-    val Pill = CutCornerShape(7.dp)
+    val Control = RoundedCornerShape(ControlRadius)
+    val Card = RoundedCornerShape(CardRadius)
+    val Panel = RoundedCornerShape(PanelRadius)
+    val Sheet = RoundedCornerShape(SheetRadius)
+    val Pill = RoundedCornerShape(50.dp)
 }
 
 object NexusSpacing {
@@ -110,7 +110,7 @@ enum class EffectsMode(val id: String, val title: String) {
     EXPERIMENTAL("experimental", "Ярко");
 
     companion object {
-        fun byId(id: String?): EffectsMode = entries.firstOrNull { it.id == id } ?: EXPERIMENTAL
+        fun byId(id: String?): EffectsMode = entries.firstOrNull { it.id == id } ?: SUBTLE
     }
 }
 

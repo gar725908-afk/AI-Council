@@ -85,7 +85,7 @@ fun CyberBackdrop(
     val theme = ThemeState.theme
     val vivid = mode == EffectsMode.EXPERIMENTAL
     val cityAlpha by animateFloatAsState(
-        when (scene) { BackdropScene.CITY -> 1f; BackdropScene.DIM -> 0.38f; BackdropScene.PLAIN -> 0.0f },
+        when (scene) { BackdropScene.CITY -> 0.14f; BackdropScene.DIM -> 0.045f; BackdropScene.PLAIN -> 0.0f },
         tween(NexusMotion.PANEL * 2), label = "city"
     )
     val clock = if (vivid) {
@@ -109,10 +109,10 @@ fun CyberBackdrop(
             val w = size.width
             val h = size.height
             val base = Brush.verticalGradient(
-                0f to Color(0xFF02040A),
-                0.45f to Color(0xFF040A18),
-                0.62f to Color(0xFF0A0A22),
-                1f to Color(0xFF05030E)
+                0f to Color(0xFF0A0A0F),
+                0.45f to Color(0xFF101018),
+                0.62f to Color(0xFF15151F),
+                1f to Color(0xFF0A0A0F)
             )
             val scan = Path().apply {
                 var y = 0f
@@ -127,8 +127,8 @@ fun CyberBackdrop(
                     NexusTheme.NEON_CITY -> {
                         drawRect(base)
                         pool(Offset(w * 0.08f, h * 0.06f), w * 0.95f, accent, 0.13f)
-                        pool(Offset(w * 0.98f, h * 0.30f), w * 0.70f, Cyber.Violet, 0.12f)
-                        pool(Offset(w * 0.75f, h * 0.98f), w * 0.95f, Cyber.Magenta, 0.12f)
+                        pool(Offset(w * 0.98f, h * 0.30f), w * 0.70f, Cyber.Violet, 0.035f)
+                        pool(Offset(w * 0.75f, h * 0.98f), w * 0.95f, Cyber.Magenta, 0.025f)
                         if (cityAlpha > 0.01f) {
                             drawCity(buildings, h * 0.70f, cityAlpha)
                             drawGrid(h * 0.70f, cityAlpha, drift)
@@ -142,11 +142,11 @@ fun CyberBackdrop(
                         sceneAlpha = cityAlpha, t = t, vivid = vivid
                     )
                 }
-                drawPath(scan, Color.Black.copy(alpha = if (theme == NexusTheme.COSMOS) 0.05f else 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+                drawPath(scan, Color.Black.copy(alpha = if (theme == NexusTheme.COSMOS) 0.015f else 0.025f), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
                 drawRect(
                     Brush.radialGradient(
                         0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.55f),
+                        1f to Color.Black.copy(alpha = 0.40f),
                         center = Offset(w / 2f, h * 0.45f),
                         radius = maxOf(w, h) * 0.75f
                     )

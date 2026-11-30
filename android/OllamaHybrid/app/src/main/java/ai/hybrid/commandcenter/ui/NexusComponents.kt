@@ -79,10 +79,10 @@ private fun DrawScope.drawAurora() {
     }
     val w = size.width
     val h = size.height
-    pool(Offset(w * 0.10f, h * 0.02f), w * 0.95f, NexusColors.NeonViolet, 0.26f)
-    pool(Offset(w * 1.00f, h * 0.16f), w * 0.80f, NexusColors.NeonCyan, 0.13f)
-    pool(Offset(w * 0.30f, h * 0.70f), w * 0.90f, Color(0xFF3B2A9F), 0.12f)
-    pool(Offset(w * 0.85f, h * 1.02f), w * 0.95f, NexusColors.NeonMagenta, 0.10f)
+    pool(Offset(w * 0.10f, h * 0.02f), w * 0.95f, NexusColors.NeonViolet, 0.06f)
+    pool(Offset(w * 1.00f, h * 0.16f), w * 0.80f, NexusColors.NeonCyan, 0.04f)
+    pool(Offset(w * 0.30f, h * 0.70f), w * 0.90f, Color(0xFF3B2A9F), 0.035f)
+    pool(Offset(w * 0.85f, h * 1.02f), w * 0.95f, NexusColors.NeonMagenta, 0.02f)
 }
 
 /**
@@ -91,24 +91,10 @@ private fun DrawScope.drawAurora() {
  * gradient hairline and — on chamfered panels — lit chamfer accents.
  */
 fun Modifier.glass(shape: Shape = NexusShapes.Card, accent: Color? = null): Modifier {
-    val cut = when {
-        shape === NexusShapes.Card -> NexusShapes.CardRadius
-        shape === NexusShapes.Panel -> NexusShapes.PanelRadius
-        shape === NexusShapes.Sheet -> NexusShapes.SheetRadius
-        else -> null
-    }
-    val lit = accent ?: NexusColors.NeonCyan
     return this
-        .then(
-            if (cut != null) Modifier.drawWithContent {
-                drawContent()
-                drawChamferAccents(lit, cut.toPx(), alpha = if (accent != null) 1f else 0.75f)
-            } else Modifier
-        )
         .clip(shape)
-        .background(Color(0xE0060C19))
-        .background(NexusBrushes.GlassFill)
-        .border(1.dp, if (accent != null) NexusBrushes.accentBorder(accent) else NexusBrushes.GlassBorder, shape)
+        .background(Color(0xF4161A22))
+        .border(1.dp, if (accent != null) accent.copy(alpha = 0.20f) else NexusColors.Hairline, shape)
 }
 
 @Composable
@@ -167,7 +153,7 @@ fun IconBadge(@DrawableRes icon: Int, accent: Color, modifier: Modifier = Modifi
             .background(
                 Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.06f)))
             )
-            .border(1.dp, accent.copy(alpha = 0.55f), HudShapes.chamfer(size * 0.22f)),
+            .border(1.dp, accent.copy(alpha = 0.20f), HudShapes.chamfer(size * 0.22f)),
         contentAlignment = Alignment.Center
     ) {
         NexIcon(icon, tint = accent, size = size * 0.5f)
@@ -190,7 +176,7 @@ fun PrimaryButton(
     val shape = NexusShapes.Control
     Row(
         modifier
-            .then(if (enabled) Modifier.shadow(10.dp, shape, ambientColor = glow, spotColor = glow) else Modifier)
+            .then(if (enabled) Modifier.shadow(2.dp, shape, ambientColor = glow.copy(alpha = 0.18f), spotColor = glow.copy(alpha = 0.18f)) else Modifier)
             .clip(shape)
             .background(if (enabled) brush else SolidColor(NexusColors.ElevatedSurface))
             .clickable(enabled = enabled, onClick = onClick)
@@ -200,7 +186,7 @@ fun PrimaryButton(
     ) {
         val content = if (enabled) Cyber.OnNeon else NexusColors.TextMuted
         if (icon != null) NexIcon(icon, tint = content, size = 18.dp)
-        Text(text.uppercase(), style = CyberText.Button, color = content, maxLines = 1)
+        Text(text, style = CyberText.Button, color = content, maxLines = 1)
     }
 }
 

@@ -38,14 +38,14 @@ data class ThemePalette(
  */
 enum class NexusTheme(val id: String, val title: String, val glyph: String, val tagline: String, val palette: ThemePalette) {
     NEON_CITY(
-        "neon", "Неон-город", "ネオン", "Ночной мегаполис, неон и сетка до горизонта",
+        "neon", "NEXUS Signature", "NX", "Обсидиан, титан и сдержанное золото",
         ThemePalette(
-            void = Color(0xFF02040A), night = Color(0xFF050A16), panel = Color(0xFF09101F), panelHigh = Color(0xFF0F1830),
-            primary = Color(0xFF00E5FF), primarySoft = Color(0xFF8AF5FF), secondary = Color(0xFFFF2E97),
-            tertiary = Color(0xFF8F6BFF), highlight = Color(0xFFFCEE0A),
-            text = Color(0xFFEAF6FF), textDim = Color(0xFF93A7C4), textFaint = Color(0xFF56667F),
-            onNeon = Color(0xFF00141A),
-            wordmark = listOf(Color(0xFFCFFCFF), Color(0xFF00E5FF), Color(0xFFB98CFF), Color(0xFFFF2E97))
+            void = Color(0xFF0A0A0F), night = Color(0xFF12121A), panel = Color(0xFF1A1A26), panelHigh = Color(0xFF22223A),
+            primary = Color(0xFFC9A060), primarySoft = Color(0xFFE8D2A0), secondary = Color(0xFFB8A8FF),
+            tertiary = Color(0xFF00A7B8), highlight = Color(0xFFE8A030),
+            text = Color(0xFFF0EDE6), textDim = Color(0xFFA8A4B8), textFaint = Color(0xFF6E6A7E),
+            onNeon = Color(0xFF171820),
+            wordmark = listOf(Color(0xFFF0EDE6), Color(0xFFE8D2A0), Color(0xFFC9A060))
         )
     ),
     COSMOS(
@@ -86,7 +86,7 @@ object ThemeState {
     var theme: NexusTheme by mutableStateOf(NexusTheme.NEON_CITY)
 
     /** The live ring around the front camera; on by default, the owner can turn it off. */
-    var cameraRing: Boolean by mutableStateOf(true)
+    var cameraRing: Boolean by mutableStateOf(false)
         private set
 
     val palette: ThemePalette get() = theme.palette
@@ -94,7 +94,7 @@ object ThemeState {
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         theme = NexusTheme.byId(prefs.getString(KEY, null))
-        cameraRing = prefs.getBoolean(RING, true)
+        cameraRing = prefs.getBoolean(RING, false)
     }
 
     fun saveCameraRing(context: Context, enabled: Boolean) {

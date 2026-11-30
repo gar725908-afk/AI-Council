@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -80,9 +80,9 @@ object Cyber {
     val Yellow: Color get() = p.highlight
 
     // Signals mean the same in every theme.
-    val Green = Color(0xFF2BFF9A)
-    val Amber = Color(0xFFFFB547)
-    val Red = Color(0xFFFF3B5C)
+    val Green = Color(0xFF4ADE80)
+    val Amber = Color(0xFFE8A030)
+    val Red = Color(0xFFCF4A4A)
 
     val Text: Color get() = p.text
     val TextDim: Color get() = p.textDim
@@ -111,27 +111,27 @@ val MonoFamily = FontFamily(
 object CyberText {
     val Wordmark: TextStyle get() = TextStyle(
         fontFamily = Exo2Family, fontWeight = FontWeight.ExtraBold,
-        fontSize = 22.sp, letterSpacing = 6.sp, brush = Cyber.Wordmark
+        fontSize = 21.sp, letterSpacing = 3.sp, brush = Cyber.Wordmark
     )
     val Hero: TextStyle get() = TextStyle(
         fontFamily = Exo2Family, fontWeight = FontWeight.Bold,
-        fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = 2.sp, brush = Cyber.Wordmark
+        fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = 0.4.sp, brush = Cyber.Wordmark
     )
     val Title = TextStyle(
         fontFamily = Exo2Family, fontWeight = FontWeight.Bold,
-        fontSize = 18.sp, lineHeight = 22.sp, letterSpacing = 1.5.sp
+        fontSize = 18.sp, lineHeight = 23.sp, letterSpacing = 0.4.sp
     )
     val Heading = TextStyle(
         fontFamily = Exo2Family, fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp, lineHeight = 19.sp, letterSpacing = 0.6.sp
+        fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.2.sp
     )
     val Button = TextStyle(
         fontFamily = Exo2Family, fontWeight = FontWeight.Bold,
-        fontSize = 14.sp, letterSpacing = 1.4.sp
+        fontSize = 14.sp, letterSpacing = 0.2.sp
     )
     val Label = TextStyle(
-        fontFamily = MonoFamily, fontWeight = FontWeight.Medium,
-        fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp
+        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium,
+        fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.2.sp
     )
     val Mono = TextStyle(
         fontFamily = MonoFamily, fontWeight = FontWeight.Normal,
@@ -141,7 +141,7 @@ object CyberText {
 
 object HudShapes {
     /** Two opposite chamfers: the signature HUD panel silhouette. */
-    fun chamfer(cut: Dp) = CutCornerShape(topStart = cut, topEnd = 0.dp, bottomEnd = cut, bottomStart = 0.dp)
+    fun chamfer(cut: Dp) = RoundedCornerShape(cut)
 
     val Panel = chamfer(14.dp)
     val Card = chamfer(12.dp)
@@ -149,7 +149,7 @@ object HudShapes {
     val Small = chamfer(6.dp)
 
     /** Octagon for icon buttons. */
-    val Octagon = CutCornerShape(percent = 28)
+    val Octagon = RoundedCornerShape(14.dp)
 }
 
 /** Lit accents along the two chamfers, extended a little along the edges. */
@@ -196,9 +196,9 @@ fun DrawScope.drawChamferAccents(accent: Color, cut: Float, extension: Float = 1
 fun Modifier.hud(
     accent: Color = Cyber.Cyan,
     cut: Dp = 12.dp,
-    fill: Color = Color(0xE0060C19),
-    borderAlpha: Float = 0.38f,
-    accents: Boolean = true
+    fill: Color = Color(0xF4161A22),
+    borderAlpha: Float = 0.16f,
+    accents: Boolean = false
 ): Modifier {
     val shape = HudShapes.chamfer(cut)
     return this
@@ -208,7 +208,7 @@ fun Modifier.hud(
         }
         .clip(shape)
         .background(fill)
-        .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.08f), Color.Transparent)))
+        .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.025f), Color.Transparent)))
         .border(
             1.dp,
             Brush.linearGradient(
@@ -244,7 +244,7 @@ fun HudPanel(
         if (title != null || index != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (title != null) {
-                    Text("// " + title.uppercase(), style = CyberText.Label, color = accent, maxLines = 1,
+                    Text(title, style = CyberText.Heading, color = Cyber.TextDim, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else {
                     Spacer(Modifier.weight(1f))
@@ -259,7 +259,7 @@ fun HudPanel(
 @Composable
 fun HudLabel(text: String, modifier: Modifier = Modifier, color: Color = Cyber.TextDim, maxLines: Int = 1) {
     Text(
-        cjkAware(text.uppercase()), style = CyberText.Label, color = color, modifier = modifier,
+        cjkAware(text), style = CyberText.Label, color = color, modifier = modifier,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis
     )
 }
@@ -267,30 +267,11 @@ fun HudLabel(text: String, modifier: Modifier = Modifier, color: Color = Cyber.T
 /** Section title: a lit tab, the title in Exo 2, then a ticked hairline. */
 @Composable
 fun HudSectionTitle(text: String, modifier: Modifier = Modifier, accent: Color = Cyber.Cyan, trailing: String? = null) {
-    Row(modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 3.dp, height = 14.dp).background(accent))
-        Spacer(Modifier.width(8.dp))
-        Text(text.uppercase(), style = CyberText.Heading.copy(letterSpacing = 2.sp), color = Cyber.Text, maxLines = 1)
-        Spacer(Modifier.width(10.dp))
-        Box(
-            Modifier.weight(1f).height(8.dp).drawBehind {
-                val y = size.height / 2f
-                drawLine(accent.copy(alpha = 0.28f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                var x = size.width
-                var k = 0
-                while (x > 0f && k < 6) {
-                    drawLine(accent.copy(alpha = 0.5f), Offset(x, y - 3.dp.toPx()), Offset(x, y + 3.dp.toPx()), 1.dp.toPx())
-                    x -= 6.dp.toPx(); k++
-                }
-            }
-        )
+    Row(modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = CyberText.Title, color = Cyber.Text, maxLines = 1)
         if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                trailing.uppercase(),
-                style = if (trailing.hasCjk()) JpLabel.copy(fontSize = 11.sp) else CyberText.Label,
-                color = accent.copy(alpha = 0.75f)
-            )
+            Spacer(Modifier.weight(1f))
+            Text(trailing, style = CyberText.Label, color = Cyber.TextFaint)
         }
     }
 }
@@ -319,8 +300,8 @@ fun HudButton(
             Brush.horizontalGradient(listOf(tint, lerp(tint, Color.White, 0.25f)))
         )
         HudButtonStyle.Secondary, HudButtonStyle.Danger -> base
-            .background(tint.copy(alpha = 0.10f))
-            .border(1.dp, tint.copy(alpha = 0.6f), shape)
+            .background(tint.copy(alpha = 0.06f))
+            .border(1.dp, tint.copy(alpha = 0.20f), shape)
         HudButtonStyle.Ghost -> base.border(1.dp, Cyber.Line, shape)
     }
     val content = when (style) {
@@ -336,7 +317,7 @@ fun HudButton(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) NexIcon(icon, tint = content, size = 18.dp)
-        Text(text.uppercase(), style = CyberText.Button, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = CyberText.Button, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -404,7 +385,7 @@ fun HudTile(
             Spacer(Modifier.weight(1f))
             if (index != null) Text(index, style = CyberText.Label, color = accent.copy(alpha = 0.55f))
         }
-        Text(title.uppercase(), style = CyberText.Heading.copy(letterSpacing = 1.2.sp), color = Cyber.Text, maxLines = 1,
+        Text(title, style = CyberText.Heading, color = Cyber.Text, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
         if (subtitle != null) {
             Text(subtitle, style = NexusTypography.bodySmall, color = Cyber.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -418,15 +399,15 @@ fun HudChip(text: String, color: Color, modifier: Modifier = Modifier, onClick: 
     Row(
         modifier
             .clip(HudShapes.Small)
-            .background(color.copy(alpha = 0.10f))
-            .border(1.dp, color.copy(alpha = 0.45f), HudShapes.Small)
+            .background(color.copy(alpha = 0.06f))
+            .border(1.dp, color.copy(alpha = 0.18f), HudShapes.Small)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Box(Modifier.size(6.dp).background(color))
-        Text(cjkAware(text.uppercase()), style = CyberText.Label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(cjkAware(text), style = CyberText.Label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -471,12 +452,12 @@ fun HudTextField(
                 .heightIn(min = 48.dp)
                 .clip(HudShapes.Control)
                 .background(Color(0xE6040913))
-                .border(1.dp, accent.copy(alpha = if (enabled) 0.45f else 0.15f), HudShapes.Control)
+                .border(1.dp, accent.copy(alpha = if (enabled) 0.18f else 0.10f), HudShapes.Control)
                 .padding(horizontal = 14.dp, vertical = 13.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {
-                Text(placeholder, style = CyberText.Mono.copy(fontSize = 14.sp), color = Cyber.TextFaint, maxLines = 1,
+                Text(placeholder, style = NexusTypography.bodyMedium, color = Cyber.TextFaint, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
             BasicTextField(
@@ -484,7 +465,7 @@ fun HudTextField(
                 onValueChange = onValueChange,
                 enabled = enabled,
                 singleLine = true,
-                textStyle = CyberText.Mono.copy(fontSize = 14.sp, color = Cyber.Text),
+                textStyle = NexusTypography.bodyLarge.copy(color = Cyber.Text),
                 cursorBrush = SolidColor(accent),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
