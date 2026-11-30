@@ -21,7 +21,6 @@ import ai.hybrid.commandcenter.ui.HudTile
 import ai.hybrid.commandcenter.ui.LocalEffects
 import ai.hybrid.commandcenter.ui.MarkdownText
 import ai.hybrid.commandcenter.ui.MotionPolicy
-import ai.hybrid.commandcenter.ui.NexHoloAvatar
 import ai.hybrid.commandcenter.ui.NexHoloStage
 import ai.hybrid.commandcenter.ui.NexIcon
 import ai.hybrid.commandcenter.ui.NexIcons
@@ -100,8 +99,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The scene the backdrop should show for the chat right now. */
-fun chatScene(chat: ChatController): BackdropScene =
-    if (chat.messages.isEmpty() && !chat.isRunning) BackdropScene.CITY else BackdropScene.DIM
+fun chatScene(chat: ChatController): BackdropScene = BackdropScene.DIM
 
 /**
  * NEXUS chat: the hologram greets on an empty bridge, then steps back into
@@ -339,7 +337,12 @@ private fun ChatHeader(
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (compact) {
-                NexHoloAvatar(chat.nexState, mode, size = 42.dp, speaking = chat.speaking || (chat.isRunning && chat.streamingAnswer.isNotEmpty()))
+                Box(
+                    Modifier.size(34.dp).clip(HudShapes.Octagon)
+                        .background(Cyber.Cyan.copy(alpha = 0.08f))
+                        .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Octagon),
+                    contentAlignment = Alignment.Center
+                ) { Text("N", style = CyberText.Title, color = Cyber.Cyan) }
                 Spacer(Modifier.width(8.dp))
             }
             Text("NEXUS", style = CyberText.Wordmark.copy(fontSize = if (compact) 19.sp else 22.sp))
@@ -381,71 +384,64 @@ private fun HomeHero(
     onVoice: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (chat.needsSetup) {
-            NexHoloStage(
-                state = chat.nexState,
-                mode = mode,
-                size = 214.dp,
-                speaking = chat.speaking,
-                modifier = Modifier.clickable(onClick = onVoice)
-            )
+            Box(
+                Modifier.size(54.dp).clip(HudShapes.Card)
+                    .background(Cyber.Cyan.copy(alpha = 0.08f))
+                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Card),
+                contentAlignment = Alignment.Center
+            ) { Text("N", style = CyberText.Hero.copy(fontSize = 28.sp), color = Cyber.Cyan) }
         } else {
-            PetStage(chat, mode, 250.dp)
+            PetStage(chat, mode, 48.dp)
         }
+
         val name = chat.userName
         Text(
-            if (name.isNotBlank()) "ПРИВЕТ, " + name.uppercase() else "NEXUS НА СВЯЗИ",
-            style = CyberText.Hero.copy(fontSize = 27.sp),
+            if (name.isNotBlank()) "Привет, $name" else "NEXUS на связи",
+            style = CyberText.Hero.copy(fontSize = 26.sp, brush = SolidColor(Cyber.Text)),
+            color = Cyber.Text,
             textAlign = TextAlign.Center
         )
         Text(
             when {
-                chat.needsSetup -> "Я — NEX. Подключи мне ядро, и я начну отвечать."
-                chat.councilMode -> "Совет из восьми агентов готов. Опиши задачу."
-                else -> "Я — NEX, твой ИИ. Спроси что угодно. Нажми на меня — отвечу, удержи — мой профиль."
+                chat.needsSetup -> "Подключи локальное ядро, компьютер или облачную модель — и можно начинать."
+                chat.councilMode -> "Совет из восьми агентов готов разобрать задачу."
+                else -> "Помогаю с задачами, документами и исследованиями. Напиши запрос или выбери сценарий ниже."
             },
             style = NexusTypography.bodyMedium,
             color = Cyber.TextDim,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 12.dp)
         )
+
         if (chat.settingsLoaded && chat.needsSetup) {
-            HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Yellow, title = "Ядро не подключено", index = "SYS-00") {
+            HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Yellow, title = "Подключение ядра") {
                 HudButton("Подключить ИИ", onOpenSetup, Modifier.fillMaxWidth().testTag("connect-core"),
                     icon = NexIcons.Zap, accent = Cyber.Yellow)
                 Text(
-                    "Три пути: прямо на телефоне (без интернета), на твоём компьютере (Ollama) или в облаке по ключу.",
+                    "На телефоне · на компьютере через Ollama · в облаке",
                     style = NexusTypography.bodySmall, color = Cyber.TextDim
                 )
             }
         } else {
-            HudSectionTitle("Быстрый старт", trailing = "06")
+            HudSectionTitle("Быстрый старт")
             val tools = listOf(
                 QuickTool(NexIcons.PenLine, "Написать", "Письмо, пост, текст", Cyber.Cyan, "Напиши "),
-                QuickTool(NexIcons.Languages, "Перевести", "На любой язык", Cyber.Magenta, "Переведи на русский: "),
-                QuickTool(NexIcons.Lightbulb, "Объяснить", "Просто о сложном", Cyber.Violet, "Объясни простыми словами: "),
-                QuickTool(NexIcons.ScanText, "Кратко", "Выжимка из текста", Cyber.Cyan, "Сделай краткую выжимку: "),
-                QuickTool(NexIcons.Paperclip, "Файл", "PDF, Word, Excel", Cyber.Magenta, null),
-                QuickTool(NexIcons.Users, "Совет ИИ", "8 агентов", Cyber.Yellow, null)
+                QuickTool(NexIcons.Languages, "Перевести", "На любой язык", Cyber.Violet, "Переведи на русский: "),
+                QuickTool(NexIcons.Lightbulb, "Объяснить", "Просто о сложном", Cyber.Cyan, "Объясни простыми словами: "),
+                QuickTool(NexIcons.ScanText, "Кратко", "Выжимка из текста", Cyber.Violet, "Сделай краткую выжимку: ")
             )
             for (row in tools.chunked(2)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for ((i, tool) in row.withIndex()) {
-                        val index = String.format(java.util.Locale.ROOT, "%02d", tools.indexOf(tool) + 1)
+                    for (tool in row) {
                         HudTile(
-                            tool.icon, tool.title, Modifier.weight(1f), subtitle = tool.subtitle, index = index, accent = tool.accent
-                        ) {
-                            when {
-                                tool.prefix != null -> onPrefix(tool.prefix)
-                                tool.title == "Файл" -> onFile()
-                                else -> onCouncil()
-                            }
-                        }
-                        if (i == 0 && row.size == 1) Spacer(Modifier.weight(1f))
+                            tool.icon, tool.title, Modifier.weight(1f),
+                            subtitle = tool.subtitle, accent = tool.accent
+                        ) { tool.prefix?.let(onPrefix) }
                     }
                 }
             }
@@ -497,7 +493,7 @@ private fun Composer(
     Row(
         Modifier
             .fillMaxWidth()
-            .hud(accent, cut = 12.dp, fill = Color(0xF2040914), borderAlpha = 0.55f)
+            .hud(accent, cut = 12.dp, fill = Color(0xF4161A22), borderAlpha = 0.16f)
             .padding(6.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -522,7 +518,7 @@ private fun Composer(
         }
         when {
             running -> HudIconButton(NexIcons.Square, onStop, size = 44.dp, tint = Cyber.Red, contentDescription = "Остановить")
-            text.isBlank() && !hasAttachment -> HudIconButton(NexIcons.Mic, onVoice, size = 44.dp, tint = accent, contentDescription = "Голос")
+            text.isBlank() && !hasAttachment -> HudIconButton(NexIcons.ArrowUp, onSend, size = 44.dp, tint = Cyber.TextFaint, enabled = false, contentDescription = "Введите сообщение")
             else -> HudIconButton(
                 NexIcons.ArrowUp, onSend, size = 44.dp, tint = accent, filled = true,
                 contentDescription = if (council) "Запустить совет" else "Отправить",

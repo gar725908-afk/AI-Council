@@ -12,7 +12,6 @@ import ai.hybrid.commandcenter.ui.HudTile
 import ai.hybrid.commandcenter.ui.LocalEffects
 import ai.hybrid.commandcenter.ui.MarkdownParser
 import ai.hybrid.commandcenter.ui.MotionPolicy
-import ai.hybrid.commandcenter.ui.NexHoloStage
 import ai.hybrid.commandcenter.ui.NexIcon
 import ai.hybrid.commandcenter.ui.NexIcons
 import ai.hybrid.commandcenter.ui.NexState
@@ -33,6 +32,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -112,17 +113,17 @@ fun CyberDock(
     onCore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.fillMaxWidth().height(86.dp)) {
+    Box(modifier.fillMaxWidth().height(76.dp)) {
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(60.dp)
                 .drawBehind {
                     drawRect(Color(0xF2030712))
                     drawRect(
                         Brush.horizontalGradient(
-                            listOf(Color.Transparent, Cyber.Cyan.copy(alpha = 0.7f), Cyber.Magenta.copy(alpha = 0.7f), Color.Transparent)
+                            listOf(Color.Transparent, Cyber.Cyan.copy(alpha = 0.24f), Color.Transparent)
                         ),
                         size = Size(size.width, 1.dp.toPx())
                     )
@@ -131,7 +132,7 @@ fun CyberDock(
         ) {
             DockItem(AppTab.CHAT, selected == AppTab.CHAT, Modifier.weight(1f)) { onSelect(AppTab.CHAT) }
             DockItem(AppTab.COUNCIL, selected == AppTab.COUNCIL, Modifier.weight(1f)) { onSelect(AppTab.COUNCIL) }
-            Spacer(Modifier.width(84.dp))
+            Spacer(Modifier.width(60.dp))
             DockItem(AppTab.MODULES, selected == AppTab.MODULES, Modifier.weight(1f)) { onSelect(AppTab.MODULES) }
             DockItem(AppTab.SETTINGS, selected == AppTab.SETTINGS, Modifier.weight(1f)) { onSelect(AppTab.SETTINGS) }
         }
@@ -155,7 +156,7 @@ private fun DockItem(tab: AppTab, active: Boolean, modifier: Modifier, onClick: 
         Spacer(Modifier.height(7.dp))
         NexIcon(tab.icon, tint = color, size = 21.dp)
         Spacer(Modifier.height(4.dp))
-        Text(tab.label.uppercase(), style = CyberText.Label.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp), color = color, maxLines = 1)
+        Text(tab.label, style = CyberText.Label.copy(fontSize = 10.5.sp, letterSpacing = 0.1.sp), color = color, maxLines = 1)
         ai.hybrid.commandcenter.ui.ThemeCaptions.tab(tab.label)?.let { caption ->
             Text(caption, style = ai.hybrid.commandcenter.ui.JpLabel.copy(fontSize = 7.5.sp, letterSpacing = 0.5.sp), color = color.copy(alpha = 0.7f), maxLines = 1)
         }
@@ -165,51 +166,24 @@ private fun DockItem(tab: AppTab, active: Boolean, modifier: Modifier, onClick: 
 /** The voice core: a lit disc with a turning HUD ring, coloured by the real state. */
 @Composable
 private fun CoreButton(state: NexState, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val mode = LocalEffects.current.effective
-    val (top, bottom) = holoColorsFor(state)
-    val c1 by animateColorAsState(top, tween(300), label = "core1")
-    val c2 by animateColorAsState(bottom, tween(300), label = "core2")
-    val spin = if (MotionPolicy.animates(mode)) {
-        rememberInfiniteTransition(label = "core").animateFloat(0f, 360f, infiniteRepeatable(tween(9_000, easing = LinearEasing)), label = "spin")
-    } else remember { mutableFloatStateOf(20f) }
+    val accent = when (state) {
+        NexState.ERROR, NexState.ATTENTION -> Cyber.Red
+        NexState.LISTENING -> Cyber.Cyan
+        NexState.THINKING -> Cyber.Violet
+        else -> Cyber.Cyan
+    }
     Box(
-        modifier
-            .size(76.dp)
-            .clip(CircleShape)
+        modifier.size(54.dp).clip(CircleShape)
+            .background(Cyber.Panel)
+            .border(1.dp, accent.copy(alpha = 0.38f), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("voice-core")
             .semantics { contentDescription = "Голос: говорить с NEX" },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2f
-            drawCircle(Color(0xFF030712), radius = r)
-            drawCircle(Brush.radialGradient(listOf(c1.copy(alpha = 0.45f), Color.Transparent), radius = r), radius = r)
-            // dashed HUD ring
-            val dashes = 24
-            for (i in 0 until dashes) {
-                if (i % 3 == 2) continue
-                drawArc(
-                    c1.copy(alpha = 0.85f), startAngle = spin.value + i * (360f / dashes), sweepAngle = 360f / dashes * 0.6f,
-                    useCenter = false, topLeft = Offset(3.dp.toPx(), 3.dp.toPx()),
-                    size = Size(size.width - 6.dp.toPx(), size.height - 6.dp.toPx()),
-                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Butt)
-                )
-            }
-            // reactor-style inner ring: ten segments turning against the outer dashes
-            val inner = r * 0.80f
-            for (i in 0 until 10) {
-                drawArc(
-                    c2.copy(alpha = 0.75f), startAngle = -spin.value * 1.5f + i * 36f + 4f, sweepAngle = 26f,
-                    useCenter = false, topLeft = Offset(size.width / 2f - inner, size.height / 2f - inner),
-                    size = Size(inner * 2f, inner * 2f), style = Stroke(3.dp.toPx(), cap = StrokeCap.Butt)
-                )
-            }
-            drawCircle(Brush.linearGradient(listOf(c1, c2)), radius = r * 0.62f)
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent), radius = r * 0.62f), radius = r * 0.62f)
-            drawCircle(Color.White.copy(alpha = 0.22f), radius = r * 0.62f, style = Stroke(1.dp.toPx()))
+        Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+            NexIcon(NexIcons.Mic, tint = Cyber.Text, size = 22.dp)
         }
-        NexIcon(NexIcons.Mic, tint = Cyber.OnNeon, size = 26.dp)
     }
 }
 
@@ -226,7 +200,7 @@ fun TabHeader(title: String, subtitle: String, @DrawableRes icon: Int, accent: C
             contentAlignment = Alignment.Center
         ) { NexIcon(icon, tint = accent, size = 22.dp) }
         Column(Modifier.weight(1f)) {
-            Text(title.uppercase(), style = CyberText.Title.copy(letterSpacing = 3.sp), color = Cyber.Text)
+            Text(title, style = CyberText.Title.copy(letterSpacing = 0.4.sp), color = Cyber.Text)
             Text(subtitle, style = NexusTypography.bodySmall, color = Cyber.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         trailing()
@@ -287,7 +261,6 @@ fun ToolPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, c
 @Composable
 fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> Unit) {
     val context = LocalContext.current
-    val mode = LocalEffects.current.effective
     val voice = remember { VoiceInput(context.applicationContext) }
     var transcript by remember { mutableStateOf("") }
     var line by remember { mutableStateOf("Говори…") }
@@ -374,14 +347,24 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
                 )
                 HudIconButton(NexIcons.X, { voice.stop(); chat.stopSpeaking(); onClose() }, size = 40.dp, contentDescription = "Закрыть")
             }
-            NexHoloStage(
-                state = state,
-                mode = mode,
-                size = 300.dp,
-                speaking = chat.speaking || (chat.isRunning && chat.streamingAnswer.isNotEmpty()),
-                level = smooth
-            )
-            Text(
+            Box(
+                Modifier.size(156.dp)
+                    .graphicsLayer {
+                        val scale = 1f + smooth * 0.10f
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(CircleShape)
+                    .background(Cyber.Cyan.copy(alpha = 0.06f))
+                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.24f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.size(112.dp).clip(CircleShape)
+                    .background(Cyber.Panel)
+                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { NexIcon(NexIcons.Mic, tint = Cyber.Text, size = 42.dp) }
+            }            Text(
                 transcript.ifBlank { if (asked) "" else line },
                 style = CyberText.Heading.copy(fontSize = 18.sp, lineHeight = 24.sp),
                 color = if (transcript.isBlank()) Cyber.TextDim else Cyber.Text,

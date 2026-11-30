@@ -113,10 +113,10 @@ private fun rememberPetVitals(): PetVitals {
 }
 
 /**
- * NEX as a living companion on the home screen. Tap: it answers with real
- * numbers (level, streak, battery). Long press: its profile with achievements.
- * It dozes off after a quiet stretch and wakes up when touched.
+ * Compact NEX identity row. Progression, mood, reactions and the profile
+ * sheet remain functional; an unapproved generated hologram is not shown.
  */
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PetStage(chat: ChatController, mode: EffectsMode, size: Dp) {
@@ -125,11 +125,10 @@ fun PetStage(chat: ChatController, mode: EffectsMode, size: Dp) {
     val hour = remember(vitals.now) { NexPetStore.hourNow() }
     val idle = (vitals.now - chat.lastActivityAt).coerceAtLeast(0L)
     val mood = PetRules.mood(pet, vitals.battery, vitals.charging, vitals.now, hour, idle)
+    val level = PetRules.level(pet.xp)
     var bubble by remember { mutableStateOf<String?>(null) }
-    var reactUntil by remember { mutableLongStateOf(0L) }
     var sheet by remember { mutableStateOf(false) }
-    val busy = chat.isRunning || chat.speaking || chat.nexState != NexState.STANDBY
-    val sleeping = !busy && bubble == null && PetRules.sleeping(idle, hour)
+    val sleeping = !chat.isRunning && !chat.speaking && PetRules.sleeping(idle, hour)
 
     LaunchedEffect(bubble) {
         if (bubble != null) {
@@ -137,26 +136,16 @@ fun PetStage(chat: ChatController, mode: EffectsMode, size: Dp) {
             bubble = null
         }
     }
-    LaunchedEffect(reactUntil) {
-        val wait = reactUntil - System.currentTimeMillis()
-        if (wait > 0) delay(wait)
-        reactUntil = 0L
-    }
 
-    Box(contentAlignment = Alignment.TopCenter) {
-        NexHoloStage(
-            state = if (reactUntil > 0L) NexState.SUCCESS else chat.nexState,
-            mode = mode,
-            size = size,
-            speaking = chat.speaking,
-            modifier = Modifier
-                .alpha(if (sleeping) 0.55f else 1f)
-                .testTag("pet")
-                .semantics { contentDescription = "NEX: нажми — ответит, удержи — профиль" }
+    Column(Modifier.fillMaxWidth().testTag("pet-status"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(HudShapes.Card)
+                .background(Cyber.Panel.copy(alpha = 0.94f))
+                .border(1.dp, Cyber.Cyan.copy(alpha = 0.16f), HudShapes.Card)
                 .combinedClickable(
                     onClick = {
                         chat.touchActivity()
-                        reactUntil = System.currentTimeMillis() + 900
                         bubble = PetRules.reaction(pet, mood, vitals.battery, hour, chat.userName)
                     },
                     onLongClick = {
@@ -164,28 +153,42 @@ fun PetStage(chat: ChatController, mode: EffectsMode, size: Dp) {
                         sheet = true
                     }
                 )
-        )
-        if (sleeping) SleepZ(mode, Modifier.align(Alignment.TopEnd).padding(top = size * 0.12f, end = size * 0.18f))
-        AnimatedVisibility(bubble != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("pet"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(HudShapes.Small)
+                    .background(Cyber.Cyan.copy(alpha = 0.08f))
+                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Small),
+                contentAlignment = Alignment.Center
+            ) { Text("N", style = CyberText.Title, color = Cyber.Cyan) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("NEX · персональный ИИ", style = CyberText.Label, color = Cyber.TextDim, maxLines = 1)
+                Text(
+                    "Уровень $level · " + mood.title + if (sleeping) " · отдыхает" else "",
+                    style = NexusTypography.bodySmall, color = Cyber.Text, maxLines = 1
+                )
+            }
+            Text("Профиль", style = NexusTypography.labelMedium, color = Cyber.Cyan)
+        }
+
+        AnimatedVisibility(visible = bubble != null, enter = fadeIn(), exit = fadeOut()) {
             Text(
                 bubble.orEmpty(),
                 style = NexusTypography.bodyMedium,
                 color = Cyber.Text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .padding(horizontal = 18.dp)
-                    .hud(Cyber.Cyan, cut = 8.dp, fill = Cyber.Panel.copy(alpha = 0.92f))
+                modifier = Modifier.fillMaxWidth().clip(HudShapes.Card)
+                    .background(Cyber.Panel.copy(alpha = 0.96f))
+                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.14f), HudShapes.Card)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("pet-bubble")
             )
         }
     }
-    PetStatusLine(chat, mood, vitals)
     chat.petNews?.let { news ->
-        LaunchedEffect(news) {
-            delay(9_000)
-            chat.consumePetNews()
-        }
+        LaunchedEffect(news) { delay(9_000); chat.consumePetNews() }
         HudChip(news, Cyber.Yellow, Modifier.testTag("pet-news"), onClick = { chat.consumePetNews() })
     }
     if (sheet) PetSheet(chat, mood, vitals) { sheet = false }

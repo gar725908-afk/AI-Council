@@ -20,7 +20,6 @@ import ai.hybrid.commandcenter.nexus.ProviderSettingsStore
 import ai.hybrid.commandcenter.nexus.VoiceInput
 import ai.hybrid.commandcenter.ui.CircleIconButton
 import ai.hybrid.commandcenter.ui.ConstellationModel
-import ai.hybrid.commandcenter.ui.NexHoloStage
 import ai.hybrid.commandcenter.ui.Dot
 import ai.hybrid.commandcenter.ui.EffectsMode
 import ai.hybrid.commandcenter.ui.GlassCard
@@ -318,31 +317,23 @@ private fun Hero(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
         spacing = 6.dp
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            NexHoloStage(
-                state = nexState,
-                mode = mode,
-                size = 240.dp,
-                modifier = Modifier.clickable(onClick = onToggleOverview)
-            )
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onToggleOverview),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(Modifier.size(48.dp).clip(NexusShapes.Card)
+                .background(NexusColors.RaisedSurface)
+                .border(1.dp, nexState.color.copy(alpha = 0.24f), NexusShapes.Card),
+                contentAlignment = Alignment.Center
+            ) { Text("N", style = MaterialTheme.typography.titleLarge, color = NexusColors.TextPrimary) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Tag("NEX · " + nexState.title, nexState.color)
+                Text(nexLine, style = MaterialTheme.typography.titleMedium, color = NexusColors.TextPrimary)
+                Text(if (overviewOpen) "Свернуть системный обзор" else "Открыть системный обзор",
+                    style = MaterialTheme.typography.bodySmall, color = NexusColors.TextMuted)
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Tag("NEX · " + nexState.title, nexState.color)
-        }
-        Text(
-            nexLine,
-            style = MaterialTheme.typography.titleMedium,
-            color = NexusColors.TextPrimary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-        )
-        Text(
-            if (overviewOpen) "Нажмите на NEX, чтобы свернуть обзор" else "Нажмите на NEX — откроется обзор системы",
-            style = MaterialTheme.typography.bodySmall,
-            color = NexusColors.TextMuted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
         AnimatedVisibility(visible = overviewOpen) {
             SystemOverview(deck, segments, onNavigate)
         }

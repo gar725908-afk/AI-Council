@@ -19,6 +19,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -317,7 +319,11 @@ fun CouncilConstellation(
                     drawCircle(Color.White.copy(alpha = 0.8f), radius = 33.dp.toPx(), center = c, style = Stroke(width = 1.5.dp.toPx()))
                 }
             }
-            NexHoloAvatar(state = managerNex, mode = EffectsMode.STATIC, size = 62.dp)
+            Box(Modifier.size(48.dp).clip(CircleShape)
+                .background(NexusColors.RaisedSurface)
+                .border(1.dp, manager.color.copy(alpha = 0.32f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) { Text("N", style = MaterialTheme.typography.titleLarge, color = NexusColors.TextPrimary) }
         }
 
         Legend()
