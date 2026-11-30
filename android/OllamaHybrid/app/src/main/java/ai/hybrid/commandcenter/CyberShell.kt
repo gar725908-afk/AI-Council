@@ -364,7 +364,8 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
                     .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) { NexIcon(NexIcons.Mic, tint = Cyber.Text, size = 42.dp) }
-            }            Text(
+            }
+            Text(
                 transcript.ifBlank { if (asked) "" else line },
                 style = CyberText.Heading.copy(fontSize = 18.sp, lineHeight = 24.sp),
                 color = if (transcript.isBlank()) Cyber.TextDim else Cyber.Text,
