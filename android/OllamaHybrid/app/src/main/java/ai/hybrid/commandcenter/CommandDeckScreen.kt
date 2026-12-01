@@ -2,8 +2,6 @@ package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.androidbridge.ActionRisk
 import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
-import ai.hybrid.commandcenter.androidbridge.BridgeTransport
-import ai.hybrid.commandcenter.androidbridge.CapabilityMatrix
 import ai.hybrid.commandcenter.androidbridge.DeviceDiagnostics
 import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
@@ -232,20 +230,7 @@ fun CommandDeckScreen(
         scope.launch {
             approvalStatus = "Повторно проверяю разрешения и транспорт…"
             val submission = withContext(Dispatchers.IO) {
-                val inputs = DeviceInspector(context.applicationContext).capabilityInputs(
-                    rootProbeAttempted = false,
-                    rootConfirmed = false
-                )
-                val transports = buildSet {
-                    add(BridgeTransport.NATIVE)
-                    if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
-                    if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
-                }
-                agentRuntime.approve(
-                    approvalId,
-                    CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
-                    transports
-                )
+                app.deviceToolRuntime.approve(approvalId)
             }
             approvalStatus = when (submission) {
                 is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
@@ -261,7 +246,7 @@ fun CommandDeckScreen(
 
     fun rejectTool(approvalId: String) {
         scope.launch {
-            val result = withContext(Dispatchers.IO) { agentRuntime.reject(approvalId) }
+            val result = withContext(Dispatchers.IO) { app.deviceToolRuntime.reject(approvalId) }
             approvalStatus = when (result) {
                 is AgentToolSubmission.Executed -> "Действие отменено. Отказ записан в аудит."
                 is AgentToolSubmission.AwaitingApproval -> "Действие всё ещё ожидает подтверждения."
