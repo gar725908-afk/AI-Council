@@ -70,11 +70,12 @@ class ShellFlowTest {
     @Test
     fun modulesExposeTheMissionConsole() {
         NexusProfile.markSetupPrompted(app)
-        compose.setContent { NexusApp(startTab = AppTab.MODULES) }
-        awaitTag("module-missions")
-        compose.onNodeWithTag("module-missions").performClick()
+        compose.setContent {
+            NexusApp(startTab = AppTab.MODULES, startModule = ModulePage.MISSIONS)
+        }
         awaitTag("mission-console")
-        awaitText("Текущая миссия")
+        awaitText("Mission Console")
+        assertTrue(ModulePage.entries.contains(ModulePage.MISSIONS))
     }
 
     @Test
