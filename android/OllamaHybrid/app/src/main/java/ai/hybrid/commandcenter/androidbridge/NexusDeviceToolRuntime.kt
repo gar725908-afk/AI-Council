@@ -48,19 +48,30 @@ class NexusDeviceToolRuntime(
     /** Host-owned, model-agnostic proposal/approval facade shared by NEX, Voice and Council. */
     val agentRuntime: NexusAgentToolRuntime = NexusAgentToolRuntime(registry, gateway)
 
+    // Root is never probed implicitly. Device Core writes this only after the owner
+    // explicitly presses "Проверить Root"; the result is shared across all agent surfaces.
+    @Volatile private var lastRootProbeResult: RootProbeResult? = null
+    val rootProbeResult: RootProbeResult? get() = lastRootProbeResult
+
+    fun updateRootAccessProbe(result: RootProbeResult) {
+        lastRootProbeResult = result
+    }
+
     /**
      * Re-read Android grants and live transports for every proposal or approval.
      * Call from Dispatchers.IO; this touches Android services and the Shizuku binder.
      */
     fun currentAccessState(): NexusAgentAccessState {
+        val root = lastRootProbeResult
         val inputs = inspector.capabilityInputs(
-            rootProbeAttempted = false,
-            rootConfirmed = false
+            rootProbeAttempted = root != null,
+            rootConfirmed = root?.available == true
         )
         val transports = buildSet {
             add(BridgeTransport.NATIVE)
             if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
             if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
+            if (root?.available == true) add(BridgeTransport.ROOT)
         }
         return NexusAgentAccessState(
             capabilities = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),

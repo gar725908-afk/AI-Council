@@ -33,7 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /** Targets other screens may ask the shell to open. */
-enum class DeckTarget { STUDIO, COUNCIL, MODELS, DEVICE, BROWSER, ARCHIVE, REPAIRS, SETTINGS }
+enum class DeckTarget { STUDIO, COUNCIL, MODELS, DEVICE, BROWSER, ARCHIVE, REPAIRS, SETTINGS, MISSIONS }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +97,7 @@ fun NexusApp(
                 DeckTarget.DEVICE -> module = ModulePage.DEVICE
                 DeckTarget.REPAIRS -> module = ModulePage.REPAIRS
                 DeckTarget.SETTINGS -> { module = null; tab = AppTab.SETTINGS }
+                DeckTarget.MISSIONS -> module = ModulePage.MISSIONS
             }
         }
 
@@ -231,5 +232,6 @@ private fun ModuleContent(page: ModulePage, chat: ChatController, onToChat: (Str
         )
         ModulePage.PLATFORM -> PlatformCenterScreen(fill)
         ModulePage.SYSTEM -> SettingsPanel(fill)
+        ModulePage.MISSIONS -> MissionConsoleScreen(fill, chat, onTarget)
     }
 }

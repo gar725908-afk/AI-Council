@@ -103,8 +103,8 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
 
     var diagnostics by remember { mutableStateOf<DeviceDiagnostics?>(null) }
-    var rootResult by remember { mutableStateOf<RootProbeResult?>(null) }
-    var rootProbeAttempted by remember { mutableStateOf(false) }
+    var rootResult by remember { mutableStateOf(deviceRuntime.rootProbeResult) }
+    var rootProbeAttempted by remember { mutableStateOf(deviceRuntime.rootProbeResult != null) }
     var rootProbing by remember { mutableStateOf(false) }
     var capabilityStates by remember { mutableStateOf<List<CapabilityState>>(emptyList()) }
     var shizukuInstalled by remember { mutableStateOf(false) }
@@ -282,6 +282,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                             val result = withContext(Dispatchers.IO) { RootAccessProbe.check() }
                             rootResult = result
                             rootProbeAttempted = true
+                            deviceRuntime.updateRootAccessProbe(result)
                             rootProbing = false
                             refresh()
                         }

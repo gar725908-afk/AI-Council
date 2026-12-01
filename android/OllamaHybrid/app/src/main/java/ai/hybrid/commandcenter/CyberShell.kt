@@ -102,7 +102,8 @@ enum class ModulePage(val title: String, val subtitle: String, @DrawableRes val 
     CONNECTORS("Коннекторы", "MCP-серверы и сервисы", NexIcons.Plug, Cyber.Magenta),
     STATUS("Мостик", "Состояние всех систем", NexIcons.Gauge, Cyber.Cyan),
     PLATFORM("Платформа", "Расширения и обновления", NexIcons.Layers, Cyber.Violet),
-    SYSTEM("Система", "Хранилище и приватность", NexIcons.HardDrive, Cyber.TextDim)
+    SYSTEM("Система", "Хранилище и приватность", NexIcons.HardDrive, Cyber.TextDim),
+    MISSIONS("Миссии", "Текущая задача, агенты и журнал действий", NexIcons.Activity, Cyber.Violet)
 }
 
 /** Bottom dock: five primary spaces around the central voice action. */

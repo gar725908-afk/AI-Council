@@ -68,6 +68,16 @@ class ShellFlowTest {
     }
 
     @Test
+    fun modulesExposeTheMissionConsole() {
+        NexusProfile.markSetupPrompted(app)
+        compose.setContent { NexusApp(startTab = AppTab.MODULES) }
+        awaitTag("module-missions")
+        compose.onNodeWithTag("module-missions").performClick()
+        awaitTag("mission-console")
+        awaitText("Текущая миссия")
+    }
+
+    @Test
     fun afterTheFirstLaunchHomeShowsTheConnectButton() {
         NexusProfile.markSetupPrompted(app)
         compose.setContent { NexusApp() }

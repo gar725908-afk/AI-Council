@@ -360,7 +360,7 @@ fun CommandDeckScreen(
             SectionHeader(
                 "Недавнее",
                 action = if (deck.missions.isNotEmpty()) "Все миссии" else null,
-                onAction = { onNavigate(DeckTarget.COUNCIL) }
+                onAction = { onNavigate(DeckTarget.MISSIONS) }
             )
         }
         item { RecentOperations(deck, onNavigate) }
@@ -899,12 +899,9 @@ private fun QuickActions(deck: DeckState, onNavigate: (DeckTarget) -> Unit) {
         QuickAction(NexIcons.Sparkles, "Чат", NexusColors.NeonViolet) { onNavigate(DeckTarget.STUDIO) }
         QuickAction(NexIcons.Archive, "Архив", NexusColors.NeonCyan) { onNavigate(DeckTarget.ARCHIVE) }
         QuickAction(NexIcons.Boxes, "Модели", NexusColors.NeonMagenta) { onNavigate(DeckTarget.MODELS) }
-        QuickAction(
-            NexIcons.Wrench,
-            "Исправления",
-            if (deck.errorCount > 0) NexusColors.SignalAmber else NexusColors.SignalGreen,
-            badge = deck.errorCount.takeIf { it > 0 }
-        ) { onNavigate(DeckTarget.REPAIRS) }
+        QuickAction(NexIcons.Activity, "Миссии", NexusColors.NeonViolet) {
+            onNavigate(DeckTarget.MISSIONS)
+        }
     }
 }
 
@@ -960,9 +957,9 @@ private fun RecentOperations(deck: DeckState, onNavigate: (DeckTarget) -> Unit) 
                 icon = NexIcons.Orbit,
                 accent = color,
                 title = mission.goal,
-                meta = "Council · " + timeLabel(mission.updatedAt),
+                meta = "Миссия · " + timeLabel(mission.updatedAt),
                 trailing = { Tag(label, color) },
-                onClick = { onNavigate(DeckTarget.COUNCIL) }
+                onClick = { onNavigate(DeckTarget.MISSIONS) }
             )
             if (index < rows.lastIndex || deck.lastConversation != null) HairlineDivider()
         }
