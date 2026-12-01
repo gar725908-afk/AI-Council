@@ -90,9 +90,11 @@ class UiTreeMatcherTest {
 class AccessibilityToolsContractTest {
 
     @Test
-    fun `read is read-only and tap is sensitive`() {
-        assertEquals(ActionRisk.READ_ONLY, ReadScreenTool().risk)
+    fun `screen reading and tapping both require explicit owner approval`() {
+        assertEquals(ActionRisk.SENSITIVE, ReadScreenTool().risk)
         assertEquals(ActionRisk.SENSITIVE, TapElementTool().risk)
+        assertTrue(BridgeActionPolicy.requiresApproval(ReadScreenTool().risk))
+        assertTrue(BridgeActionPolicy.requiresApproval(TapElementTool().risk))
         assertEquals(setOf(BridgeTransport.ACCESSIBILITY), ReadScreenTool().supportedTransports)
         assertEquals(BridgeCapability.UI_GESTURES, TapElementTool().capability)
     }
