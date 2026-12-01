@@ -80,7 +80,7 @@ class NexusSmokeTest {
         shot("03_setup_done")
         compose.onNodeWithTag("setup-finish").performClick()
 
-        // 3. Home with a connected core.
+        // 3. Command Deck with a connected core.
         awaitTag("composer")
         shot("04_home_ready")
 
@@ -124,6 +124,9 @@ class NexusSmokeTest {
         compose.onNodeWithTag("tab-settings").performClick()
         awaitTag("settings-core")
         shot("11_tab_settings")
+        compose.onNodeWithTag("tab-home").performClick()
+        awaitTag("composer")
+        shot("12_tab_home")
         compose.onNodeWithTag("tab-chat").performClick()
         awaitTag("composer")
 
@@ -161,6 +164,7 @@ class NexusSmokeTest {
         shot("15_phone_model_ready")
         assertTrue("the on-device model must download and activate", count("setup-error") == 0)
         compose.onNodeWithTag("setup-finish").performClick()
+        compose.onNodeWithTag("tab-chat").performClick()
         awaitTag("composer")
         compose.onNode(hasContentDescription("Новый чат")).performClick()
         Thread.sleep(1_000)
@@ -231,6 +235,7 @@ class NexusSmokeTest {
 
     private fun askInNewChat(question: String, shotName: String, timeout: Long = 600_000) {
         compose.onNodeWithTag("setup-finish").performClick()
+        compose.onNodeWithTag("tab-chat").performClick()
         awaitTag("composer")
         compose.onNode(hasContentDescription("Новый чат")).performClick()
         Thread.sleep(1_000)

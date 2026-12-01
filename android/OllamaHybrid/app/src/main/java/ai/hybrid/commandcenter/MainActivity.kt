@@ -47,14 +47,14 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * NEXUS shell: the night city, the chat with the hologram, and a dock with
- * four tabs and the voice core. Tools open as pages over it and Back always
- * returns. The core setup opens by itself when nothing is connected yet.
+ * NEXUS shell: Command Deck first, with Studio, Council, Modules and Settings
+ * one tap away. The voice core stays central; tools open as pages over the
+ * selected space and Back returns to the previous workspace.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NexusApp(
-    startTab: AppTab = AppTab.CHAT,
+    startTab: AppTab = AppTab.HOME,
     startModule: ModulePage? = null,
     startSetup: Boolean = false,
     startVoice: Boolean = false
@@ -96,7 +96,7 @@ fun NexusApp(
             }
         }
 
-        BackHandler(enabled = module == null && !setupOpen && !voiceOpen && tab != AppTab.CHAT) { tab = AppTab.CHAT }
+        BackHandler(enabled = module == null && !setupOpen && !voiceOpen && tab != AppTab.HOME) { tab = AppTab.HOME }
         BackHandler(enabled = module != null && !setupOpen && !voiceOpen) { module = null }
 
         val scene = when {
@@ -113,6 +113,11 @@ fun NexusApp(
             Column(frame.imePadding()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (tab) {
+                        AppTab.HOME -> CommandDeckScreen(
+                            onNavigate = ::openTarget,
+                            onCompose = { text, target -> toChat(text, target == DeckTarget.COUNCIL) },
+                            modifier = Modifier.fillMaxSize()
+                        )
                         AppTab.CHAT -> ChatTab(
                             chat = chat,
                             draft = draft,
@@ -159,8 +164,8 @@ fun NexusApp(
                         chat,
                         onClose = { setupOpen = false },
                         modifier = frame.imePadding(),
-                        // «В чат» means exactly that, wherever the setup was opened from
-                        onFinish = { setupOpen = false; module = null; tab = AppTab.CHAT }
+                        // After core setup, land on the Command Deck.
+                        onFinish = { setupOpen = false; module = null; tab = AppTab.HOME }
                     )
                 }
             }

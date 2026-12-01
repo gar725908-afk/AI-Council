@@ -95,6 +95,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -476,7 +477,7 @@ private fun Composer(
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = NexusColors.TextPrimary),
                     cursorBrush = SolidColor(NexusColors.NeonCyan),
                     maxLines = 6,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("composer")
                 )
             }
             CircleIconButton(
@@ -499,6 +500,7 @@ private fun Composer(
             CircleIconButton(
                 NexIcons.ArrowUp,
                 onClick = { send() },
+                modifier = Modifier.testTag("send"),
                 size = 44.dp,
                 filled = task.isNotBlank(),
                 tint = NexusColors.TextMuted,

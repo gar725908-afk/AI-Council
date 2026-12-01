@@ -82,8 +82,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
-/** The four places of the app; voice sits in the middle of the dock. */
+/** The five primary spaces; voice remains the central global action. */
 enum class AppTab(val label: String, @DrawableRes val icon: Int) {
+    HOME("Главная", NexIcons.House),
     CHAT("Чат", NexIcons.MessageSquare),
     COUNCIL("Совет", NexIcons.Users),
     MODULES("Модули", NexIcons.LayoutGrid),
@@ -104,7 +105,7 @@ enum class ModulePage(val title: String, val subtitle: String, @DrawableRes val 
     SYSTEM("Система", "Хранилище и приватность", NexIcons.HardDrive, Cyber.TextDim)
 }
 
-/** Bottom dock: four tabs and the voice core in the centre. */
+/** Bottom dock: five primary spaces around the central voice action. */
 @Composable
 fun CyberDock(
     selected: AppTab,
@@ -130,6 +131,7 @@ fun CyberDock(
                 },
             verticalAlignment = Alignment.CenterVertically
         ) {
+            DockItem(AppTab.HOME, selected == AppTab.HOME, Modifier.weight(1f)) { onSelect(AppTab.HOME) }
             DockItem(AppTab.CHAT, selected == AppTab.CHAT, Modifier.weight(1f)) { onSelect(AppTab.CHAT) }
             DockItem(AppTab.COUNCIL, selected == AppTab.COUNCIL, Modifier.weight(1f)) { onSelect(AppTab.COUNCIL) }
             Spacer(Modifier.width(60.dp))
