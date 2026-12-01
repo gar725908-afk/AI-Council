@@ -17,6 +17,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import ai.hybrid.commandcenter.ui.GlassSurface
+import ai.hybrid.commandcenter.ui.Cyber
+import ai.hybrid.commandcenter.ui.HudChip
+import ai.hybrid.commandcenter.ui.HudPanel
+import ai.hybrid.commandcenter.ui.HudSectionTitle
+import ai.hybrid.commandcenter.ui.NexusTypography
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +77,10 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
     var proposalReason by remember { mutableStateOf("") }
     var proposalPayload by remember { mutableStateOf("") }
     var proposalKind by remember { mutableStateOf(EvolutionChangeKind.PROMPT_PROFILE) }
+    var deviceProfile by remember { mutableStateOf("Измеряю память, накопитель и состояние устройства…") }
+    var inferenceStatus by remember { mutableStateOf("Проверка ресурсов…") }
+    var inferenceAccent by remember { mutableStateOf(Cyber.Cyan) }
+    var activeModelLine by remember { mutableStateOf("Локальная модель не выбрана") }
 
     fun refresh() {
         scope.launch {
@@ -86,6 +96,37 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
             pending = loaded.first.third
             activeEvolutionVersion = loaded.second
             versions = loaded.third
+            activeModelLine = loaded.first.first.firstOrNull { it.id == loaded.first.second }?.let {
+                it.displayName + " · " +
+                    (if (it.runtime.name == "LLAMA_CPP") "llama.cpp" else "LiteRT-LM") +
+                    " · " + formatBytes(it.sizeBytes)
+            } ?: "Локальная модель не выбрана"
+            val hardware = withContext(Dispatchers.IO) {
+                val diag = DeviceInspector(context.applicationContext).diagnostics()
+                val verdict = ResourceGovernor.evaluate(
+                    workload = ResourceGovernor.Workload.LOCAL_INFERENCE,
+                    batteryPercent = diag.batteryPercent,
+                    charging = diag.charging,
+                    thermalStatus = diag.thermalStatus,
+                    ramFreeBytes = diag.ramFreeBytes
+                )
+                val profile = "RAM: " +
+                    (diag.ramFreeBytes?.let(::formatBytes) ?: "—") + " свободно из " +
+                    (diag.ramTotalBytes?.let(::formatBytes) ?: "—") +
+                    " · Хранилище: " + formatBytes(diag.storageFreeBytes) + " свободно из " +
+                    formatBytes(diag.storageTotalBytes) +
+                    " · Батарея: " + (diag.batteryPercent?.let { "$it%" } ?: "—") +
+                    " · Температура: " + diag.thermalLabel
+                val readiness = when (verdict) {
+                    is ResourceGovernor.Verdict.Deny -> Triple("Запуск временно заблокирован: " + verdict.reason, Cyber.Red, false)
+                    is ResourceGovernor.Verdict.Warn -> Triple("Запуск возможен с ограничениями: " + verdict.reason, Cyber.Amber, true)
+                    ResourceGovernor.Verdict.Allow -> Triple("Ресурсов достаточно для локального запуска.", Cyber.Green, true)
+                }
+                profile to readiness
+            }
+            deviceProfile = hardware.first
+            inferenceStatus = hardware.second.first
+            inferenceAccent = hardware.second.second
             auditEvents = withContext(Dispatchers.IO) { evolution.auditTrail().takeLast(8).reversed() }
         }
     }
@@ -104,6 +145,12 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
         )
 
         if (tab == ModelCenterTab.MODELS) {
+            HudSectionTitle("Профиль устройства", accent = Cyber.Cyan, trailing = "LIVE")
+            HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Cyan, title = "Готовность к локальному ИИ", index = "RESOURCE GOVERNOR") {
+                HudChip(inferenceStatus, inferenceAccent)
+                Text(deviceProfile, style = NexusTypography.bodySmall, color = Cyber.TextDim)
+                Text("Активная модель: " + activeModelLine, style = NexusTypography.bodySmall, color = Cyber.Text)
+            }
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             PhoneModelHub(chat = chat, onActivated = { record ->
                 status = "Активная модель: " + record.displayName + ". NEX теперь думает на телефоне."
