@@ -62,6 +62,7 @@ class NexusAgentToolRuntimeTest {
         )
         assertTrue(proposed is AgentToolSubmission.AwaitingApproval)
         assertEquals(0, tool.executions)
+        assertEquals(1, runtime.pendingApprovalState.value.size)
         val approval = (proposed as AgentToolSubmission.AwaitingApproval).pending
         assertEquals("50", approval.arguments["value"])
 
@@ -71,6 +72,7 @@ class NexusAgentToolRuntimeTest {
         assertTrue(executed is AgentToolSubmission.Executed)
         assertTrue((executed as AgentToolSubmission.Executed).outcome is GatewayOutcome.Success)
         assertEquals(1, tool.executions)
+        assertTrue(runtime.pendingApprovalState.value.isEmpty())
 
         val replay = runtime.approve(
             approval.approvalId, snapshot(), setOf(BridgeTransport.NATIVE)

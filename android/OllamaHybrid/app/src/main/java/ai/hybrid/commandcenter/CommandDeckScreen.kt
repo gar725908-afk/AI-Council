@@ -1,7 +1,13 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.androidbridge.ActionRisk
+import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
+import ai.hybrid.commandcenter.androidbridge.BridgeTransport
+import ai.hybrid.commandcenter.androidbridge.CapabilityMatrix
 import ai.hybrid.commandcenter.androidbridge.DeviceDiagnostics
 import ai.hybrid.commandcenter.androidbridge.DeviceInspector
+import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
+import ai.hybrid.commandcenter.androidbridge.PendingAgentToolApproval
 import ai.hybrid.commandcenter.nexus.AgentJournalRecord
 import ai.hybrid.commandcenter.nexus.BrowserHistoryEntry
 import ai.hybrid.commandcenter.nexus.BrowserHistoryStore
@@ -76,6 +82,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -177,7 +184,12 @@ fun CommandDeckScreen(
     autoRefresh: Boolean = true
 ) {
     val context = LocalContext.current
+    val app = remember(context) { context.applicationContext as NexusApplication }
+    val agentRuntime = app.deviceToolRuntime.agentRuntime
+    val pendingToolApprovals by agentRuntime.pendingApprovalState.collectAsState()
+    val scope = rememberCoroutineScope()
     val effects = LocalEffects.current
+    var approvalStatus by remember { mutableStateOf<String?>(null) }
     var state by remember { mutableStateOf<DeckState?>(null) }
     var listening by remember { mutableStateOf(false) }
     var health by remember { mutableStateOf<HealthCheckResult?>(null) }
@@ -192,6 +204,48 @@ fun CommandDeckScreen(
             if (!autoRefresh) break
             val busy = DeckModel.runningMission(fresh.missions) != null
             delay(if (busy) 3_000 else 15_000)
+        }
+    }
+
+    fun approveTool(approvalId: String) {
+        scope.launch {
+            approvalStatus = "Повторно проверяю разрешения и транспорт…"
+            val submission = withContext(Dispatchers.IO) {
+                val inputs = DeviceInspector(context.applicationContext).capabilityInputs(
+                    rootProbeAttempted = false,
+                    rootConfirmed = false
+                )
+                val transports = buildSet {
+                    add(BridgeTransport.NATIVE)
+                    if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
+                    if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
+                }
+                agentRuntime.approve(
+                    approvalId,
+                    CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
+                    transports
+                )
+            }
+            approvalStatus = when (submission) {
+                is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
+                    is GatewayOutcome.Success -> "Выполнено: " + outcome.result.message
+                    is GatewayOutcome.Denied -> "Не выполнено: " + outcome.reason
+                    is GatewayOutcome.Failed -> "Ошибка: " + outcome.reason
+                }
+                is AgentToolSubmission.AwaitingApproval -> "Действие всё ещё ожидает подтверждения."
+                is AgentToolSubmission.Rejected -> submission.reason
+            }
+        }
+    }
+
+    fun rejectTool(approvalId: String) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { agentRuntime.reject(approvalId) }
+            approvalStatus = when (result) {
+                is AgentToolSubmission.Executed -> "Действие отменено. Отказ записан в аудит."
+                is AgentToolSubmission.AwaitingApproval -> "Действие всё ещё ожидает подтверждения."
+                is AgentToolSubmission.Rejected -> result.reason
+            }
         }
     }
 
@@ -245,6 +299,17 @@ fun CommandDeckScreen(
         item { StatusStrip(segments, deck, onNavigate) }
 
         item { Composer(onCompose = onCompose, onListeningChange = { listening = it }) }
+
+        if (pendingToolApprovals.isNotEmpty() || approvalStatus != null) {
+            item {
+                PendingApprovalSection(
+                    approvals = pendingToolApprovals,
+                    status = approvalStatus,
+                    onApprove = ::approveTool,
+                    onReject = ::rejectTool
+                )
+            }
+        }
 
         item { SectionHeader("Системы") }
         item { SystemsBento(deck, segments, onNavigate) }
@@ -697,6 +762,77 @@ private fun RouteCard(
                     }, icon = NexIcons.Activity)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PendingApprovalSection(
+    approvals: List<PendingAgentToolApproval>,
+    status: String?,
+    onApprove: (String) -> Unit,
+    onReject: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionHeader("Требуют подтверждения")
+        approvals.forEach { approval ->
+            GlassCard(contentPadding = PaddingValues(14.dp), spacing = 8.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(approval.toolId, style = MaterialTheme.typography.titleSmall, color = NexusColors.TextPrimary)
+                        Text(
+                            when (approval.risk) {
+                                ActionRisk.READ_ONLY -> "Только чтение"
+                                ActionRisk.REVERSIBLE -> "Обратимое действие"
+                                ActionRisk.SENSITIVE -> "Чувствительное действие"
+                                ActionRisk.DESTRUCTIVE -> "Разрушительное действие"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextSecondary
+                        )
+                    }
+                    Tag("Подтверждение", when (approval.risk) {
+                        ActionRisk.DESTRUCTIVE -> NexusColors.SignalRed
+                        ActionRisk.SENSITIVE -> NexusColors.SignalAmber
+                        else -> NexusColors.NeonViolet
+                    })
+                }
+                if (approval.arguments.isEmpty()) {
+                    Text("Параметры: нет", style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
+                } else {
+                    approval.arguments.forEach { (key, value) ->
+                        Text(
+                            "$key: $value",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextSecondary,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Text(
+                    "Одобрение истекает: " + timeLabel(approval.expiresAtEpochMillis),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NexusColors.TextMuted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoftButton(
+                        "Разрешить",
+                        { onApprove(approval.approvalId) },
+                        icon = NexIcons.Check,
+                        tint = NexusColors.SignalGreen
+                    )
+                    SoftButton(
+                        "Отменить",
+                        { onReject(approval.approvalId) },
+                        icon = NexIcons.X,
+                        tint = NexusColors.SignalRed
+                    )
+                }
+            }
+        }
+        status?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
         }
     }
 }

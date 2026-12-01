@@ -2,6 +2,9 @@ package ai.hybrid.commandcenter.androidbridge
 
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Which NEXUS surface originated a typed tool proposal. Never supplied as free-form model text. */
 enum class AgentToolOrigin(val auditLabel: String) {
@@ -54,9 +57,15 @@ class NexusAgentToolRuntime(
     )
 
     private val pending = ConcurrentHashMap<String, Pending>()
+    private val _pendingApprovalState = MutableStateFlow<List<PendingAgentToolApproval>>(emptyList())
 
-    fun pendingApprovals(): List<PendingAgentToolApproval> =
-        pending.values.map { it.public }.sortedBy { it.expiresAtEpochMillis }
+    /** Observable queue consumed by the Mission Console; arguments are the exact host-held values. */
+    val pendingApprovalState: StateFlow<List<PendingAgentToolApproval>> = _pendingApprovalState.asStateFlow()
+
+    fun pendingApprovals(): List<PendingAgentToolApproval> {
+        publishPending()
+        return _pendingApprovalState.value
+    }
 
     suspend fun propose(
         proposal: AgentToolProposal,
@@ -102,6 +111,7 @@ class NexusAgentToolRuntime(
             }
             pending[approvalId] = item
         }
+        publishPending()
         return AgentToolSubmission.AwaitingApproval(public)
     }
 
@@ -113,6 +123,7 @@ class NexusAgentToolRuntime(
     ): AgentToolSubmission {
         val item = pending.remove(approvalId)
             ?: return AgentToolSubmission.Rejected("Подтверждение уже использовано, отменено или не существует.")
+        publishPending()
         if (clock() > item.public.expiresAtEpochMillis) {
             return AgentToolSubmission.Rejected("Срок подтверждения истёк. Запросите действие заново.")
         }
@@ -132,6 +143,7 @@ class NexusAgentToolRuntime(
     suspend fun reject(approvalId: String): AgentToolSubmission {
         val item = pending.remove(approvalId)
             ?: return AgentToolSubmission.Rejected("Подтверждение уже использовано, отменено или не существует.")
+        publishPending()
         val request = BridgeRequest(item.requestId, item.public.toolId, item.public.arguments)
         return AgentToolSubmission.Executed(
             gateway.execute(
@@ -141,6 +153,16 @@ class NexusAgentToolRuntime(
                 item.origin.auditLabel
             )
         )
+    }
+
+    private fun publishPending() {
+        val now = clock()
+        pending.entries.toList().forEach { (id, item) ->
+            if (item.public.expiresAtEpochMillis <= now) pending.remove(id, item)
+        }
+        _pendingApprovalState.value = pending.values
+            .map { it.public }
+            .sortedBy { it.expiresAtEpochMillis }
     }
 
     private fun validate(
