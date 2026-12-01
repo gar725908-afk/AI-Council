@@ -4,8 +4,6 @@ import ai.hybrid.commandcenter.androidbridge.AgentToolCallProtocol
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
 import ai.hybrid.commandcenter.androidbridge.AgentToolParseResult
 import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
-import ai.hybrid.commandcenter.androidbridge.BridgeTransport
-import ai.hybrid.commandcenter.androidbridge.CapabilityMatrix
 import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
 import ai.hybrid.commandcenter.nexus.AndroidCredentialVault
