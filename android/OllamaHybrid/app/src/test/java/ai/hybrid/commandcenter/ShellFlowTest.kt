@@ -139,6 +139,38 @@ class ShellFlowTest {
     }
 
     @Test
+    fun nexRunsReadOnlyDeviceDiagnosticsThroughTheSharedRuntime() {
+        NexusProfile.markSetupPrompted(app)
+        ProviderSettingsStore(app).save(
+            ProviderSettings(
+                endpoint = server.url("/v1").toString().trimEnd('/'),
+                model = "nexus-test",
+                providerKind = "OPENAI_COMPATIBLE"
+            )
+        )
+        val sse = """
+            data: {"choices":[{"delta":{"content":"<nexus_tool_call>{\\"toolId\\":\\"device.diagnostics\\",\\"arguments\\":{}}</nexus_tool_call>"}}]}
+
+            data: [DONE]
+
+        """.trimIndent()
+        server.enqueue(MockResponse().setBody(sse).setHeader("Content-Type", "text/event-stream"))
+
+        compose.setContent { NexusApp() }
+        awaitTag("composer")
+        compose.onNodeWithTag("composer").performTextInput("Проверь состояние телефона")
+        awaitTag("send")
+        compose.onNodeWithTag("send").performClick()
+        awaitText("Инструмент device.diagnostics выполнен.", timeout = 40_000)
+
+        val audit = app.missionJournal.getRecentToolAudit(1).single()
+        assertEquals("device.diagnostics", audit.toolId)
+        assertEquals("nex", audit.initiator)
+        assertEquals("SUCCESS", audit.outcome)
+        assertTrue(!audit.approvalPresent)
+    }
+
+    @Test
     fun modulesTabOpensTheBrowser() {
         NexusProfile.markSetupPrompted(app)
         compose.setContent { NexusApp() }
