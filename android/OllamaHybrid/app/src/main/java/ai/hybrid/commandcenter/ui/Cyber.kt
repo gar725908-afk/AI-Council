@@ -83,9 +83,9 @@ object Cyber {
     val Yellow: Color get() = p.highlight
 
     // Signals mean the same in every theme.
-    val Green = Color(0xFF4ADE80)
-    val Amber = Color(0xFFE8A030)
-    val Red = Color(0xFFCF4A4A)
+    val Green: Color get() = if (ThemeState.theme.isLight) Color(0xFF26734D) else Color(0xFF4ADE80)
+    val Amber: Color get() = if (ThemeState.theme.isLight) Color(0xFF86540A) else Color(0xFFE8A030)
+    val Red: Color get() = if (ThemeState.theme.isLight) Color(0xFFB3261E) else Color(0xFFCF4A4A)
 
     val Text: Color get() = p.text
     val TextDim: Color get() = p.textDim
@@ -199,7 +199,7 @@ fun DrawScope.drawChamferAccents(accent: Color, cut: Float, extension: Float = 1
 fun Modifier.hud(
     accent: Color = Cyber.Cyan,
     cut: Dp = 12.dp,
-    fill: Color = Color(0xF4161A22),
+    fill: Color = Cyber.Panel,
     borderAlpha: Float = 0.16f,
     accents: Boolean = false
 ): Modifier {

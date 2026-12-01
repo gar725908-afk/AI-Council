@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -106,29 +107,55 @@ object NexusText {
     )
 }
 
-private val NexusColorScheme = darkColorScheme(
-    primary = NexusColors.NeonCyan,
-    onPrimary = Color(0xFF00141A),
-    primaryContainer = Color(0xFF0B2A36),
-    onPrimaryContainer = Color(0xFFCFFCFF),
-    secondary = NexusColors.NeonCyan,
-    onSecondary = Color(0xFF00222B),
-    tertiary = NexusColors.NeonMagenta,
-    background = NexusColors.Void,
-    onBackground = NexusColors.TextPrimary,
-    surface = NexusColors.DeepSurface,
-    onSurface = NexusColors.TextPrimary,
-    surfaceVariant = NexusColors.RaisedSurface,
-    onSurfaceVariant = NexusColors.TextSecondary,
-    surfaceContainer = NexusColors.RaisedSurface,
-    surfaceContainerHigh = NexusColors.ElevatedSurface,
-    surfaceContainerHighest = NexusColors.ElevatedSurface,
-    surfaceContainerLow = NexusColors.DeepSurface,
-    outline = Color(0x6600E5FF),
-    outlineVariant = Color(0x2400E5FF),
-    error = NexusColors.SignalRed,
-    onError = Color(0xFF2B0710)
-)
+private fun nexusColorScheme() = if (ThemeState.theme.isLight) {
+    lightColorScheme(
+        primary = NexusColors.NeonCyan,
+        onPrimary = Cyber.OnNeon,
+        primaryContainer = NexusColors.NeonCyan.copy(alpha = 0.16f),
+        onPrimaryContainer = NexusColors.TextPrimary,
+        secondary = NexusColors.NeonMagenta,
+        onSecondary = Color.White,
+        tertiary = NexusColors.NeonViolet,
+        background = NexusColors.Void,
+        onBackground = NexusColors.TextPrimary,
+        surface = NexusColors.DeepSurface,
+        onSurface = NexusColors.TextPrimary,
+        surfaceVariant = NexusColors.RaisedSurface,
+        onSurfaceVariant = NexusColors.TextSecondary,
+        surfaceContainer = NexusColors.RaisedSurface,
+        surfaceContainerHigh = NexusColors.ElevatedSurface,
+        surfaceContainerHighest = NexusColors.ElevatedSurface,
+        surfaceContainerLow = NexusColors.DeepSurface,
+        outline = NexusColors.NeonCyan.copy(alpha = 0.42f),
+        outlineVariant = NexusColors.Hairline,
+        error = NexusColors.SignalRed,
+        onError = Color.White
+    )
+} else {
+    darkColorScheme(
+        primary = NexusColors.NeonCyan,
+        onPrimary = Cyber.OnNeon,
+        primaryContainer = Color(0xFF302719),
+        onPrimaryContainer = Color(0xFFF0E2C7),
+        secondary = NexusColors.NeonMagenta,
+        onSecondary = Color(0xFF17121F),
+        tertiary = NexusColors.NeonViolet,
+        background = NexusColors.Void,
+        onBackground = NexusColors.TextPrimary,
+        surface = NexusColors.DeepSurface,
+        onSurface = NexusColors.TextPrimary,
+        surfaceVariant = NexusColors.RaisedSurface,
+        onSurfaceVariant = NexusColors.TextSecondary,
+        surfaceContainer = NexusColors.RaisedSurface,
+        surfaceContainerHigh = NexusColors.ElevatedSurface,
+        surfaceContainerHighest = NexusColors.ElevatedSurface,
+        surfaceContainerLow = NexusColors.DeepSurface,
+        outline = NexusColors.NeonCyan.copy(alpha = 0.40f),
+        outlineVariant = NexusColors.Hairline,
+        error = NexusColors.SignalRed,
+        onError = Color(0xFF2B0710)
+    )
+}
 
 private val NexusMaterialShapes = Shapes(
     extraSmall = CutCornerShape(5.dp),
@@ -147,7 +174,7 @@ fun NexusTheme(
     effects: EffectsController = rememberEffectsController(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(colorScheme = NexusColorScheme, typography = NexusTypography, shapes = NexusMaterialShapes) {
+    MaterialTheme(colorScheme = nexusColorScheme(), typography = NexusTypography, shapes = NexusMaterialShapes) {
         CompositionLocalProvider(
             LocalEffects provides effects,
             // Readable defaults for any text that sets no colour or style of its own;

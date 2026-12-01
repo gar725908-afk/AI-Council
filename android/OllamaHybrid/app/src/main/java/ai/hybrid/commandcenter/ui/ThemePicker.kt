@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -25,12 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 
-/** Three tiles, each with a tiny painted preview of its world. */
+/** Four theme tiles, horizontally scrollable on narrow phones. */
 @Composable
 fun ThemePicker(selected: NexusTheme, onSelect: (NexusTheme) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         NexusTheme.entries.forEach { theme ->
-            ThemeTile(theme, theme == selected, Modifier.weight(1f)) { onSelect(theme) }
+            ThemeTile(theme, theme == selected, Modifier.width(116.dp)) { onSelect(theme) }
         }
     }
 }
@@ -62,6 +68,12 @@ private fun ThemeTile(theme: NexusTheme, active: Boolean, modifier: Modifier, on
                         x += bw + 3f
                     }
                     drawLine(p.secondary, Offset(0f, h * 0.78f), Offset(w, h * 0.78f), 2.dp.toPx())
+                }
+                NexusTheme.PEARL -> {
+                    drawRect(Brush.verticalGradient(listOf(p.void, p.night, p.panel)))
+                    drawCircle(p.primary.copy(alpha = 0.13f), h * 0.38f, Offset(w * 0.76f, h * 0.30f))
+                    drawLine(p.primary.copy(alpha = 0.72f), Offset(0f, h * 0.82f), Offset(w, h * 0.58f), 2.dp.toPx())
+                    drawLine(p.tertiary.copy(alpha = 0.22f), Offset(0f, h * 0.90f), Offset(w, h * 0.74f), 1.dp.toPx())
                 }
                 NexusTheme.COSMOS -> {
                     val rnd = Random(9)

@@ -59,6 +59,17 @@ enum class NexusTheme(val id: String, val title: String, val glyph: String, val 
             wordmark = listOf(Color(0xFFFFFFFF), Color(0xFF9FE8FF), Color(0xFFB9A2FF), Color(0xFFFF8AD8))
         )
     ),
+    PEARL(
+        "pearl", "Pearl", "PL", "Светлый фарфор, графит и тёплое золото",
+        ThemePalette(
+            void = Color(0xFFF6F4EF), night = Color(0xFFFFFEFB), panel = Color(0xFFF1EEE7), panelHigh = Color(0xFFE6E1D7),
+            primary = Color(0xFF8F6A37), primarySoft = Color(0xFFD8BC8D), secondary = Color(0xFF756A82),
+            tertiary = Color(0xFF3D7377), highlight = Color(0xFFB27A2F),
+            text = Color(0xFF25242A), textDim = Color(0xFF55545B), textFaint = Color(0xFF77757D),
+            onNeon = Color(0xFFFFFFFF),
+            wordmark = listOf(Color(0xFF25242A), Color(0xFF8F6A37), Color(0xFFB27A2F))
+        )
+    ),
     ANIME(
         "anime", "Аниме", "アニメ", "Штаб в духе NERV: оранжевый HUD, катакана и закат",
         ThemePalette(
@@ -70,6 +81,8 @@ enum class NexusTheme(val id: String, val title: String, val glyph: String, val 
             wordmark = listOf(Color(0xFFFFE3C8), Color(0xFFFF7A1A), Color(0xFFFF2D55), Color(0xFFA35CFF))
         )
     );
+
+    val isLight: Boolean get() = this == PEARL
 
     companion object {
         fun byId(id: String?): NexusTheme = entries.firstOrNull { it.id == id } ?: NEON_CITY

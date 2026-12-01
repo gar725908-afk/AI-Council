@@ -134,6 +134,17 @@ fun CyberBackdrop(
                             drawGrid(h * 0.70f, cityAlpha, drift)
                         }
                     }
+                    NexusTheme.PEARL -> {
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color(0xFFFAF8F3),
+                                0.56f to Color(0xFFF4F1EA),
+                                1f to Color(0xFFECE7DC)
+                            )
+                        )
+                        pool(Offset(w * 0.10f, h * 0.08f), w * 0.90f, Cyber.Cyan, 0.055f)
+                        pool(Offset(w * 0.94f, h * 0.76f), w * 0.78f, Cyber.Violet, 0.025f)
+                    }
                     NexusTheme.COSMOS -> drawSpaceScene(stars, cityAlpha, t, vivid)
                     NexusTheme.ANIME -> drawAnimeScene(
                         skylineDraw = { horizon, a -> drawCity(buildings, horizon, a, silhouette = true) },
@@ -142,11 +153,19 @@ fun CyberBackdrop(
                         sceneAlpha = cityAlpha, t = t, vivid = vivid
                     )
                 }
-                drawPath(scan, Color.Black.copy(alpha = if (theme == NexusTheme.COSMOS) 0.015f else 0.025f), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+                drawPath(
+                    scan,
+                    Color.Black.copy(alpha = when {
+                        theme.isLight -> 0.006f
+                        theme == NexusTheme.COSMOS -> 0.015f
+                        else -> 0.025f
+                    }),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1f)
+                )
                 drawRect(
                     Brush.radialGradient(
                         0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.40f),
+                        1f to Color.Black.copy(alpha = if (theme.isLight) 0.025f else 0.40f),
                         center = Offset(w / 2f, h * 0.45f),
                         radius = maxOf(w, h) * 0.75f
                     )

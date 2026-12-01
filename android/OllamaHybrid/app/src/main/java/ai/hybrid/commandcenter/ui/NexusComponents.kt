@@ -93,7 +93,7 @@ private fun DrawScope.drawAurora() {
 fun Modifier.glass(shape: Shape = NexusShapes.Card, accent: Color? = null): Modifier {
     return this
         .clip(shape)
-        .background(Color(0xF4161A22))
+        .background(NexusColors.RaisedSurface.copy(alpha = 0.96f))
         .border(1.dp, if (accent != null) accent.copy(alpha = 0.20f) else NexusColors.Hairline, shape)
 }
 
@@ -170,7 +170,7 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
     enabled: Boolean = true,
-    brush: Brush = Brush.horizontalGradient(listOf(NexusColors.NeonCyan, Color(0xFF7DF3FF))),
+    brush: Brush = NexusBrushes.Primary,
     glow: Color = NexusColors.NeonCyan
 ) {
     val shape = NexusShapes.Control
@@ -205,7 +205,7 @@ fun SoftButton(
     Row(
         modifier
             .clip(shape)
-            .background(Color(0xD9060C19))
+            .background(NexusColors.DeepSurface.copy(alpha = 0.94f))
             .background(edge.copy(alpha = 0.07f))
             .border(1.dp, edge.copy(alpha = if (enabled) 0.5f else 0.18f), shape)
             .clickable(enabled = enabled, onClick = onClick)

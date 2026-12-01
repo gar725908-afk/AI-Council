@@ -45,9 +45,9 @@ object NexusColors {
     val NeonViolet: Color get() = Cyber.Violet
     val NeonMagenta: Color get() = Cyber.Magenta
     val NeonYellow: Color get() = Cyber.Yellow
-    val SignalGreen = Color(0xFF2BFF9A)
-    val SignalAmber = Color(0xFFFFB547)
-    val SignalRed = Color(0xFFFF3B5C)
+    val SignalGreen: Color get() = if (ThemeState.theme.isLight) Color(0xFF246B45) else Color(0xFF2BFF9A)
+    val SignalAmber: Color get() = if (ThemeState.theme.isLight) Color(0xFF86540A) else Color(0xFFFFB547)
+    val SignalRed: Color get() = if (ThemeState.theme.isLight) Color(0xFFB3261E) else Color(0xFFFF3B5C)
 
     /** Kept for older call sites; now a hairline rather than a slab. */
     val Divider: Color get() = Cyber.PanelHigh
