@@ -3,14 +3,15 @@ package ai.hybrid.commandcenter.androidbridge
 import kotlinx.coroutines.delay
 
 /**
- * Accessibility bridge tools. Reading is READ_ONLY; tapping is SENSITIVE and
- * the Gateway requires a one-shot approval. Both refuse when the owner has
- * not enabled the system Accessibility service.
+ * Accessibility bridge tools. Reading visible screen content is SENSITIVE
+ * because it may be disclosed to a model; tapping is SENSITIVE because it
+ * changes the UI. Both require a one-shot owner approval and refuse when the
+ * owner has not enabled the system Accessibility service.
  */
 class ReadScreenTool : VerifiableBridgeTool {
     override val id: String = "ui.read_screen"
     override val capability: BridgeCapability = BridgeCapability.ACCESSIBLE_UI_TREE
-    override val risk: ActionRisk = ActionRisk.READ_ONLY
+    override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.ACCESSIBILITY)
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
