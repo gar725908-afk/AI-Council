@@ -35,6 +35,7 @@ import android.net.Uri
 import android.provider.Settings
 import ai.hybrid.commandcenter.androidbridge.RootAccessProbe
 import android.os.Build
+import android.os.Environment
 import ai.hybrid.commandcenter.androidbridge.RootProbeResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -749,13 +750,29 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                 PermissionCatalog.declared.forEach { entry ->
                     val granted = when (entry.grant) {
                         PermissionCatalog.Grant.INSTALL_TIME -> "Выдано при установке" to SignalGreen
-                        PermissionCatalog.Grant.USER_SETTING ->
-                            if (context.packageManager.canRequestPackageInstalls()) "Разрешено" to SignalGreen
-                            else "Выключено в системе" to SignalAmber
-                        PermissionCatalog.Grant.RUNTIME ->
-                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, entry.permission) ==
-                                android.content.pm.PackageManager.PERMISSION_GRANTED
-                            ) "Выдано" to SignalGreen else "Не выдано (запрос по кнопке в функции)" to SignalAmber
+                        PermissionCatalog.Grant.USER_SETTING -> when (entry.permission) {
+                            "android.permission.REQUEST_INSTALL_PACKAGES" ->
+                                if (context.packageManager.canRequestPackageInstalls()) "Разрешено" to SignalGreen
+                                else "Выключено в системе" to SignalAmber
+                            "android.permission.MANAGE_EXTERNAL_STORAGE" -> when {
+                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "Не требуется на этой версии Android" to SignalGreen
+                                Environment.isExternalStorageManager() -> "Разрешено" to SignalGreen
+                                else -> "Не включено в системе" to SignalAmber
+                            }
+                            else -> "Статус требует отдельной проверки" to SignalAmber
+                        }
+                        PermissionCatalog.Grant.RUNTIME -> when {
+                            entry.permission == "android.permission.POST_NOTIFICATIONS" &&
+                                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
+                                "Не требуется на этой версии Android" to SignalGreen
+                            entry.permission == "android.permission.READ_EXTERNAL_STORAGE" &&
+                                Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2 ->
+                                "Не требуется на этой версии Android" to SignalGreen
+                            androidx.core.content.ContextCompat.checkSelfPermission(context, entry.permission) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED ->
+                                "Выдано" to SignalGreen
+                            else -> "Не выдано" to SignalAmber
+                        }
                     }
                     PrivilegeRow(
                         name = entry.title,

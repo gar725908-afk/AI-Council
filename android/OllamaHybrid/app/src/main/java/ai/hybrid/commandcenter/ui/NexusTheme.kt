@@ -110,7 +110,7 @@ enum class EffectsMode(val id: String, val title: String) {
     EXPERIMENTAL("experimental", "Ярко");
 
     companion object {
-        fun byId(id: String?): EffectsMode = entries.firstOrNull { it.id == id } ?: SUBTLE
+        fun byId(id: String?): EffectsMode = entries.firstOrNull { it.id == id } ?: EXPERIMENTAL
     }
 }
 

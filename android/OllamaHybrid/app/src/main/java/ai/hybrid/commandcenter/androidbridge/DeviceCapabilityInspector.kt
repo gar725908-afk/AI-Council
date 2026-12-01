@@ -145,17 +145,31 @@ object CapabilityMatrix {
 
     private fun privilegedState(capability: BridgeCapability, inputs: CapabilityInputs): CapabilityState =
         when {
+            capability == BridgeCapability.PROCESS_INSPECTION && inputs.shizukuReady ->
+                CapabilityState(
+                    capability,
+                    CapabilityAvailability.AVAILABLE,
+                    BridgeTransport.SHIZUKU_ADB,
+                    "Shizuku подключён: доступны типизированные команды диагностики процессов и устройства"
+                )
+            capability == BridgeCapability.PROCESS_INSPECTION && inputs.rootConfirmed ->
+                CapabilityState(
+                    capability,
+                    CapabilityAvailability.AVAILABLE,
+                    BridgeTransport.ROOT,
+                    "Root подтверждён: доступны типизированные команды диагностики процессов и устройства"
+                )
             inputs.shizukuReady -> CapabilityState(
                 capability,
                 CapabilityAvailability.DEGRADED,
                 BridgeTransport.SHIZUKU_ADB,
-                "Shizuku подключён (права ADB); типизированные инструменты в разработке"
+                "Shizuku подключён (права ADB), но для этой группы пока нет зарегистрированных инструментов"
             )
             inputs.rootConfirmed -> CapabilityState(
                 capability,
                 CapabilityAvailability.DEGRADED,
                 BridgeTransport.ROOT,
-                "Root подтверждён (uid=0); типизированные инструменты в разработке"
+                "Root подтверждён (uid=0), но для этой группы пока нет зарегистрированных инструментов"
             )
             inputs.rootProbeAttempted -> CapabilityState(
                 capability,

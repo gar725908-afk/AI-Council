@@ -99,7 +99,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The scene the backdrop should show for the chat right now. */
-fun chatScene(chat: ChatController): BackdropScene = BackdropScene.DIM
+fun chatScene(chat: ChatController): BackdropScene = BackdropScene.PLAIN
 
 /**
  * NEXUS chat: the hologram greets on an empty bridge, then steps back into
@@ -114,6 +114,7 @@ fun ChatTab(
     onDraftChange: (String) -> Unit,
     onOpenSetup: () -> Unit,
     onVoice: () -> Unit,
+    onOpenDevice: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -143,7 +144,7 @@ fun ChatTab(
         (if (chat.isRunning && chat.councilMode) 1 else 0) +
         (if (chat.isRunning && chat.streamVisible) 1 else 0) +
         (if (chat.lastRunFailed && !chat.isRunning) 1 else 0)
-    LaunchedEffect(chat.conversationId, chat.messages.size, chat.streamingAnswer.length, chat.isRunning, chat.lastRunFailed, chat.pendingAction, empty) {
+    LaunchedEffect(chat.conversationId, chat.messages.size, chat.isRunning, chat.lastRunFailed, chat.pendingAction, empty) {
         if (!empty && itemCount > 0) listState.scrollToItem(itemCount - 1, 100_000)
     }
     LaunchedEffect(focusRequested) {
@@ -229,7 +230,8 @@ fun ChatTab(
                         chat.councilMode = true
                         focusRequested = true
                     },
-                    onVoice = onVoice
+                    onVoice = onVoice,
+                    onOpenDevice = onOpenDevice
                 )
             } else {
                 LazyColumn(
@@ -381,36 +383,47 @@ private fun HomeHero(
     onPrefix: (String) -> Unit,
     onFile: () -> Unit,
     onCouncil: () -> Unit,
-    onVoice: () -> Unit
+    onVoice: () -> Unit,
+    onOpenDevice: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = 620.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (chat.needsSetup) {
-            Box(
-                Modifier.size(54.dp).clip(HudShapes.Card)
-                    .background(Cyber.Cyan.copy(alpha = 0.08f))
-                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Card),
-                contentAlignment = Alignment.Center
-            ) { Text("N", style = CyberText.Hero.copy(fontSize = 28.sp), color = Cyber.Cyan) }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    Modifier.size(48.dp).clip(HudShapes.Card)
+                        .background(Cyber.Cyan.copy(alpha = 0.07f))
+                        .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Card),
+                    contentAlignment = Alignment.Center
+                ) { Text("N", style = CyberText.Hero.copy(fontSize = 25.sp), color = Cyber.Cyan) }
+            }
         } else {
-            PetStage(chat, mode, 48.dp)
+            PetStage(chat, mode, 44.dp)
         }
 
         val name = chat.userName
         Text(
             if (name.isNotBlank()) "Привет, $name" else "NEXUS на связи",
-            style = CyberText.Hero.copy(fontSize = 26.sp, brush = SolidColor(Cyber.Text)),
+            style = CyberText.Hero.copy(fontSize = 25.sp, brush = SolidColor(Cyber.Text)),
             color = Cyber.Text,
             textAlign = TextAlign.Center
         )
         Text(
             when {
-                chat.needsSetup -> "Подключи локальное ядро, компьютер или облачную модель — и можно начинать."
+                chat.needsSetup -> "Подключи локальное ядро, компьютер или облачную модель."
                 chat.councilMode -> "Совет из восьми агентов готов разобрать задачу."
-                else -> "Помогаю с задачами, документами и исследованиями. Напиши запрос или выбери сценарий ниже."
+                else -> "Напиши задачу. NEXUS поможет с документами, исследованиями и повседневной работой."
             },
             style = NexusTypography.bodyMedium,
             color = Cyber.TextDim,
@@ -420,33 +433,72 @@ private fun HomeHero(
 
         if (chat.settingsLoaded && chat.needsSetup) {
             HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Yellow, title = "Подключение ядра") {
-                HudButton("Подключить ИИ", onOpenSetup, Modifier.fillMaxWidth().testTag("connect-core"),
-                    icon = NexIcons.Zap, accent = Cyber.Yellow)
+                HudButton(
+                    "Подключить ИИ",
+                    onOpenSetup,
+                    Modifier.fillMaxWidth().testTag("connect-core"),
+                    icon = NexIcons.Zap,
+                    accent = Cyber.Yellow
+                )
                 Text(
-                    "На телефоне · на компьютере через Ollama · в облаке",
-                    style = NexusTypography.bodySmall, color = Cyber.TextDim
+                    "Модель на телефоне · Ollama на компьютере · облачный провайдер",
+                    style = NexusTypography.bodySmall,
+                    color = Cyber.TextDim
                 )
             }
         } else {
             HudSectionTitle("Быстрый старт")
             val tools = listOf(
                 QuickTool(NexIcons.PenLine, "Написать", "Письмо, пост, текст", Cyber.Cyan, "Напиши "),
-                QuickTool(NexIcons.Languages, "Перевести", "На любой язык", Cyber.Violet, "Переведи на русский: "),
+                QuickTool(NexIcons.Languages, "Перевести", "На любой язык", Cyber.Cyan, "Переведи на русский: "),
                 QuickTool(NexIcons.Lightbulb, "Объяснить", "Просто о сложном", Cyber.Cyan, "Объясни простыми словами: "),
-                QuickTool(NexIcons.ScanText, "Кратко", "Выжимка из текста", Cyber.Violet, "Сделай краткую выжимку: ")
+                QuickTool(NexIcons.ScanText, "Кратко", "Выжимка из текста", Cyber.Cyan, "Сделай краткую выжимку: ")
             )
             for (row in tools.chunked(2)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (tool in row) {
                         HudTile(
-                            tool.icon, tool.title, Modifier.weight(1f),
-                            subtitle = tool.subtitle, accent = tool.accent
-                        ) { tool.prefix?.let(onPrefix) }
+                            tool.icon,
+                            tool.title,
+                            Modifier.weight(1f),
+                            subtitle = tool.subtitle,
+                            accent = tool.accent
+                        ) {
+                            tool.prefix?.let(onPrefix)
+                        }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+
+        HudPanel(
+            Modifier.fillMaxWidth().testTag("device-access-entry"),
+            accent = Cyber.Cyan,
+            title = "Управление телефоном"
+        ) {
+            Text(
+                "Настрой, что NEX сможет видеть и выполнять: чтение экрана, касания, файлы, уведомления и расширенные системные инструменты.",
+                style = NexusTypography.bodySmall,
+                color = Cyber.TextDim
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Доступ проверяется по каждому разрешению — без скрытого включения.",
+                    style = NexusTypography.bodySmall,
+                    color = Cyber.TextFaint,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            HudButton(
+                "Открыть центр доступа",
+                onOpenDevice,
+                Modifier.fillMaxWidth().testTag("open-device-center"),
+                icon = NexIcons.Smartphone,
+                style = HudButtonStyle.Secondary,
+                accent = Cyber.Cyan
+            )
+        }
+        Spacer(Modifier.height(4.dp))
     }
 }
 

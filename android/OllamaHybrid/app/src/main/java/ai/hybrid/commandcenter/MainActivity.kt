@@ -119,6 +119,7 @@ fun NexusApp(
                             onDraftChange = { draft = it },
                             onOpenSetup = { setupOpen = true },
                             onVoice = { voiceOpen = true },
+                            onOpenDevice = { module = ModulePage.DEVICE },
                             modifier = Modifier.fillMaxSize()
                         )
                         AppTab.COUNCIL -> CouncilTab(

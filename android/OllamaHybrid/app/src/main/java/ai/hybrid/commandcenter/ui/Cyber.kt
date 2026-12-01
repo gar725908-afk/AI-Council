@@ -259,7 +259,7 @@ fun HudPanel(
 @Composable
 fun HudLabel(text: String, modifier: Modifier = Modifier, color: Color = Cyber.TextDim, maxLines: Int = 1) {
     Text(
-        cjkAware(text), style = CyberText.Label, color = color, modifier = modifier,
+        cjkAware(text.uppercase()), style = CyberText.Label, color = color, modifier = modifier,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis
     )
 }

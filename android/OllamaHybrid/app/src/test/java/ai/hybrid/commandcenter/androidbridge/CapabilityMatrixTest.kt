@@ -13,14 +13,16 @@ class CapabilityMatrixTest {
         shizukuInstalled: Boolean = false,
         accessibilityServiceEnabled: Boolean = false,
         rootProbeAttempted: Boolean = false,
-        rootConfirmed: Boolean = false
+        rootConfirmed: Boolean = false,
+        shizukuReady: Boolean = false
     ) = CapabilityInputs(
         sdkInt = 34,
         notificationsEnabled = notificationsEnabled,
         shizukuInstalled = shizukuInstalled,
         accessibilityServiceEnabled = accessibilityServiceEnabled,
         rootProbeAttempted = rootProbeAttempted,
-        rootConfirmed = rootConfirmed
+        rootConfirmed = rootConfirmed,
+        shizukuReady = shizukuReady
     )
 
     private fun state(states: List<CapabilityState>, capability: BridgeCapability): CapabilityState =
@@ -79,11 +81,31 @@ class CapabilityMatrixTest {
     }
 
     @Test
-    fun `confirmed root yields degraded privileged rows over root transport`() {
+    fun `confirmed root enables typed process inspection but leaves unimplemented groups degraded`() {
         val states = CapabilityMatrix.derive(inputs(rootProbeAttempted = true, rootConfirmed = true))
-        val row = state(states, BridgeCapability.PRIVILEGED_PACKAGE_OPERATIONS)
-        assertEquals(CapabilityAvailability.DEGRADED, row.availability)
-        assertEquals(BridgeTransport.ROOT, row.transport)
+        val inspection = state(states, BridgeCapability.PROCESS_INSPECTION)
+        assertEquals(CapabilityAvailability.AVAILABLE, inspection.availability)
+        assertEquals(BridgeTransport.ROOT, inspection.transport)
+        val packageOperations = state(states, BridgeCapability.PRIVILEGED_PACKAGE_OPERATIONS)
+        assertEquals(CapabilityAvailability.DEGRADED, packageOperations.availability)
+        assertEquals(BridgeTransport.ROOT, packageOperations.transport)
+        assertTrue(CapabilityMatrix.snapshot(inputs(rootProbeAttempted = true, rootConfirmed = true), 1L)
+            .capabilities.contains(BridgeCapability.PROCESS_INSPECTION))
+    }
+
+    @Test
+    fun `ready Shizuku exposes only the typed inspection capability`() {
+        val input = inputs(shizukuInstalled = true, shizukuReady = true)
+        val states = CapabilityMatrix.derive(input)
+        val inspection = state(states, BridgeCapability.PROCESS_INSPECTION)
+        assertEquals(CapabilityAvailability.AVAILABLE, inspection.availability)
+        assertEquals(BridgeTransport.SHIZUKU_ADB, inspection.transport)
+        assertEquals(CapabilityAvailability.DEGRADED,
+            state(states, BridgeCapability.PRIVILEGED_FILESYSTEM).availability)
+        assertTrue(BridgePrivilege.SHIZUKU_ADB in CapabilityMatrix.privileges(input))
+        val snapshot = CapabilityMatrix.snapshot(input, 2L)
+        assertTrue(snapshot.capabilities.contains(BridgeCapability.PROCESS_INSPECTION))
+        assertFalse(snapshot.capabilities.contains(BridgeCapability.PRIVILEGED_FILESYSTEM))
     }
 
     @Test

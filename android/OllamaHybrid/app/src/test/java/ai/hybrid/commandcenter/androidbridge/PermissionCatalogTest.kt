@@ -12,7 +12,14 @@ class PermissionCatalogTest {
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.RECORD_AUDIO",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+        "com.android.alarm.permission.SET_ALARM"
     )
 
     @Test
@@ -26,15 +33,38 @@ class PermissionCatalogTest {
     }
 
     @Test
-    fun `microphone is the only runtime permission and is tied to voice`() {
+    fun `runtime permissions are accurately classified`() {
         val runtime = PermissionCatalog.declared.filter { it.grant == PermissionCatalog.Grant.RUNTIME }
-        assertEquals(listOf("android.permission.RECORD_AUDIO"), runtime.map { it.permission })
-        assertTrue(runtime.single().purpose.contains("Voice"))
+            .map { it.permission }.toSet()
+        assertEquals(
+            setOf(
+                "android.permission.RECORD_AUDIO",
+                "android.permission.READ_EXTERNAL_STORAGE",
+                "android.permission.POST_NOTIFICATIONS"
+            ),
+            runtime
+        )
     }
 
     @Test
-    fun `not requested list still names storage and accessibility`() {
-        assertTrue(PermissionCatalog.notRequested.any { it.first.contains("Хранилище") })
+    fun `special app settings are not mislabeled as runtime prompts`() {
+        val settings = PermissionCatalog.declared
+            .filter { it.grant == PermissionCatalog.Grant.USER_SETTING }
+            .map { it.permission }.toSet()
+        assertEquals(
+            setOf(
+                "android.permission.REQUEST_INSTALL_PACKAGES",
+                "android.permission.MANAGE_EXTERNAL_STORAGE"
+            ),
+            settings
+        )
+    }
+
+    @Test
+    fun `not requested list does not contradict declared storage or notifications`() {
         assertTrue(PermissionCatalog.notRequested.any { it.first.contains("Контакты") })
+        assertTrue(PermissionCatalog.notRequested.none { it.first.contains("Хранилище") })
+        assertTrue(PermissionCatalog.notRequested.none { it.first.contains("Уведомления") })
+        assertTrue(PermissionCatalog.notRequested.none { it.first.contains("Захват экрана") })
     }
 }
