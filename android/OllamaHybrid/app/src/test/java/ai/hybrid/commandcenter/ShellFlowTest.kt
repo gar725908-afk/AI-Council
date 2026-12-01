@@ -149,7 +149,7 @@ class ShellFlowTest {
             )
         )
         val sse = """
-            data: {"choices":[{"delta":{"content":"<nexus_tool_call>{\\"toolId\\":\\"device.diagnostics\\",\\"arguments\\":{}}</nexus_tool_call>"}}]}
+            data: {"choices":[{"delta":{"content":"<nexus_tool_call>{\"toolId\":\"device.diagnostics\",\"arguments\":{}}</nexus_tool_call>"}}]}
 
             data: [DONE]
 
