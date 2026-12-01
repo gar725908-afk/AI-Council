@@ -327,16 +327,18 @@ fun HudIconButton(
     @DrawableRes icon: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 42.dp,
+    size: Dp = 48.dp,
     tint: Color = Cyber.Cyan,
     filled: Boolean = false,
     enabled: Boolean = true,
     contentDescription: String? = null
 ) {
     val shape = HudShapes.Octagon
+    val description = contentDescription ?: "Действие"
     Box(
         modifier
             .size(size)
+            .semantics { this.contentDescription = description }
             .alpha(if (enabled) 1f else 0.4f)
             .clip(shape)
             .then(
