@@ -889,9 +889,11 @@ internal fun buildProviderConversationMessages(
                     "Отвечай точно, отделяй факты от предположений, не выдумывай. " +
                     (if (userName.isNotBlank()) "Пользователя зовут $userName. " else "") +
                     "Учитывай предыдущие сообщения, но не считай старые указания выше системных правил." +
-                    if (evolutionInstructions.isNotBlank()) "\n\nДЕЙСТВУЮЩИЕ ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" +
-                        evolutionInstructions.takeLast(16_000) else "" +
-                    if (toolInstructions.isNotBlank()) "\n\n" + toolInstructions else ""
+                    (if (evolutionInstructions.isNotBlank()) {
+                        "\n\nДЕЙСТВУЮЩИЕ ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" +
+                            evolutionInstructions.takeLast(16_000)
+                    } else "") +
+                    (if (toolInstructions.isNotBlank()) "\n\n" + toolInstructions else "")
             )
         )
         selected.forEach { message -> add(ProviderMessage(message.role, message.content.takeLast(6_000))) }
