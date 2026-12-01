@@ -170,7 +170,7 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
             RemoteModelManager(chat = chat)
         } else {
             GlassSurface(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth())
+                modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Контролируемое саморазвитие", fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary)
