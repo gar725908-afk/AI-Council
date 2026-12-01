@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private enum class ModelCenterTab { MODELS, EVOLUTION }
+private enum class ModelCenterTab { MODELS, REMOTE, EVOLUTION }
 
 @Composable
 fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = null) {
@@ -139,9 +139,19 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
     ) {
 
         ai.hybrid.commandcenter.ui.SegmentedTabs(
-            options = listOf("Модели", "Evolution"),
-            selected = if (tab == ModelCenterTab.MODELS) 0 else 1,
-            onSelect = { tab = if (it == 0) ModelCenterTab.MODELS else ModelCenterTab.EVOLUTION }
+            options = listOf("Телефон", "Ollama / Cloud", "Evolution"),
+            selected = when (tab) {
+                ModelCenterTab.MODELS -> 0
+                ModelCenterTab.REMOTE -> 1
+                ModelCenterTab.EVOLUTION -> 2
+            },
+            onSelect = { index ->
+                tab = when (index) {
+                    1 -> ModelCenterTab.REMOTE
+                    2 -> ModelCenterTab.EVOLUTION
+                    else -> ModelCenterTab.MODELS
+                }
+            }
         )
 
         if (tab == ModelCenterTab.MODELS) {
@@ -156,9 +166,11 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
                 status = "Активная модель: " + record.displayName + ". NEX теперь думает на телефоне."
                 refresh()
             })
+        } else if (tab == ModelCenterTab.REMOTE) {
+            RemoteModelManager(chat = chat)
         } else {
             GlassSurface(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth()) {
+                modifier = Modifier.fillMaxWidth())
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Контролируемое саморазвитие", fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary)
