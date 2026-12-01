@@ -79,13 +79,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val Void: Color get() = ai.hybrid.commandcenter.ui.Cyber.Void
-private val SurfaceDeep = Color(0x14FFFFFF)
-private val SurfaceRaised = Color(0x0DFFFFFF)
+private val SurfaceDeep: Color get() = Cyber.Night
+private val SurfaceRaised: Color get() = Cyber.Panel
 private val Cyan: Color get() = ai.hybrid.commandcenter.ui.Cyber.Cyan
 private val Violet: Color get() = ai.hybrid.commandcenter.ui.Cyber.Violet
-private val SignalGreen = Color(0xFF2BFF9A)
-private val SignalAmber = Color(0xFFFFB547)
-private val SignalRed = Color(0xFFFF3B5C)
+private val SignalGreen: Color get() = Cyber.Green
+private val SignalAmber: Color get() = Cyber.Amber
+private val SignalRed: Color get() = Cyber.Red
 private val PrimaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.Text
 private val SecondaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.TextDim
 

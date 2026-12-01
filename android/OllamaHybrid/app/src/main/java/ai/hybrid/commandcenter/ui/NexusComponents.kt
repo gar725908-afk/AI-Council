@@ -243,7 +243,7 @@ fun CircleIconButton(
                 } else {
                     Modifier
                         .clip(HudShapes.Octagon)
-                        .background(Color(0xD9060C19))
+                        .background(NexusColors.DeepSurface.copy(alpha = 0.94f))
                         .border(1.dp, NexusColors.NeonCyan.copy(alpha = 0.4f), HudShapes.Octagon)
                 }
             )
