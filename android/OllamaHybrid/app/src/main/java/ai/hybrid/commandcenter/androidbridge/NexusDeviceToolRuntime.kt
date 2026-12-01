@@ -38,4 +38,7 @@ class NexusDeviceToolRuntime(
         registry = registry,
         auditSink = BridgeAuditSink { entry -> missionJournal.recordToolAudit(entry) }
     )
+
+    /** Host-owned, model-agnostic proposal/approval facade shared by NEX, Voice and Council. */
+    val agentRuntime: NexusAgentToolRuntime = NexusAgentToolRuntime(registry, gateway)
 }
