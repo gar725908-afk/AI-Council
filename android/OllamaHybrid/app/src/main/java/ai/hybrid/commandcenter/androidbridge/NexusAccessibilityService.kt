@@ -123,13 +123,9 @@ object UiTreeMatcher {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return null
         val clickable = nodes.filter { it.clickable && it.bounds.width() > 0 && it.bounds.height() > 0 }
-        val candidates = clickable.ifEmpty { nodes.filter { it.bounds.width() > 0 && it.bounds.height() > 0 } }
-        return candidates.firstOrNull { it.label.lowercase() == needle }
-            ?: candidates.firstOrNull { it.label.lowercase().startsWith(needle) }
-            ?: candidates.firstOrNull { it.label.lowercase().contains(needle) }
-            ?: candidates.firstOrNull { node ->
-                node.text.lowercase().contains(needle) || node.contentDescription.lowercase().contains(needle)
-            }
+        return clickable.firstOrNull { it.label.lowercase() == needle }
+            ?: clickable.firstOrNull { it.label.lowercase().startsWith(needle) }
+            ?: clickable.firstOrNull { it.label.lowercase().contains(needle) }
     }
 
     /** Compact, model-friendly rendering of the tree: only nodes that carry meaning. */
