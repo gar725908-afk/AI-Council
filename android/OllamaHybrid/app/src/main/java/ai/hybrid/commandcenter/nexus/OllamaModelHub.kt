@@ -155,7 +155,7 @@ object OllamaModelHub {
         require(name.isNotBlank() && name.length <= 256 &&
             name.all { it.isLetterOrDigit() || it in "._:/-" }
         ) { "Некорректный тег модели Ollama." }
-        val body = JSONObject().put("name", name).toString()
+        val body = JSONObject().put("model", name).toString()
             .toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
             .url(OllamaApi.baseUrl(endpoint) + "/api/delete")
