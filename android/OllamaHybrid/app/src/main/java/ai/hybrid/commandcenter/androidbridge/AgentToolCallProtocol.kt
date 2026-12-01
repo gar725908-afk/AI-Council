@@ -52,7 +52,10 @@ object AgentToolCallProtocol {
 
         return runCatching {
             val json = JSONObject(text.substring(start + OPEN.length, end).trim())
-            require(json.keySet() == setOf("toolId", "arguments")) {
+            val jsonKeys = mutableSetOf<String>()
+            val keyIterator = json.keys()
+            while (keyIterator.hasNext()) jsonKeys += keyIterator.next()
+            require(jsonKeys == setOf("toolId", "arguments")) {
                 "Предложение содержит неподдерживаемые поля."
             }
             val toolId = json.opt("toolId") as? String

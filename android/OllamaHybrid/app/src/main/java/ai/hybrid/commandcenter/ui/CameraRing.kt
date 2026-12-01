@@ -91,6 +91,7 @@ fun CameraRing(
         val pulse = if (state == NexState.LISTENING || speaking) 0.5f + 0.5f * sin(turn * 2f * PI.toFloat() * 3f) else 1f
         when (theme) {
             NexusTheme.NEON_CITY -> neonRing(target, turn, color, pulse)
+            NexusTheme.PEARL -> neonRing(target, turn, color, pulse)
             NexusTheme.COSMOS -> orbitRing(target, turn, color, pulse)
             NexusTheme.ANIME -> bladeRing(target, turn, color, pulse)
         }
