@@ -284,6 +284,22 @@ fun MissionConsoleScreen(
                             Text(approval.toolId, style = MaterialTheme.typography.titleSmall, color = NexusColors.TextPrimary, modifier = Modifier.weight(1f))
                             Tag(riskLabel(approval.risk), riskColor(approval.risk))
                         }
+                        val approvalDisclosure = when (approval.toolId) {
+                            "ui.read_screen" ->
+                                "Будет прочитано содержимое активного окна. Текст экрана будет передан текущему ядру NEX для анализа: ${chat.coreLocation.label} · ${chat.providerKind.displayName} · ${chat.coreModelName ?: chat.model}."
+                            "ui.tap" ->
+                                "Android выполнит одно нажатие по видимому элементу с указанной подписью. Приложение проверит совпадение подписи и факт завершения жеста."
+                            "system.open_screen" ->
+                                "NEXUS только откроет указанный системный экран. Изменения настроек вы выполняете самостоятельно."
+                            else -> null
+                        }
+                        approvalDisclosure?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NexusColors.SignalAmber
+                            )
+                        }
                         if (approval.arguments.isNotEmpty()) {
                             approval.arguments.forEach { (key, value) ->
                                 Text(
@@ -294,7 +310,7 @@ fun MissionConsoleScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        } else {
+                        } else if (approvalDisclosure == null) {
                             Text("Параметры отсутствуют.", style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
                         }
                         Text(
