@@ -669,13 +669,17 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     credentialVault.get(AndroidCredentialVault.providerKeyId(providerKind.name))
                 }
                 if (council) {
+                    val toolInstructions = AgentToolCallProtocol.systemInstruction(
+                        (appContext as NexusApplication).deviceToolRuntime.registry
+                    )
                     val goal = withContext(Dispatchers.IO) {
                         buildCouncilConversationContext(
                             chatState.second,
                             listOf(
                                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
                                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
-                            ).filter { it.isNotBlank() }.joinToString("\n\n")
+                            ).filter { it.isNotBlank() }.joinToString("\n\n"),
+                            toolInstructions
                         )
                     }
                     val runner = CouncilMissionRunner(
@@ -900,7 +904,11 @@ internal fun buildProviderConversationMessages(
     }
 }
 
-internal fun buildCouncilConversationContext(history: List<ChatMessageRecord>, evolutionInstructions: String = ""): String {
+internal fun buildCouncilConversationContext(
+    history: List<ChatMessageRecord>,
+    evolutionInstructions: String = "",
+    toolInstructions: String = ""
+): String {
     val recent = history.filter { it.role == "user" || it.role == "assistant" }.takeLast(16)
     val transcript = recent.joinToString("\n\n") { message ->
         val speaker = if (message.role == "assistant") "NEX" else "ПОЛЬЗОВАТЕЛЬ"
@@ -909,7 +917,11 @@ internal fun buildCouncilConversationContext(history: List<ChatMessageRecord>, e
     val evolutionBlock = if (evolutionInstructions.isNotBlank()) {
         "ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" + evolutionInstructions.takeLast(4_000) + "\n\n"
     } else ""
-    return (evolutionBlock + "КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА:\n$transcript\n\n" +
+    val toolBlock = if (toolInstructions.isNotBlank()) {
+        "ПРОТОКОЛ ИНСТРУМЕНТОВ NEXUS (все вызовы проверяются приложением):\n" +
+            toolInstructions.takeLast(4_000) + "\n\n"
+    } else ""
+    return (evolutionBlock + toolBlock + "КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА:\n$transcript\n\n" +
         "ТЕКУЩАЯ ЗАДАЧА — ответь на последнее сообщение пользователя с учётом контекста выше.")
         .takeLast(32_000)
 }
