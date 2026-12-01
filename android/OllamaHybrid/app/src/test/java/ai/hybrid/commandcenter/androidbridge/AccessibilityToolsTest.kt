@@ -58,6 +58,12 @@ class UiTreeMatcherTest {
     }
 
     @Test
+    fun `non clickable text is never selected as a tap target`() {
+        val nodes = listOf(node("Delete account", clickable = false))
+        assertNull(UiTreeMatcher.findClickable(nodes, "Delete account"))
+    }
+
+    @Test
     fun `zero sized nodes are never tap targets`() {
         val invisible = listOf(node("Кнопка", bounds = Rect(0, 0, 0, 0)))
         assertNull(UiTreeMatcher.findClickable(invisible, "Кнопка"))
@@ -116,14 +122,20 @@ class AccessibilityToolsContractTest {
         val tool = TapElementTool()
         val request = BridgeRequest("r1", "ui.tap", mapOf("target" to "Отправить"))
         val wrong = BridgeResult(
-            true, BridgeTransport.ACCESSIBILITY, "ok", mapOf("matched_label" to "Удалить")
+            true, BridgeTransport.ACCESSIBILITY, "ok",
+            mapOf("matched_label" to "Удалить", "gesture_completed" to "true")
         )
         assertTrue(tool.verify(request, wrong) is VerifiableBridgeTool.Verification.Failed)
 
         val right = BridgeResult(
-            true, BridgeTransport.ACCESSIBILITY, "ok", mapOf("matched_label" to "Отправить отчёт")
+            true, BridgeTransport.ACCESSIBILITY, "ok",
+            mapOf("matched_label" to "Отправить отчёт", "gesture_completed" to "true")
         )
         assertEquals(VerifiableBridgeTool.Verification.Passed, tool.verify(request, right))
+        val noGesture = BridgeResult(
+            true, BridgeTransport.ACCESSIBILITY, "ok", mapOf("matched_label" to "Отправить отчёт")
+        )
+        assertTrue(tool.verify(request, noGesture) is VerifiableBridgeTool.Verification.Failed)
     }
 
     @Test
