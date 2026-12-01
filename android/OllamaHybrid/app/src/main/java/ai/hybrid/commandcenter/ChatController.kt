@@ -2,10 +2,8 @@ package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.androidbridge.AgentToolCallProtocol
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
-import ai.hybrid.commandcenter.androidbridge.AgentToolParseResult
-import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
+import ai.hybrid.commandcenter.androidbridge.NexusAgentToolLoop
 import ai.hybrid.commandcenter.androidbridge.DeviceInspector
-import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
 import ai.hybrid.commandcenter.nexus.AndroidCredentialVault
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
 import ai.hybrid.commandcenter.nexus.ChatMessageRecord
@@ -543,65 +541,23 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
      * Parses a bounded model proposal, then routes it through the app-scoped
      * policy gateway. Model text never supplies request IDs, grants or transports.
      */
-    private suspend fun applyAgentToolProposal(response: String, origin: AgentToolOrigin): String? {
-        return when (val parsed = AgentToolCallProtocol.parse(response)) {
-            AgentToolParseResult.None -> null
-            is AgentToolParseResult.Invalid -> buildString {
-                if (parsed.visibleText.isNotBlank()) appendLine(parsed.visibleText)
-                append("Предложение инструмента отклонено и не выполнялось: ")
-                append(parsed.reason)
-            }
-            is AgentToolParseResult.Call -> {
-                val runtime = (appContext as NexusApplication).deviceToolRuntime
-                val submission = try {
-                    withContext(Dispatchers.IO) { runtime.propose(parsed.proposal, origin) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    val prefix = parsed.visibleText.trim()
-                    return buildString {
-                        if (prefix.isNotBlank()) {
-                            appendLine(prefix)
-                            appendLine()
-                        }
-                        append("Инструмент не выполнен: ")
-                        append(friendlyError(error))
-                    }
-                }
-                val prefix = parsed.visibleText.trim()
-                buildString {
-                    if (prefix.isNotBlank()) {
-                        appendLine(prefix)
-                        appendLine()
-                    }
-                    when (submission) {
-                        is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
-                            is GatewayOutcome.Success -> {
-                                appendLine("Инструмент ${parsed.proposal.toolId} выполнен.")
-                                appendLine(outcome.result.message)
-                                outcome.result.data.forEach { (key, value) ->
-                                    appendLine("$key: $value")
-                                }
-                            }
-                            is GatewayOutcome.Denied -> {
-                                appendLine("Действие не выполнено: ${outcome.reason}")
-                            }
-                            is GatewayOutcome.Failed -> {
-                                appendLine("Инструмент завершился ошибкой: ${outcome.reason}")
-                            }
-                        }
-                        is AgentToolSubmission.AwaitingApproval -> {
-                            appendLine("Действие не запускалось. Требуется подтверждение на главном экране NEXUS.")
-                            appendLine("Инструмент: ${submission.pending.toolId}")
-                            appendLine("Риск: ${submission.pending.risk.name}")
-                        }
-                        is AgentToolSubmission.Rejected -> {
-                            appendLine("Предложение отклонено, действие не выполнялось: ${submission.reason}")
-                        }
-                    }
-                }.trim()
-            }
+    /**
+     * Resolve one bounded typed tool proposal through the app-scoped runtime.
+     * Successful read-only results are returned to the same provider once for
+     * synthesis; sensitive proposals stop until the owner approves in Mission Console.
+     */
+    private suspend fun applyAgentToolProposal(
+        response: String,
+        origin: AgentToolOrigin,
+        contextMessages: List<ProviderMessage>,
+        complete: suspend (List<ProviderMessage>) -> String
+    ): String? {
+        val runtime = (appContext as NexusApplication).deviceToolRuntime.agentRuntime
+        val loop = NexusAgentToolLoop { proposal, callOrigin ->
+            withContext(Dispatchers.IO) { runtime.propose(proposal, callOrigin) }
         }
+        val result = loop.resolve(response, contextMessages, origin, complete)
+        return result.takeIf { it.handled }?.answer
     }
 
     private fun run(submittedPrompt: String, council: Boolean, appendUser: Boolean = true) {
@@ -702,7 +658,37 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             }
                         )
                     )
-                    val councilToolResult = applyAgentToolProposal(outcome.answer, AgentToolOrigin.COUNCIL)
+                    val councilToolResult = applyAgentToolProposal(
+                        response = outcome.answer,
+                        origin = AgentToolOrigin.COUNCIL,
+                        contextMessages = listOf(
+                            ProviderMessage("system", toolInstructions),
+                            ProviderMessage("user", goal)
+                        )
+                    ) { followUpMessages ->
+                        streamingAnswer = ""
+                        status = "Инструмент обработан — Council анализирует полученные данные…"
+                        val localRuntime = if (usesOnDeviceModel) engineRegistry.activeManagerRuntimeInfo() else null
+                        val gateway = if (localRuntime != null) {
+                            engineRegistry.activeLocalGateway()
+                        } else {
+                            engineRegistry.gateway(providerKind)
+                        }
+                        val output = StringBuilder()
+                        gateway.stream(
+                            CompletionRequest(
+                                endpoint = localRuntime?.let { "" } ?: endpoint,
+                                model = localRuntime?.modelId ?: model,
+                                apiKey = if (localRuntime != null) "" else activeKey.orEmpty(),
+                                messages = followUpMessages,
+                                temperature = 0.1
+                            )
+                        ).flowOn(Dispatchers.IO).collect { chunk ->
+                            output.append(chunk)
+                            streamingAnswer = output.toString()
+                        }
+                        output.toString()
+                    }
                     val finalCouncilAnswer = councilToolResult ?: outcome.answer
                     streamingAnswer = finalCouncilAnswer
                     status = outcome.statusLine
@@ -745,9 +731,32 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         lastFromVoice -> AgentToolOrigin.VOICE
                         else -> AgentToolOrigin.NEX
                     }
-                    val toolResult = applyAgentToolProposal(streamingAnswer, origin)
+                    val toolResult = applyAgentToolProposal(
+                        response = streamingAnswer,
+                        origin = origin,
+                        contextMessages = history
+                    ) { followUpMessages ->
+                        streamingAnswer = ""
+                        status = "Инструмент обработан — NEX анализирует результат…"
+                        val output = StringBuilder()
+                        engineRegistry.gateway(providerKind).stream(
+                            CompletionRequest(
+                                endpoint = endpoint,
+                                model = model,
+                                apiKey = activeKey.orEmpty(),
+                                messages = followUpMessages,
+                                temperature = 0.1
+                            )
+                        ).flowOn(Dispatchers.IO).collect { chunk ->
+                            output.append(chunk)
+                            streamingAnswer = output.toString()
+                            chunker?.add(chunk)?.forEach { sentence -> speakSentence(sentence) }
+                        }
+                        output.toString()
+                    }
                     if (toolResult != null) {
                         streamingAnswer = toolResult
+                        chunker?.flush()?.let { speakSentence(it) }
                     } else {
                         chunker?.flush()?.let { speakSentence(it) }
                     }
