@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -43,6 +44,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -337,23 +340,29 @@ fun HudIconButton(
     val description = contentDescription ?: "Действие"
     Box(
         modifier
-            .size(size)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { this.contentDescription = description }
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(shape)
-            .then(
-                if (filled) Modifier.background(Brush.linearGradient(listOf(tint, lerp(tint, Color.White, 0.3f))))
-                else Modifier.background(Color(0xCC060C19)).border(1.dp, tint.copy(alpha = 0.45f), shape)
-            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        NexIcon(
-            icon,
-            tint = if (filled) Cyber.OnNeon else tint,
-            size = size * 0.46f,
-            contentDescription = contentDescription
-        )
+        Box(
+            Modifier
+                .size(size)
+                .alpha(if (enabled) 1f else 0.4f)
+                .clip(shape)
+                .then(
+                    if (filled) Modifier.background(Brush.linearGradient(listOf(tint, lerp(tint, Color.White, 0.3f))))
+                    else Modifier.background(Color(0xCC060C19)).border(1.dp, tint.copy(alpha = 0.45f), shape)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            NexIcon(
+                icon,
+                tint = if (filled) Cyber.OnNeon else tint,
+                size = size * 0.46f,
+                contentDescription = null
+            )
+        }
     }
 }
 
