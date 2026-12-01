@@ -36,6 +36,7 @@ jobs:
     env:
       NEXUS_OLLAMA_MODEL: qwen2.5:0.5b
       NEXUS_GEMMA: ${{ inputs.gemma && 'true' || 'false' }}
+      NEXUS_CI_DISABLE_KLEIDIAI: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

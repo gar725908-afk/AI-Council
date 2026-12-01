@@ -32,6 +32,8 @@ jobs:
     name: Engine lifecycle under AddressSanitizer
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      NEXUS_CI_DISABLE_KLEIDIAI: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

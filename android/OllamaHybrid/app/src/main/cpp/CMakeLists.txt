@@ -45,10 +45,19 @@ set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
-# KleidiAI kernels are Arm-only; the x86_64 build exists just for CI emulators.
-if (ANDROID_ABI STREQUAL "arm64-v8a")
+# KleidiAI kernels are Arm-only and optional. Production builds keep them enabled.
+# CI can skip the external release-asset download when GitHub's CDN is unavailable;
+# ggml still builds its ARM baseline and feature-detected CPU variants.
+set(NEXUS_CI_DISABLE_KLEIDIAI OFF)
+if ("$ENV{NEXUS_CI_DISABLE_KLEIDIAI}" STREQUAL "1")
+    set(NEXUS_CI_DISABLE_KLEIDIAI ON)
+endif()
+if (ANDROID_ABI STREQUAL "arm64-v8a" AND NOT NEXUS_ASAN AND NOT NEXUS_CI_DISABLE_KLEIDIAI)
     set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 else()
+    if (ANDROID_ABI STREQUAL "arm64-v8a" AND NEXUS_CI_DISABLE_KLEIDIAI)
+        message(STATUS "NEXUS CI: skipping optional KleidiAI download; ARM baseline CPU kernels remain enabled.")
+    endif()
     set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
 endif()
 
