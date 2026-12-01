@@ -6,13 +6,32 @@ import org.junit.Test
 
 class AgentToolCallProtocolTest {
 
+    private class TestTool(
+        override val id: String,
+        override val capability: BridgeCapability,
+        override val risk: ActionRisk,
+        override val supportedTransports: Set<BridgeTransport>
+    ) : AndroidBridgeTool {
+        override suspend fun execute(request: BridgeRequest, transport: BridgeTransport) =
+            BridgeResult(false, transport, "not executed by this contract test")
+    }
+
+    private fun registry(): BridgeToolRegistry = BridgeToolRegistry().apply {
+        register(TestTool("device.diagnostics", BridgeCapability.DEVICE_DIAGNOSTICS,
+            ActionRisk.READ_ONLY, setOf(BridgeTransport.NATIVE)))
+        register(TestTool("ui.read_screen", BridgeCapability.ACCESSIBLE_UI_TREE,
+            ActionRisk.READ_ONLY, setOf(BridgeTransport.ACCESSIBILITY)))
+        register(TestTool("ui.tap", BridgeCapability.UI_GESTURES,
+            ActionRisk.SENSITIVE, setOf(BridgeTransport.ACCESSIBILITY)))
+    }
+
     @Test
     fun ordinaryAssistantTextHasNoToolCall() {
         assertTrue(AgentToolCallProtocol.parse("Обычный ответ NEX.") is AgentToolParseResult.None)
     }
 
     @Test
-    fun parsesOnlyTheDocumentedReadOnlyDiagnosticsCall() {
+    fun parsesReadOnlyDiagnosticsCall() {
         val parsed = AgentToolCallProtocol.parse(
             """Проверю фактическое состояние устройства.
                 |<nexus_tool_call>{"toolId":"device.diagnostics","arguments":{}}</nexus_tool_call>
@@ -27,31 +46,92 @@ class AgentToolCallProtocolTest {
     }
 
     @Test
-    fun rejectsUnknownToolIds() {
+    fun parsesReadScreenCallWithoutArguments() {
         val parsed = AgentToolCallProtocol.parse(
-            """<nexus_tool_call>{"toolId":"root.shell","arguments":{}}</nexus_tool_call>"""
+            """<nexus_tool_call>{"toolId":"ui.read_screen","arguments":{}}</nexus_tool_call>"""
         )
-        assertTrue(parsed is AgentToolParseResult.Invalid)
+        assertTrue(parsed is AgentToolParseResult.Call)
+        val call = parsed as AgentToolParseResult.Call
+        assertEquals("ui.read_screen", call.proposal.toolId)
+        assertTrue(call.proposal.arguments.isEmpty())
     }
 
     @Test
-    fun rejectsArgumentsUntilTheirSchemaIsExplicitlySupported() {
+    fun parsesTapWithOneBoundedAccessibleTarget() {
         val parsed = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"ui.tap","arguments":{"target":"Открыть настройки"}}</nexus_tool_call>"""
+        )
+        assertTrue(parsed is AgentToolParseResult.Call)
+        val call = parsed as AgentToolParseResult.Call
+        assertEquals("ui.tap", call.proposal.toolId)
+        assertEquals(mapOf("target" to "Открыть настройки"), call.proposal.arguments)
+    }
+
+    @Test
+    fun rejectsInvalidTapArguments() {
+        val empty = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"ui.tap","arguments":{"target":"  "}}</nexus_tool_call>"""
+        )
+        val nonString = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"ui.tap","arguments":{"target":42}}</nexus_tool_call>"""
+        )
+        val extra = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"ui.tap","arguments":{"target":"Открыть","package":"com.example"}}</nexus_tool_call>"""
+        )
+        val tooLong = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"ui.tap","arguments":{"target":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}}</nexus_tool_call>"""
+        )
+        val control = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"ui.tap","arguments":{"target":"Открыть\nнастройки"}}</nexus_tool_call>"""
+        )
+        listOf(empty, nonString, extra, tooLong, control).forEach {
+            assertTrue(it is AgentToolParseResult.Invalid)
+        }
+    }
+
+    @Test
+    fun rejectsArgumentsForArgumentFreeTools() {
+        val diagnostics = AgentToolCallProtocol.parse(
             """<nexus_tool_call>{"toolId":"device.diagnostics","arguments":{"scope":"battery"}}</nexus_tool_call>"""
         )
-        assertTrue(parsed is AgentToolParseResult.Invalid)
+        val readScreen = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"ui.read_screen","arguments":{"maxNodes":10}}</nexus_tool_call>"""
+        )
+        assertTrue(diagnostics is AgentToolParseResult.Invalid)
+        assertTrue(readScreen is AgentToolParseResult.Invalid)
     }
 
     @Test
-    fun rejectsExtraFieldsAndMultipleCalls() {
+    fun rejectsUnknownToolsExtraFieldsAndMultipleCalls() {
+        val unknown = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"root.shell","arguments":{}}</nexus_tool_call>"""
+        )
         val extra = AgentToolCallProtocol.parse(
             """<nexus_tool_call>{"toolId":"device.diagnostics","arguments":{},"approved":true}</nexus_tool_call>"""
         )
         val multiple = AgentToolCallProtocol.parse(
-            """<nexus_tool_call>{"toolId":"device.diagnostics","arguments":{}}</nexus_tool_call><nexus_tool_call>{"toolId":"device.diagnostics","arguments":{}}</nexus_tool_call>"""
+            """<nexus_tool_call>{"toolId":"device.diagnostics","arguments":{}}</nexus_tool_call><nexus_tool_call>{"toolId":"ui.read_screen","arguments":{}}</nexus_tool_call>"""
         )
+        assertTrue(unknown is AgentToolParseResult.Invalid)
         assertTrue(extra is AgentToolParseResult.Invalid)
         assertTrue(multiple is AgentToolParseResult.Invalid)
+    }
+
+    @Test
+    fun systemInstructionExposesOnlyToolsWithExpectedRiskCapabilityAndTransport() {
+        val prompt = AgentToolCallProtocol.systemInstruction(registry())
+        assertTrue(prompt.contains("device.diagnostics"))
+        assertTrue(prompt.contains("ui.read_screen"))
+        assertTrue(prompt.contains("ui.tap"))
+        assertTrue(prompt.contains("one-shot owner approval"))
+
+        val unsafe = BridgeToolRegistry().apply {
+            register(TestTool("ui.tap", BridgeCapability.UI_GESTURES,
+                ActionRisk.READ_ONLY, setOf(BridgeTransport.ACCESSIBILITY)))
+        }
+        val unavailable = AgentToolCallProtocol.systemInstruction(unsafe)
+        assertTrue(unavailable.contains("недоступны"))
+        assertTrue(!unavailable.contains("ui.tap"))
     }
 
     @Test
