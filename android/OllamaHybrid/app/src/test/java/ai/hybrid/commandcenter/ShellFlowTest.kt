@@ -150,7 +150,7 @@ class ShellFlowTest {
     }
 
     @Test
-    fun finishingSetupFromSettingsReturnsToChat() {
+    fun finishingSetupFromSettingsReturnsToCommandDeck() {
         NexusProfile.markSetupPrompted(app)
         server.enqueue(
             MockResponse().setBody("""{"models":[{"name":"qwen3:8b"}]}""").setHeader("Content-Type", "application/json")

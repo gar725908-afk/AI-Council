@@ -139,6 +139,12 @@ private data class DeckState(
     val readAtMillis: Long
 )
 
+private fun hasConfiguredCore(appContext: android.content.Context): Boolean = runCatching {
+    val settings = ProviderSettingsStore(appContext).load()
+    (settings.endpoint.isNotBlank() && settings.model.isNotBlank()) ||
+        NexusModelStorage(appContext).activeModel() != null
+}.getOrDefault(false)
+
 private fun loadDeckState(appContext: android.content.Context): DeckState {
     val app = appContext as NexusApplication
     val journal = app.missionJournal
@@ -181,6 +187,7 @@ fun CommandDeckScreen(
     onNavigate: (DeckTarget) -> Unit,
     modifier: Modifier = Modifier,
     onCompose: (String, DeckTarget) -> Unit = { _, destination -> onNavigate(destination) },
+    onConnectCore: () -> Unit = { onNavigate(DeckTarget.SETTINGS) },
     autoRefresh: Boolean = true
 ) {
     val context = LocalContext.current
@@ -190,6 +197,7 @@ fun CommandDeckScreen(
     val scope = rememberCoroutineScope()
     val effects = LocalEffects.current
     var approvalStatus by remember { mutableStateOf<String?>(null) }
+    var quickCoreConfigured by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<DeckState?>(null) }
     var listening by remember { mutableStateOf(false) }
     var health by remember { mutableStateOf<HealthCheckResult?>(null) }
@@ -198,11 +206,24 @@ fun CommandDeckScreen(
     // Re-read while something is in flight; otherwise refresh slowly.
     LaunchedEffect(Unit) {
         while (true) {
-            val fresh = withContext(Dispatchers.IO) { loadDeckState(context.applicationContext) }
-            // UI state is written on the main thread, whatever dispatcher resumed us.
-            withContext(Dispatchers.Main.immediate) { state = fresh }
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { loadDeckState(context.applicationContext) }
+            }
+            val fresh = loaded.getOrNull()
+            if (fresh != null) {
+                withContext(Dispatchers.Main.immediate) {
+                    state = fresh
+                    quickCoreConfigured = fresh.localModelName != null || fresh.cloudLabel != null
+                }
+            } else {
+                val configured = withContext(Dispatchers.IO) { hasConfiguredCore(context.applicationContext) }
+                withContext(Dispatchers.Main.immediate) { quickCoreConfigured = configured }
+            }
             if (!autoRefresh) break
-            val busy = DeckModel.runningMission(fresh.missions) != null
+            val busy = fresh?.let {
+                DeckModel.runningMission(it.missions) != null ||
+                    (it.localModelName == null && it.cloudLabel == null)
+            } ?: false
             delay(if (busy) 3_000 else 15_000)
         }
     }
@@ -258,11 +279,43 @@ fun CommandDeckScreen(
         item { TopBar(onNavigate) }
 
         if (deck == null) {
+            item { Greeting(System.currentTimeMillis()) }
+            item {
+                GlassCard(
+                    shape = NexusShapes.Sheet,
+                    contentPadding = PaddingValues(18.dp),
+                    spacing = 10.dp
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        IconBadge(NexIcons.Orbit, NexusColors.NeonCyan)
+                        Column(Modifier.weight(1f)) {
+                            Tag("NEX · ПРОВЕРКА ЯДРА", NexusColors.NeonCyan)
+                            Text("Подготавливаю рабочее пространство", style = MaterialTheme.typography.titleMedium, color = NexusColors.TextPrimary)
+                        }
+                    }
+                    Box(Modifier.testTag("core-status")) {
+                        Tag(
+                            if (quickCoreConfigured) "Ядро подключено" else "Ядро не подключено",
+                            if (quickCoreConfigured) NexusColors.SignalGreen else NexusColors.SignalAmber
+                        )
+                    }
+                    if (!quickCoreConfigured) {
+                        SoftButton(
+                            "Подключить ядро",
+                            onConnectCore,
+                            modifier = Modifier.fillMaxWidth().testTag("connect-core"),
+                            icon = NexIcons.Zap,
+                            tint = NexusColors.NeonCyan
+                        )
+                    }
+                }
+            }
+            item { Composer(onCompose = onCompose, onListeningChange = { listening = it }) }
             item {
                 Text(
-                    "Читаю состояние системы…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NexusColors.TextSecondary
+                    "Считываю датчики и журналы. Полная панель появится автоматически.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextMuted
                 )
             }
             return@LazyColumn
@@ -292,7 +345,8 @@ fun CommandDeckScreen(
                 overviewOpen = overviewOpen,
                 onToggleOverview = { overviewOpen = !overviewOpen },
                 deck = deck,
-                onNavigate = onNavigate
+                onNavigate = onNavigate,
+                onConnectCore = onConnectCore
             )
         }
 
@@ -377,7 +431,8 @@ private fun Hero(
     overviewOpen: Boolean,
     onToggleOverview: () -> Unit,
     deck: DeckState,
-    onNavigate: (DeckTarget) -> Unit
+    onNavigate: (DeckTarget) -> Unit,
+    onConnectCore: () -> Unit
 ) {
     GlassCard(
         shape = NexusShapes.Sheet,
@@ -400,6 +455,22 @@ private fun Hero(
                 Text(if (overviewOpen) "Свернуть системный обзор" else "Открыть системный обзор",
                     style = MaterialTheme.typography.bodySmall, color = NexusColors.TextMuted)
             }
+        }
+        val coreConnected = deck.localModelName != null || deck.cloudLabel != null
+        Box(Modifier.testTag("core-status")) {
+            Tag(
+                if (coreConnected) "Ядро подключено" else "Ядро не подключено",
+                if (coreConnected) NexusColors.SignalGreen else NexusColors.SignalAmber
+            )
+        }
+        if (!coreConnected) {
+            SoftButton(
+                "Подключить ядро",
+                onConnectCore,
+                modifier = Modifier.fillMaxWidth().testTag("connect-core"),
+                icon = NexIcons.Zap,
+                tint = NexusColors.NeonCyan
+            )
         }
         AnimatedVisibility(visible = overviewOpen) {
             SystemOverview(deck, segments, onNavigate)

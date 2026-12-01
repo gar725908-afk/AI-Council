@@ -116,6 +116,7 @@ fun NexusApp(
                         AppTab.HOME -> CommandDeckScreen(
                             onNavigate = ::openTarget,
                             onCompose = { text, target -> toChat(text, target == DeckTarget.COUNCIL) },
+                            onConnectCore = { setupOpen = true },
                             modifier = Modifier.fillMaxSize()
                         )
                         AppTab.CHAT -> ChatTab(
