@@ -5,34 +5,23 @@ import org.json.JSONObject
 /**
  * Provider-neutral, text-stream compatible tool proposal protocol.
  *
- * The first rollout intentionally exposes only the argument-free, read-only
- * device.diagnostics tool. Other registered tools remain unavailable to model
- * selection until their argument schemas and risk-specific UX are documented.
- * A parsed proposal is still untrusted and must pass NexusAgentToolRuntime.
+ * The model can propose one registered read or UI action. Proposals remain
+ * untrusted: the app-owned runtime rechecks live capabilities, transport and
+ * risk policy; sensitive actions wait for a one-shot approval.
  */
 sealed interface AgentToolParseResult {
     data object None : AgentToolParseResult
-    data class Call(
-        val proposal: AgentToolProposal,
-        val visibleText: String
-    ) : AgentToolParseResult
-    data class Invalid(
-        val visibleText: String,
-        val reason: String
-    ) : AgentToolParseResult
+    data class Call(val proposal: AgentToolProposal, val visibleText: String) : AgentToolParseResult
+    data class Invalid(val visibleText: String, val reason: String) : AgentToolParseResult
 }
 
 object AgentToolCallProtocol {
     const val OPEN = "<nexus_tool_call>"
     const val CLOSE = "</nexus_tool_call>"
     private const val MAX_RESPONSE_CHARS = 16_000
-    private const val EXPOSED_TOOL_ID = "device.diagnostics"
+    private const val MAX_TAP_TARGET_CHARS = 200
 
-    /**
-     * Parse exactly one bounded JSON envelope. Unknown fields, multiple calls,
-     * non-string arguments and any tool other than the documented read-only
-     * diagnostics call are rejected before reaching the execution runtime.
-     */
+    /** Parse one bounded JSON envelope using a strict per-tool argument contract. */
     fun parse(text: String): AgentToolParseResult {
         if (text.length > MAX_RESPONSE_CHARS) {
             return AgentToolParseResult.Invalid("", "Ответ с предложением инструмента превышает лимит.")
@@ -60,17 +49,35 @@ object AgentToolCallProtocol {
             }
             val toolId = json.opt("toolId") as? String
                 ?: error("toolId должен быть строкой.")
-            require(toolId == EXPOSED_TOOL_ID) { "Этот инструмент пока не открыт для моделей." }
-
-            val argumentsJson = json.opt("arguments") as? JSONObject
+            val arguments = json.opt("arguments") as? JSONObject
                 ?: error("arguments должен быть JSON-объектом.")
-            require(argumentsJson.length() == 0) {
-                "device.diagnostics не принимает аргументы."
+
+            val proposal = when (toolId) {
+                "device.diagnostics", "ui.read_screen" -> {
+                    require(arguments.length() == 0) { "$toolId не принимает аргументы." }
+                    AgentToolProposal(toolId = toolId, arguments = emptyMap())
+                }
+                "ui.tap" -> {
+                    val keys = mutableSetOf<String>()
+                    val iterator = arguments.keys()
+                    while (iterator.hasNext()) keys += iterator.next()
+                    require(keys == setOf("target")) { "ui.tap принимает ровно один аргумент: target." }
+                    val target = arguments.opt("target") as? String
+                        ?: error("target должен быть строкой.")
+                    require(target == target.trim() && target.isNotBlank()) {
+                        "target должен быть непустой строкой без внешних пробелов."
+                    }
+                    require(target.length <= MAX_TAP_TARGET_CHARS) {
+                        "target превышает лимит $MAX_TAP_TARGET_CHARS символов."
+                    }
+                    require(target.none { it.code < 0x20 || it.code == 0x7f }) {
+                        "target содержит управляющие символы."
+                    }
+                    AgentToolProposal(toolId = toolId, arguments = mapOf("target" to target))
+                }
+                else -> error("Этот инструмент пока не открыт для моделей.")
             }
-            AgentToolParseResult.Call(
-                proposal = AgentToolProposal(toolId = toolId, arguments = emptyMap()),
-                visibleText = visible
-            )
+            AgentToolParseResult.Call(proposal = proposal, visibleText = visible)
         }.getOrElse { error ->
             AgentToolParseResult.Invalid(
                 visible,
@@ -79,24 +86,50 @@ object AgentToolCallProtocol {
         }
     }
 
-    /** Injected into the system message for all providers using text streaming. */
+    /** Injected into the system message for providers using text streaming. */
     fun systemInstruction(registry: BridgeToolRegistry): String {
-        val tool = registry.get(EXPOSED_TOOL_ID)
-        if (tool == null || tool.risk != ActionRisk.READ_ONLY ||
-            tool.capability != BridgeCapability.DEVICE_DIAGNOSTICS
+        val lines = mutableListOf<String>()
+        val diagnostics = registry.get("device.diagnostics")
+        if (diagnostics?.risk == ActionRisk.READ_ONLY &&
+            diagnostics.capability == BridgeCapability.DEVICE_DIAGNOSTICS &&
+            BridgeTransport.NATIVE in diagnostics.supportedTransports
         ) {
+            lines += "- device.diagnostics: measured battery, RAM, storage, thermal and network status; READ_ONLY; arguments {}."
+        }
+
+        val readScreen = registry.get("ui.read_screen")
+        if (readScreen?.risk == ActionRisk.READ_ONLY &&
+            readScreen.capability == BridgeCapability.ACCESSIBLE_UI_TREE &&
+            BridgeTransport.ACCESSIBILITY in readScreen.supportedTransports
+        ) {
+            lines += "- ui.read_screen: reads the active screen's Accessibility tree and visible clickable labels; READ_ONLY; arguments {}. Requires NEXUS Bridge Accessibility to be enabled."
+        }
+
+        val tap = registry.get("ui.tap")
+        if (tap?.risk == ActionRisk.SENSITIVE &&
+            tap.capability == BridgeCapability.UI_GESTURES &&
+            BridgeTransport.ACCESSIBILITY in tap.supportedTransports
+        ) {
+            lines += "- ui.tap: taps one visible Accessibility element by its accessible label; SENSITIVE; arguments {\"target\":\"visible label\"}. Requires Accessibility and a one-shot owner approval in Mission Console before the gesture."
+        }
+
+        if (lines.isEmpty()) {
             return "Android-инструменты сейчас недоступны. Не заявляй, что выполнял действия с устройством."
         }
-        return """
-            ANDROID TOOL PROPOSALS
-            You may propose one read-only Android diagnostic call when it materially helps answer the owner.
-            Available tool:
-            - device.diagnostics: reads measured battery, RAM, storage, thermal and network status; risk READ_ONLY; arguments {}.
-            To propose it, return exactly this marker with one JSON object and no surrounding prose:
-            $OPEN{"toolId":"device.diagnostics","arguments":{}}$CLOSE
-            Do not invent other tool IDs or arguments. Do not claim that a tool ran. The host validates
-            device capabilities, transport and policy before execution. A tool proposal is not permission.
-            If the tool is unnecessary, answer normally without a marker.
-        """.trimIndent()
+        return buildString {
+            appendLine("ANDROID TOOL PROPOSALS")
+            appendLine("You may propose at most one Android tool call in this response.")
+            appendLine("Available tools:")
+            lines.forEach(::appendLine)
+            appendLine("Return exactly one $OPEN JSON object $CLOSE when proposing a call.")
+            appendLine("Examples:")
+            appendLine("$OPEN{\"toolId\":\"device.diagnostics\",\"arguments\":{}}$CLOSE")
+            appendLine("$OPEN{\"toolId\":\"ui.read_screen\",\"arguments\":{}}$CLOSE")
+            appendLine("$OPEN{\"toolId\":\"ui.tap\",\"arguments\":{\"target\":\"exact visible label\"}}$CLOSE")
+            appendLine("Only propose ui.tap when the owner explicitly requested this interaction and the target label is known.")
+            appendLine("The host validates device capability, current transport and policy. ui.tap will not run until the owner approves it.")
+            appendLine("A proposal is not permission or evidence of execution. Never claim a tool ran; wait for the host result.")
+            appendLine("Do not invent tool IDs or arguments. If no tool is needed, answer normally without a marker.")
+        }.trim()
     }
 }
