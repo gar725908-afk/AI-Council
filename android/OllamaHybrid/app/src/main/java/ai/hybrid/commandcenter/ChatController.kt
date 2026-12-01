@@ -744,7 +744,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         engineRegistry.gateway(providerKind).stream(
                             CompletionRequest(
                                 endpoint = endpoint,
-                                model = model,
+                                model = selectedModelId,
                                 apiKey = activeKey.orEmpty(),
                                 messages = followUpMessages,
                                 temperature = 0.1
