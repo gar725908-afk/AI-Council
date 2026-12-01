@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -311,7 +312,7 @@ fun RemoteModelManager(chat: ChatController?) {
                 index = offer.tier.title
             ) {
                 Text(offer.note, style = NexusTypography.bodySmall, color = Cyber.TextDim)
-                Text("Тег: ${offer.tag} · ${formatBytes(offer.downloadBytes)}",
+                Text("Тег: ${offer.tag} · ${formatSize(offer.downloadBytes)}",
                     style = NexusTypography.bodySmall, color = Cyber.TextFaint)
                 if (offer.isNew) Text("НОВАЯ МОДЕЛЬ", style = NexusTypography.bodySmall, color = Cyber.Amber)
                 if (installedName != null) {
