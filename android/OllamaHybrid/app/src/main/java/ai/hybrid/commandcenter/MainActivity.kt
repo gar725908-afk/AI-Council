@@ -66,6 +66,10 @@ fun NexusApp(
         var setupOpen by remember { mutableStateOf(startSetup) }
         var voiceOpen by remember { mutableStateOf(startVoice) }
         var draft by rememberSaveable { mutableStateOf("") }
+        // A Command Deck submission is a one-shot intent, not just text to prefill Studio.
+        // Keep it transient so process recreation can never replay a device action.
+        var pendingDeckSubmission by remember { mutableStateOf<String?>(null) }
+        var pendingDeckCouncil by remember { mutableStateOf(false) }
         val context = LocalContext.current
 
         // First launch with nothing connected: open the setup by itself, once.
@@ -96,6 +100,23 @@ fun NexusApp(
             }
         }
 
+        // Sending from Command Deck must actually submit the task. Wait for the
+        // shared chat controller to restore its conversation, then use the same
+        // send path as Studio (including local commands and setup gating).
+        LaunchedEffect(pendingDeckSubmission, pendingDeckCouncil, chat.settingsLoaded, chat.conversationId, chat.isRunning) {
+            val prompt = pendingDeckSubmission ?: return@LaunchedEffect
+            if (!chat.settingsLoaded || chat.conversationId == null || chat.isRunning) return@LaunchedEffect
+            chat.councilMode = pendingDeckCouncil
+            if (chat.send(prompt)) {
+                draft = ""
+            } else {
+                // Preserve the prompt while the owner connects a model.
+                draft = prompt
+                setupOpen = true
+            }
+            pendingDeckSubmission = null
+        }
+
         BackHandler(enabled = module == null && !setupOpen && !voiceOpen && tab != AppTab.HOME) { tab = AppTab.HOME }
         BackHandler(enabled = module != null && !setupOpen && !voiceOpen) { module = null }
 
@@ -115,7 +136,15 @@ fun NexusApp(
                     when (tab) {
                         AppTab.HOME -> CommandDeckScreen(
                             onNavigate = ::openTarget,
-                            onCompose = { text, target -> toChat(text, target == DeckTarget.COUNCIL) },
+                            onCompose = { text, target ->
+                                if (text.isNotBlank()) {
+                                    draft = text
+                                    pendingDeckCouncil = target == DeckTarget.COUNCIL
+                                    pendingDeckSubmission = text
+                                    module = null
+                                    tab = AppTab.CHAT
+                                }
+                            },
                             onConnectCore = { setupOpen = true },
                             modifier = Modifier.fillMaxSize()
                         )
