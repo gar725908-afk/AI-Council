@@ -16,9 +16,9 @@ data class NexusAgentAccessState(
  * only a configuration/inspection UI; it must not create a private registry
  * that the chat, voice or Council cannot see.
  *
- * This is the first integration seam for the unified agent runtime. Model
- * tool-call planning is deliberately kept outside this class: every eventual
- * caller must still submit typed BridgeRequest values through this gateway.
+ * Model-specific parsing stays at the caller boundary. Every proposal and
+ * approval is normalized here into a fresh host-derived capability snapshot
+ * and submitted through the same policy gateway and append-only audit sink.
  */
 class NexusDeviceToolRuntime(
     context: Context,
