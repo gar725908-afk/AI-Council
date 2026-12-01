@@ -38,7 +38,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -80,7 +79,6 @@ fun RemoteModelManager(chat: ChatController?) {
     var pullStatus by remember { mutableStateOf("") }
     var pullProgress by remember { mutableFloatStateOf(0f) }
     var pullCall by remember { mutableStateOf<Call?>(null) }
-    var pullJob by remember { mutableStateOf<Job?>(null) }
 
     val isOllama = selectedOption.kind == ProviderKind.OLLAMA
     val isCustom = selectedOption.kind == ProviderKind.OPENAI_COMPATIBLE
@@ -350,7 +348,6 @@ fun RemoteModelManager(chat: ChatController?) {
                 OutlinedButton(
                     onClick = {
                         pullCall?.cancel()
-                        pullJob?.cancel()
                         pullingTag = null
                         pullCall = null
                         pullStatus = "Загрузка отменена владельцем."
@@ -368,6 +365,10 @@ fun RemoteModelManager(chat: ChatController?) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(modelId, modifier = Modifier.weight(1f), style = NexusTypography.bodySmall)
+                    if (chat.providerKind == ProviderKind.OLLAMA && chat.model == modelId) {
+                        Text("Активное ядро — сначала переключи NEX на другую модель.", 
+                            style = NexusTypography.bodySmall, color = Cyber.Amber)
+                    }
                     TextButton(onClick = {
                         scope.launch {
                             runCatching {
@@ -377,7 +378,8 @@ fun RemoteModelManager(chat: ChatController?) {
                                 runCatching { refreshModels() }.onFailure { error = ChatController.friendlyError(it) }
                             }.onFailure { error = ChatController.friendlyError(it) }
                         }
-                    }, enabled = pullingTag == null && !checking) { Text("Удалить") }
+                    }, enabled = pullingTag == null && !checking &&
+                        !(chat.providerKind == ProviderKind.OLLAMA && chat.model == modelId)) { Text("Удалить") }
                 }
             }
         }
