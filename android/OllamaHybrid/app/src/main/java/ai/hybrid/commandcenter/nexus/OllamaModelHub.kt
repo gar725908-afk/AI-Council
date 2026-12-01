@@ -149,23 +149,26 @@ object OllamaModelHub {
         }
     }
 
-    /** Removes one explicitly selected model from the remote Ollama host. */
-    suspend fun delete(endpoint: String, tag: String) = withContext(Dispatchers.IO) {
+    /** Build the exact delete request; internal for deterministic contract tests. */
+    internal fun deleteRequest(endpoint: String, tag: String): Request {
         val name = tag.trim()
         require(name.isNotBlank() && name.length <= 256 &&
             name.all { it.isLetterOrDigit() || it in "._:/-" }
         ) { "Некорректный тег модели Ollama." }
         val body = JSONObject().put("model", name).toString()
             .toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
+        return Request.Builder()
             .url(OllamaApi.baseUrl(endpoint) + "/api/delete")
             .delete(body)
             .build()
-        client.newCall(request).execute().use { response ->
+    }
+
+    /** Removes one explicitly selected model from the remote Ollama host. */
+    suspend fun delete(endpoint: String, tag: String) = withContext(Dispatchers.IO) {
+        client.newCall(deleteRequest(endpoint, tag)).execute().use { response ->
             val responseText = response.body?.string().orEmpty().take(2_000)
             if (!response.isSuccessful) {
                 throw IOException("Ollama ответил HTTP ${response.code} при удалении модели: ${responseText}")
             }
         }
-    }
-}
+    }}
