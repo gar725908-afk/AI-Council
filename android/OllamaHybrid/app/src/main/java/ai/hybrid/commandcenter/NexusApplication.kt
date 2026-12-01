@@ -4,6 +4,7 @@ import ai.hybrid.commandcenter.nexus.ErrorJournal
 import android.app.Application
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import ai.hybrid.commandcenter.nexus.MissionJournal
+import ai.hybrid.commandcenter.androidbridge.NexusDeviceToolRuntime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,9 @@ class NexusApplication : Application() {
 
     /** Local error journal; nothing leaves the device without the user sending it. */
     val errorJournal: ErrorJournal by lazy { ErrorJournal(this) }
+
+    /** One app-scoped Android tool registry and execution gateway shared by all surfaces. */
+    val deviceToolRuntime: NexusDeviceToolRuntime by lazy { NexusDeviceToolRuntime(this, missionJournal) }
 
     /**
      * One engine registry for the whole app: the chat and the Mesh worker share

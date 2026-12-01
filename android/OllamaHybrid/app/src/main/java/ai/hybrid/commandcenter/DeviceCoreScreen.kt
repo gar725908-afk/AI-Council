@@ -94,7 +94,8 @@ private val SecondaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.TextDi
 @Composable
 fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val inspector = remember { DeviceInspector(context.applicationContext) }
+    val deviceRuntime = remember { (context.applicationContext as NexusApplication).deviceToolRuntime }
+    val inspector = deviceRuntime.inspector
     val scope = rememberCoroutineScope()
 
     var diagnostics by remember { mutableStateOf<DeviceDiagnostics?>(null) }
@@ -108,19 +109,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     var gatewayData by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var gatewayRunning by remember { mutableStateOf(false) }
     var auditTrail by remember { mutableStateOf<List<BridgeAuditEntry>>(emptyList()) }
-    val toolRegistry = remember {
-        BridgeToolRegistry().apply {
-            register(DeviceDiagnosticsTool(inspector))
-            register(PrivilegedDiagnosticsTool(context.applicationContext))
-            register(ReadScreenTool())
-            register(TapElementTool())
-            register(ScreenCaptureTool(context.applicationContext))
-            register(ReadSystemSettingTool(context.applicationContext))
-            register(OpenSettingsScreenTool(context.applicationContext))
-            register(GitHubReadFileTool(context.applicationContext))
-            register(GitHubProposeFixTool(context.applicationContext))
-        }
-    }
     var settingsOutcome by remember { mutableStateOf<String?>(null) }
     var settingsRunning by remember { mutableStateOf(false) }
     var captureOutcome by remember { mutableStateOf<String?>(null) }
@@ -135,10 +123,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     rootProbeAttempted = rootProbeAttempted,
                     rootConfirmed = rootResult?.available == true
                 )
-                BridgeGateway(
-                    registry = toolRegistry,
-                    auditSink = { entry -> journal.recordToolAudit(entry) }
-                ).execute(
+                deviceRuntime.gateway.execute(
                     request = BridgeRequest(
                         requestId = requestId,
                         toolId = "ui.capture_screen",
@@ -338,10 +323,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                     rootProbeAttempted = rootProbeAttempted,
                                     rootConfirmed = rootResult?.available == true
                                 )
-                                BridgeGateway(
-                                    registry = toolRegistry,
-                                    auditSink = { entry -> journal.recordToolAudit(entry) }
-                                ).execute(
+                                deviceRuntime.gateway.execute(
                                     request = BridgeRequest(
                                         requestId = UUID.randomUUID().toString(),
                                         toolId = "device.diagnostics"
@@ -446,10 +428,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         rootProbeAttempted = rootProbeAttempted,
                                         rootConfirmed = rootResult?.available == true
                                     )
-                                    BridgeGateway(
-                                        registry = toolRegistry,
-                                        auditSink = { entry -> journal.recordToolAudit(entry) }
-                                    ).execute(
+                                    deviceRuntime.gateway.execute(
                                         request = BridgeRequest(requestId, "ui.read_screen"),
                                         snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
                                         availableTransports = setOf(BridgeTransport.ACCESSIBILITY),
@@ -500,10 +479,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         rootProbeAttempted = rootProbeAttempted,
                                         rootConfirmed = rootResult?.available == true
                                     )
-                                    BridgeGateway(
-                                        registry = toolRegistry,
-                                        auditSink = { entry -> journal.recordToolAudit(entry) }
-                                    ).execute(
+                                    deviceRuntime.gateway.execute(
                                         request = BridgeRequest(
                                             requestId = requestId,
                                             toolId = "ui.tap",
@@ -558,10 +534,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                     rootConfirmed = rootResult?.available == true
                                 )
                                 val snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis())
-                                val gateway = BridgeGateway(
-                                    registry = toolRegistry,
-                                    auditSink = { entry -> journal.recordToolAudit(entry) }
-                                )
+                                val gateway = deviceRuntime.gateway
                                 SystemSettingsCatalog.Readable.entries.map { setting ->
                                     val outcome = gateway.execute(
                                         request = BridgeRequest(
@@ -687,10 +660,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         rootProbeAttempted = rootProbeAttempted,
                                         rootConfirmed = rootConfirmed
                                     )
-                                    BridgeGateway(
-                                        registry = toolRegistry,
-                                        auditSink = { entry -> journal.recordToolAudit(entry) }
-                                    ).execute(
+                                    deviceRuntime.gateway.execute(
                                         request = BridgeRequest(
                                             requestId = requestId,
                                             toolId = "root.diagnostics",
