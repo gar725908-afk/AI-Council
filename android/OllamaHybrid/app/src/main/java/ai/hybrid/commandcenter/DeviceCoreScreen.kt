@@ -344,15 +344,9 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                             val journal =
                                 (context.applicationContext as NexusApplication).missionJournal
                             val submission = withContext(Dispatchers.IO) {
-                                val inputs = inspector.capabilityInputs(
-                                    rootProbeAttempted = rootProbeAttempted,
-                                    rootConfirmed = rootResult?.available == true
-                                )
-                                deviceRuntime.agentRuntime.propose(
-                                    proposal = AgentToolProposal("device.diagnostics"),
-                                    snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
-                                    availableTransports = setOf(BridgeTransport.NATIVE),
-                                    origin = AgentToolOrigin.USER_INTERFACE
+                                deviceRuntime.propose(
+                                    AgentToolProposal("device.diagnostics"),
+                                    AgentToolOrigin.USER_INTERFACE
                                 )
                             }
                             when (submission) {
