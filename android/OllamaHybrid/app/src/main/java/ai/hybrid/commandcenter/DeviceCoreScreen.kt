@@ -29,6 +29,7 @@ import ai.hybrid.commandcenter.androidbridge.ScreenCaptureTool
 import ai.hybrid.commandcenter.androidbridge.SystemSettingsCatalog
 import ai.hybrid.commandcenter.androidbridge.ShizukuTransport
 import ai.hybrid.commandcenter.ui.Cyber
+import ai.hybrid.commandcenter.ui.ThemeState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.app.Activity
@@ -82,11 +83,12 @@ import kotlinx.coroutines.withContext
 private val Void: Color get() = ai.hybrid.commandcenter.ui.Cyber.Void
 private val SurfaceDeep: Color get() = Cyber.Night
 private val SurfaceRaised: Color get() = Cyber.Panel
-private val Cyan: Color get() = ai.hybrid.commandcenter.ui.Cyber.Cyan
-private val Violet: Color get() = ai.hybrid.commandcenter.ui.Cyber.Violet
-private val SignalGreen: Color get() = Cyber.Green
-private val SignalAmber: Color get() = Cyber.Amber
-private val SignalRed: Color get() = Cyber.Red
+// Device Core uses the quieter titanium / champagne / teal palette from the approved redesign.
+private val Cyan: Color get() = if (ThemeState.theme.isLight) Color(0xFF876B3E) else Color(0xFFC8AE78)
+private val Violet: Color get() = if (ThemeState.theme.isLight) Color(0xFF477B77) else Color(0xFF78AAA4)
+private val SignalGreen: Color get() = if (ThemeState.theme.isLight) Color(0xFF246B45) else Color(0xFF6FAE91)
+private val SignalAmber: Color get() = if (ThemeState.theme.isLight) Color(0xFF86540A) else Color(0xFFD4AD70)
+private val SignalRed: Color get() = if (ThemeState.theme.isLight) Color(0xFFB3261E) else Color(0xFFD18484)
 private val PrimaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.Text
 private val SecondaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.TextDim
 
@@ -195,6 +197,48 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize().padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+
+        item {
+            SectionCard(title = "Управление устройством", accent = Cyan) {
+                val available = capabilityStates.count {
+                    it.availability == CapabilityAvailability.AVAILABLE
+                }
+                val capabilityCount = capabilityStates.size
+                Text(
+                    if (capabilityCount == 0) "Проверяю системные возможности…"
+                    else "$available из $capabilityCount возможностей доступны",
+                    color = PrimaryText,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Accessibility: " + if (NexusAccessibilityService.isRunning()) "подключён" else "не включён",
+                    color = if (NexusAccessibilityService.isRunning()) SignalGreen else SecondaryText,
+                    fontSize = 12.sp
+                )
+                Text(
+                    "Root: " + when {
+                        rootProbing -> "проверка"
+                        rootResult == null -> "не проверялся"
+                        rootResult?.available == true -> "подтверждён"
+                        else -> "недоступен"
+                    },
+                    color = if (rootResult?.available == true) SignalGreen else SecondaryText,
+                    fontSize = 12.sp
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Последняя проверка · $measuredAtLabel", color = SecondaryText, fontSize = 10.sp)
+                    OutlinedButton(
+                        onClick = { refresh() },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
+                    ) { Text("Обновить", fontSize = 12.sp) }
+                }
+            }
+        }
 
         item {
             SectionCard(title = "Диагностика устройства", accent = Cyan) {
