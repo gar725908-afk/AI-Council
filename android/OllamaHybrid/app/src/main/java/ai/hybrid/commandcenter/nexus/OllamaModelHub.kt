@@ -148,4 +148,24 @@ object OllamaModelHub {
             if (!tracker.success) throw IOException("Загрузка на ПК оборвалась. Нажми ещё раз — Ollama продолжит.")
         }
     }
+
+    /** Removes one explicitly selected model from the remote Ollama host. */
+    suspend fun delete(endpoint: String, tag: String) = withContext(Dispatchers.IO) {
+        val name = tag.trim()
+        require(name.isNotBlank() && name.length <= 256 &&
+            name.all { it.isLetterOrDigit() || it in "._:/-" }
+        ) { "Некорректный тег модели Ollama." }
+        val body = JSONObject().put("name", name).toString()
+            .toRequestBody("application/json".toMediaType())
+        val request = Request.Builder()
+            .url(OllamaApi.baseUrl(endpoint) + "/api/delete")
+            .delete(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            val responseText = response.body?.string().orEmpty().take(2_000)
+            if (!response.isSuccessful) {
+                throw IOException("Ollama ответил HTTP ${response.code} при удалении модели: ${responseText}")
+            }
+        }
+    }
 }
