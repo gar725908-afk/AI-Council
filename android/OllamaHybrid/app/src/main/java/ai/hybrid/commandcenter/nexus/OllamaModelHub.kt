@@ -171,4 +171,5 @@ object OllamaModelHub {
                 throw IOException("Ollama ответил HTTP ${response.code} при удалении модели: ${responseText}")
             }
         }
-    }}
+    }
+}
