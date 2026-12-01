@@ -1,5 +1,8 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
+import ai.hybrid.commandcenter.androidbridge.AgentToolProposal
+import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
 import ai.hybrid.commandcenter.androidbridge.BridgeAuditEntry
 import ai.hybrid.commandcenter.androidbridge.BridgeGateway
 import ai.hybrid.commandcenter.androidbridge.BridgeRequest
@@ -289,27 +292,49 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
         }
 
         item {
-            SectionCard(title = "Матрица возможностей", accent = Cyan) {
+            SectionCard(title = "Карта возможностей", accent = Cyan) {
                 if (capabilityStates.isEmpty()) {
                     Text("Сбор данных…", color = SecondaryText, fontSize = 13.sp)
                 } else {
-                    capabilityStates.forEach { state -> CapabilityRow(state) }
+                    val available = capabilityStates.count { it.availability == CapabilityAvailability.AVAILABLE }
+                    val permission = capabilityStates.count { it.availability == CapabilityAvailability.PERMISSION_REQUIRED }
+                    val degraded = capabilityStates.count { it.availability == CapabilityAvailability.DEGRADED }
+                    val unavailable = capabilityStates.count { it.availability == CapabilityAvailability.UNAVAILABLE }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CapabilityCount("Доступно", available, SignalGreen, Modifier.weight(1f))
+                        CapabilityCount("Нужно разрешение", permission, SignalAmber, Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CapabilityCount("Частично", degraded, SignalAmber, Modifier.weight(1f))
+                        CapabilityCount("Недоступно", unavailable, SignalRed, Modifier.weight(1f))
+                    }
+
+                    val groups = capabilityStates.groupBy { capabilityGroup(it.capability) }
+                    listOf("Основные возможности", "Экран и управление", "Системные привилегии", "Подключённые сервисы")
+                        .forEach { group ->
+                            val rows = groups[group].orEmpty()
+                            if (rows.isNotEmpty()) {
+                                Text(group, color = PrimaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                rows.forEach { state -> CapabilityRow(state) }
+                            }
+                        }
                 }
             }
         }
 
         item {
-            SectionCard(title = "Инструменты через Gateway", accent = Violet) {
+            SectionCard(title = "Единый Agent Runtime", accent = Violet) {
                 Text(
-                    "Единственный путь исполнения инструментов: проверка возможностей, " +
-                        "одобрений и лимитов, затем запись в аудит. Прямых вызовов в обход нет.",
+                    "Запрос проходит через общий реестр инструментов и Gateway. " +
+                        "Runtime проверяет доступность, риск и транспорт; Gateway применяет политику, лимиты и аудит.",
                     color = SecondaryText, fontSize = 11.sp
                 )
                 PrivilegeRow(
                     name = "device.diagnostics",
                     status = "Только чтение",
                     statusColor = SignalGreen,
-                    detail = "Диагностика устройства через NATIVE-транспорт; одобрение не требуется."
+                    detail = "Проверка устройства через общий Agent Runtime и NATIVE-транспорт."
                 )
                 OutlinedButton(
                     onClick = {
@@ -318,34 +343,39 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         scope.launch {
                             val journal =
                                 (context.applicationContext as NexusApplication).missionJournal
-                            val outcome = withContext(Dispatchers.IO) {
+                            val submission = withContext(Dispatchers.IO) {
                                 val inputs = inspector.capabilityInputs(
                                     rootProbeAttempted = rootProbeAttempted,
                                     rootConfirmed = rootResult?.available == true
                                 )
-                                deviceRuntime.gateway.execute(
-                                    request = BridgeRequest(
-                                        requestId = UUID.randomUUID().toString(),
-                                        toolId = "device.diagnostics"
-                                    ),
-                                    snapshot = CapabilityMatrix.snapshot(
-                                        inputs, System.currentTimeMillis()
-                                    ),
+                                deviceRuntime.agentRuntime.propose(
+                                    proposal = AgentToolProposal("device.diagnostics"),
+                                    snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
                                     availableTransports = setOf(BridgeTransport.NATIVE),
-                                    initiator = "user"
+                                    origin = AgentToolOrigin.USER_INTERFACE
                                 )
                             }
-                            when (outcome) {
-                                is GatewayOutcome.Success -> {
-                                    gatewayResult = outcome.result.message
-                                    gatewayData = outcome.result.data
+                            when (submission) {
+                                is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
+                                    is GatewayOutcome.Success -> {
+                                        gatewayResult = outcome.result.message
+                                        gatewayData = outcome.result.data
+                                    }
+                                    is GatewayOutcome.Denied -> {
+                                        gatewayResult = "Отклонено: " + outcome.reason
+                                        gatewayData = emptyMap()
+                                    }
+                                    is GatewayOutcome.Failed -> {
+                                        gatewayResult = "Ошибка: " + outcome.reason
+                                        gatewayData = emptyMap()
+                                    }
                                 }
-                                is GatewayOutcome.Denied -> {
-                                    gatewayResult = "Отклонено: " + outcome.reason
+                                is AgentToolSubmission.AwaitingApproval -> {
+                                    gatewayResult = "Неожиданно требуется подтверждение для операции чтения."
                                     gatewayData = emptyMap()
                                 }
-                                is GatewayOutcome.Failed -> {
-                                    gatewayResult = "Ошибка: " + outcome.reason
+                                is AgentToolSubmission.Rejected -> {
+                                    gatewayResult = "Отклонено: " + submission.reason
                                     gatewayData = emptyMap()
                                 }
                             }
@@ -359,7 +389,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
                 ) {
                     Text(
-                        if (gatewayRunning) "Выполняется…" else "Выполнить device.diagnostics",
+                        if (gatewayRunning) "Выполняется…" else "Проверить через Agent Runtime",
                         fontSize = 12.sp
                     )
                 }
@@ -833,6 +863,50 @@ private fun PrivilegeRow(name: String, status: String, statusColor: Color, detai
 }
 
 @Composable
+private fun CapabilityCount(label: String, count: Int, accent: Color, modifier: Modifier = Modifier) {
+    Surface(
+        color = accent.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(count.toString(), color = accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = SecondaryText, fontSize = 10.sp)
+        }
+    }
+}
+
+private fun capabilityGroup(capability: ai.hybrid.commandcenter.androidbridge.BridgeCapability): String = when (capability) {
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.APP_LAUNCH,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.PACKAGE_METADATA,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.USER_SELECTED_FILES,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.NOTIFICATIONS,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.DEVICE_DIAGNOSTICS,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.SYSTEM_SETTINGS -> "Основные возможности"
+
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.ACCESSIBLE_UI_TREE,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.UI_GESTURES,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.SCREEN_CAPTURE -> "Экран и управление"
+
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.PRIVILEGED_PACKAGE_OPERATIONS,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.PRIVILEGED_FILESYSTEM,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.PROCESS_INSPECTION -> "Системные привилегии"
+
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.REMOTE_CONNECTOR -> "Подключённые сервисы"
+}
+
+private fun transportLabel(transport: BridgeTransport?): String = when (transport) {
+    BridgeTransport.NATIVE -> "Android API"
+    BridgeTransport.APP_ADAPTER -> "Адаптер приложения"
+    BridgeTransport.SHIZUKU_ROOT -> "Shizuku + Root"
+    BridgeTransport.ROOT -> "Root"
+    BridgeTransport.SHIZUKU_ADB -> "Shizuku / ADB"
+    BridgeTransport.ACCESSIBILITY -> "Accessibility"
+    BridgeTransport.VISION_GESTURE -> "Vision / gestures"
+    null -> "Не подключён"
+}
+
+@Composable
 private fun CapabilityRow(state: CapabilityState) {
     val (label, color) = when (state.availability) {
         CapabilityAvailability.AVAILABLE -> "Доступно" to SignalGreen
@@ -857,6 +931,7 @@ private fun CapabilityRow(state: CapabilityState) {
                 ai.hybrid.commandcenter.ui.Tag(ai.hybrid.commandcenter.ui.prettyTitle(label), color)
             }
             Text(state.reason, color = SecondaryText, fontSize = 11.sp)
+            Text("Транспорт: " + transportLabel(state.transport), color = SecondaryText, fontSize = 10.sp)
         }
     }
 }
