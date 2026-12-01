@@ -120,7 +120,7 @@ object AgentToolCallProtocol {
             appendLine("ANDROID TOOL PROPOSALS")
             appendLine("You may propose at most one Android tool call in this response.")
             appendLine("Available tools:")
-            lines.forEach(::appendLine)
+            lines.forEach { appendLine(it) }
             appendLine("Return exactly one $OPEN JSON object $CLOSE when proposing a call.")
             appendLine("Examples:")
             appendLine("$OPEN{\"toolId\":\"device.diagnostics\",\"arguments\":{}}$CLOSE")
