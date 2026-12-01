@@ -9,6 +9,22 @@ import org.junit.Test
 class OllamaApiTest {
 
     @Test
+    fun `delete model request uses the documented route and model field`() {
+        val request = OllamaModelHub.deleteRequest("http://192.168.1.10:11434/v1", "qwen3:8b")
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/delete", request.url.encodedPath)
+        val payload = okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+        assertEquals("qwen3:8b", org.json.JSONObject(payload).getString("model"))
+    }
+
+    @Test
+    fun `delete model request rejects malformed tags before network access`() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            OllamaModelHub.deleteRequest("http://192.168.1.10:11434", "qwen3:8b?other=1")
+        }
+    }
+
+    @Test
     fun `legacy v1 suffix is stripped from stored endpoints`() {
         assertEquals(
             "http://192.168.1.10:11434/api/chat",
