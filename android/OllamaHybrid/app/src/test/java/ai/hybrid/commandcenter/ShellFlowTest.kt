@@ -161,13 +161,15 @@ class ShellFlowTest {
         compose.onNodeWithTag("composer").performTextInput("Проверь состояние телефона")
         awaitTag("send")
         compose.onNodeWithTag("send").performClick()
-        awaitText("Инструмент device.diagnostics выполнен.", timeout = 40_000)
-
+        // Wait for the gateway audit first so failures report the actual policy/tool reason,
+        // rather than hiding it behind a generic Compose text timeout.
+        compose.waitUntil(40_000) { app.missionJournal.getRecentToolAudit(1).isNotEmpty() }
         val audit = app.missionJournal.getRecentToolAudit(1).single()
         assertEquals("device.diagnostics", audit.toolId)
         assertEquals("nex", audit.initiator)
-        assertEquals("SUCCESS", audit.outcome)
+        assertEquals("SUCCESS: ${audit.detail}", "SUCCESS", audit.outcome)
         assertTrue(!audit.approvalPresent)
+        awaitText("Инструмент device.diagnostics выполнен.", timeout = 5_000)
     }
 
     @Test

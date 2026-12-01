@@ -9,9 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.pow
 import kotlin.random.Random
+import java.util.concurrent.atomic.AtomicReference
 
 /** How much of the night city shows: all of it on the bridge, a dim hint behind a conversation. */
 enum class BackdropScene { CITY, DIM, PLAIN }
@@ -94,6 +97,16 @@ fun CyberBackdrop(
         )
     } else remember { mutableFloatStateOf(0.035f) }
     val buildings = remember(theme) { skyline() }
+    // Draw callbacks can be recorded by Android's render pipeline off the UI thread.
+    // Keep animated snapshot reads in a coroutine and expose only atomic scalar values to drawing.
+    val drawClock = remember(clock) { AtomicReference(clock.value) }
+    val drawCityAlpha = remember { AtomicReference(cityAlpha) }
+    LaunchedEffect(clock) {
+        snapshotFlow { clock.value }.collect { drawClock.set(it) }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { cityAlpha }.collect { drawCityAlpha.set(it) }
+    }
     val stars = remember { starfield() }
     val petalList = remember { petals() }
     val measurer = rememberTextMeasurer()
@@ -121,7 +134,8 @@ fun CyberBackdrop(
             }
             val hexes = if (theme == NexusTheme.ANIME) buildHexLattice(w, h * 0.66f, 20.dp.toPx()) else null
             onDrawBehind {
-                val t = clock.value
+                val t = drawClock.get()
+                val sceneAlpha = drawCityAlpha.get()
                 val drift = (t * 10f) % 1f
                 when (theme) {
                     NexusTheme.NEON_CITY -> {
@@ -129,9 +143,9 @@ fun CyberBackdrop(
                         pool(Offset(w * 0.08f, h * 0.06f), w * 0.95f, accent, 0.13f)
                         pool(Offset(w * 0.98f, h * 0.30f), w * 0.70f, Cyber.Violet, 0.035f)
                         pool(Offset(w * 0.75f, h * 0.98f), w * 0.95f, Cyber.Magenta, 0.025f)
-                        if (cityAlpha > 0.01f) {
-                            drawCity(buildings, h * 0.70f, cityAlpha)
-                            drawGrid(h * 0.70f, cityAlpha, drift)
+                        if (sceneAlpha > 0.01f) {
+                            drawCity(buildings, h * 0.70f, sceneAlpha)
+                            drawGrid(h * 0.70f, sceneAlpha, drift)
                         }
                     }
                     NexusTheme.PEARL -> {
@@ -145,12 +159,12 @@ fun CyberBackdrop(
                         pool(Offset(w * 0.10f, h * 0.08f), w * 0.90f, Cyber.Cyan, 0.055f)
                         pool(Offset(w * 0.94f, h * 0.76f), w * 0.78f, Cyber.Violet, 0.025f)
                     }
-                    NexusTheme.COSMOS -> drawSpaceScene(stars, cityAlpha, t, vivid)
+                    NexusTheme.COSMOS -> drawSpaceScene(stars, sceneAlpha, t, vivid)
                     NexusTheme.ANIME -> drawAnimeScene(
                         skylineDraw = { horizon, a -> drawCity(buildings, horizon, a, silhouette = true) },
                         gridDraw = { horizon, a -> drawGrid(horizon, a, drift, haze = Color(0xFF1C0709)) },
                         petalList = petalList, watermark = watermark, hexLattice = hexes,
-                        sceneAlpha = cityAlpha, t = t, vivid = vivid
+                        sceneAlpha = sceneAlpha, t = t, vivid = vivid
                     )
                 }
                 drawPath(

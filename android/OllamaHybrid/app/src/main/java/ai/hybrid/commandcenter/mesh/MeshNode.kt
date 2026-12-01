@@ -589,10 +589,15 @@ class MeshNode(
                 last = error
             }
         }
+        val detail = last?.message?.take(240)
         throw java.io.IOException(
             when {
-                last is javax.net.ssl.SSLHandshakeException -> "Ключ устройства не совпал — соединение прервано (возможна подмена)."
-                last != null -> "Устройство недоступно по известным адресам: " + (last.message ?: last.javaClass.simpleName)
+                last is javax.net.ssl.SSLHandshakeException && detail?.contains("Отпечаток ключа не совпадает") == true ->
+                    "Ключ устройства не совпал — соединение прервано (возможна подмена). $detail"
+                last is javax.net.ssl.SSLHandshakeException ->
+                    "TLS-проверка устройства не прошла: " + (detail ?: "неизвестная ошибка рукопожатия")
+                last != null ->
+                    "Устройство недоступно по известным адресам: " + (detail ?: last.javaClass.simpleName)
                 else -> "Нет адреса устройства."
             }
         )
@@ -818,7 +823,12 @@ class MeshNode(
             throw CertificateException("Клиентская проверка здесь не используется.")
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
             val leaf = chain?.firstOrNull() ?: throw CertificateException("Нет сертификата узла.")
-            if (MeshFingerprint.of(leaf) != expected) throw CertificateException("Ключ узла не совпадает с ожидаемым.")
+            val actual = MeshFingerprint.of(leaf)
+            if (actual != expected) {
+                throw CertificateException(
+                    "Отпечаток ключа не совпадает: ожидался ${expected.take(16)}, получен ${actual.take(16)}."
+                )
+            }
         }
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     }

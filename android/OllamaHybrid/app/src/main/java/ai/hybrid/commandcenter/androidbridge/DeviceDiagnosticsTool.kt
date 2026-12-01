@@ -21,8 +21,16 @@ class DeviceDiagnosticsTool(private val inspector: DeviceInspector) : Verifiable
                 diagnostics.charging?.let { put("charging", it.toString()) }
                 diagnostics.ramFreeBytes?.let { put("ram_free_bytes", it.toString()) }
                 diagnostics.ramTotalBytes?.let { put("ram_total_bytes", it.toString()) }
-                put("storage_free_bytes", diagnostics.storageFreeBytes.toString())
-                put("storage_total_bytes", diagnostics.storageTotalBytes.toString())
+                // Some JVM/emulator test environments cannot report StatFs totals.
+                // Omit unavailable measurements rather than serialising 0 as a real value.
+                if (diagnostics.storageTotalBytes > 0L &&
+                    diagnostics.storageFreeBytes in 0L..diagnostics.storageTotalBytes
+                ) {
+                    put("storage_free_bytes", diagnostics.storageFreeBytes.toString())
+                    put("storage_total_bytes", diagnostics.storageTotalBytes.toString())
+                } else {
+                    put("storage_status", "Недоступно")
+                }
                 put("thermal", diagnostics.thermalLabel)
                 put("network", diagnostics.networkLabel)
                 put("measured_at_epoch_ms", diagnostics.measuredAtEpochMillis.toString())
@@ -37,8 +45,12 @@ class DeviceDiagnosticsTool(private val inspector: DeviceInspector) : Verifiable
         if (measuredAt <= 0L || measuredAt > System.currentTimeMillis() + 60_000) {
             return VerifiableBridgeTool.Verification.Failed("Отметка времени измерения недостоверна.")
         }
-        val free = result.data["storage_free_bytes"]?.toLongOrNull() ?: -1L
-        val total = result.data["storage_total_bytes"]?.toLongOrNull() ?: -1L
+        val freeValue = result.data["storage_free_bytes"]
+        val totalValue = result.data["storage_total_bytes"]
+        // Storage is optional on hosts where the OS does not expose a usable StatFs sample.
+        if (freeValue == null && totalValue == null) return VerifiableBridgeTool.Verification.Passed
+        val free = freeValue?.toLongOrNull() ?: -1L
+        val total = totalValue?.toLongOrNull() ?: -1L
         if (free < 0L || total <= 0L || free > total) {
             return VerifiableBridgeTool.Verification.Failed("Показатели накопителя противоречивы.")
         }
