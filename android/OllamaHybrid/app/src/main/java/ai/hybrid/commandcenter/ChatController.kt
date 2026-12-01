@@ -552,9 +552,11 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         contextMessages: List<ProviderMessage>,
         complete: suspend (List<ProviderMessage>) -> String
     ): String? {
-        val runtime = (appContext as NexusApplication).deviceToolRuntime.agentRuntime
+        val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
         val loop = NexusAgentToolLoop { proposal, callOrigin ->
-            withContext(Dispatchers.IO) { runtime.propose(proposal, callOrigin) }
+            // DeviceToolRuntime supplies a fresh permission/capability snapshot
+            // and live transport set for every proposal.
+            withContext(Dispatchers.IO) { deviceRuntime.propose(proposal, callOrigin) }
         }
         val result = loop.resolve(response, contextMessages, origin, complete)
         return result.takeIf { it.handled }?.answer
