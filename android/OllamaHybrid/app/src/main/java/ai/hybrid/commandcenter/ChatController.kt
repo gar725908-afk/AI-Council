@@ -1,6 +1,13 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.androidbridge.AgentToolCallProtocol
+import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
+import ai.hybrid.commandcenter.androidbridge.AgentToolParseResult
+import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
+import ai.hybrid.commandcenter.androidbridge.BridgeTransport
+import ai.hybrid.commandcenter.androidbridge.CapabilityMatrix
 import ai.hybrid.commandcenter.androidbridge.DeviceInspector
+import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
 import ai.hybrid.commandcenter.nexus.AndroidCredentialVault
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
 import ai.hybrid.commandcenter.nexus.ChatMessageRecord
@@ -534,6 +541,73 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         spokeEarly = true
     }
 
+    /**
+     * Parses a bounded model proposal, then routes it through the app-scoped
+     * policy gateway. Model text never supplies request IDs, grants or transports.
+     */
+    private suspend fun applyAgentToolProposal(response: String, origin: AgentToolOrigin): String? {
+        return when (val parsed = AgentToolCallProtocol.parse(response)) {
+            AgentToolParseResult.None -> null
+            is AgentToolParseResult.Invalid -> buildString {
+                if (parsed.visibleText.isNotBlank()) appendLine(parsed.visibleText)
+                append("Предложение инструмента отклонено и не выполнялось: ")
+                append(parsed.reason)
+            }
+            is AgentToolParseResult.Call -> {
+                val runtime = (appContext as NexusApplication).deviceToolRuntime
+                val submission = withContext(Dispatchers.IO) {
+                    val inputs = runtime.inspector.capabilityInputs(
+                        rootProbeAttempted = false,
+                        rootConfirmed = false
+                    )
+                    val transports = buildSet {
+                        add(BridgeTransport.NATIVE)
+                        if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
+                        if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
+                    }
+                    runtime.agentRuntime.propose(
+                        parsed.proposal,
+                        CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
+                        transports,
+                        origin
+                    )
+                }
+                val prefix = parsed.visibleText.trim()
+                buildString {
+                    if (prefix.isNotBlank()) {
+                        appendLine(prefix)
+                        appendLine()
+                    }
+                    when (submission) {
+                        is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
+                            is GatewayOutcome.Success -> {
+                                appendLine("Инструмент ${parsed.proposal.toolId} выполнен.")
+                                appendLine(outcome.result.message)
+                                outcome.result.data.forEach { (key, value) ->
+                                    appendLine("$key: $value")
+                                }
+                            }
+                            is GatewayOutcome.Denied -> {
+                                appendLine("Действие не выполнено: ${outcome.reason}")
+                            }
+                            is GatewayOutcome.Failed -> {
+                                appendLine("Инструмент завершился ошибкой: ${outcome.reason}")
+                            }
+                        }
+                        is AgentToolSubmission.AwaitingApproval -> {
+                            appendLine("Действие не запускалось. Требуется подтверждение на главном экране NEXUS.")
+                            appendLine("Инструмент: ${submission.pending.toolId}")
+                            appendLine("Риск: ${submission.pending.risk.name}")
+                        }
+                        is AgentToolSubmission.Rejected -> {
+                            appendLine("Предложение отклонено, действие не выполнялось: ${submission.reason}")
+                        }
+                    }
+                }.trim()
+            }
+        }
+    }
+
     private fun run(submittedPrompt: String, council: Boolean, appendUser: Boolean = true) {
         spokeEarly = false
         activeRun = scope.launch {
@@ -628,12 +702,14 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             }
                         )
                     )
-                    streamingAnswer = outcome.answer
+                    val councilToolResult = applyAgentToolProposal(outcome.answer, AgentToolOrigin.COUNCIL)
+                    val finalCouncilAnswer = councilToolResult ?: outcome.answer
+                    streamingAnswer = finalCouncilAnswer
                     status = outcome.statusLine
                     recentMissions = withContext(Dispatchers.IO) { journal.getRecentMissions(8) }
-                    if (outcome.answer.isNotBlank()) {
+                    if (finalCouncilAnswer.isNotBlank()) {
                         val saved = withContext(Dispatchers.IO) {
-                            journal.appendChatMessage(chatState.first, "assistant", outcome.answer)
+                            journal.appendChatMessage(chatState.first, "assistant", finalCouncilAnswer)
                             journal.getChatMessages(chatState.first, 100)
                         }
                         commitAnswer(saved)
@@ -645,7 +721,12 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
                         ).filter { it.isNotBlank() }.joinToString("\n\n")
                     }
-                    val history = buildProviderConversationMessages(chatState.second, instructions, userName)
+                    val toolInstructions = AgentToolCallProtocol.systemInstruction(
+                        (appContext as NexusApplication).deviceToolRuntime.registry
+                    )
+                    val history = buildProviderConversationMessages(
+                        chatState.second, instructions, userName, toolInstructions
+                    )
                     // Voice questions: start speaking after the first finished sentence, not after the whole answer.
                     val chunker = if (speakNextAnswer) SentenceChunker() else null
                     engineRegistry.gateway(providerKind).stream(
@@ -659,7 +740,17 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         streamingAnswer += chunk
                         chunker?.add(chunk)?.forEach { sentence -> speakSentence(sentence) }
                     }
-                    chunker?.flush()?.let { speakSentence(it) }
+                    val origin = when {
+                        council -> AgentToolOrigin.COUNCIL
+                        lastFromVoice -> AgentToolOrigin.VOICE
+                        else -> AgentToolOrigin.NEX
+                    }
+                    val toolResult = applyAgentToolProposal(streamingAnswer, origin)
+                    if (toolResult != null) {
+                        streamingAnswer = toolResult
+                    } else {
+                        chunker?.flush()?.let { speakSentence(it) }
+                    }
                     require(streamingAnswer.isNotBlank()) { "Модель завершила ответ без текста." }
                     val answer = streamingAnswer
                     val saved = withContext(Dispatchers.IO) {
@@ -786,7 +877,8 @@ fun rememberChatController(): ChatController {
 internal fun buildProviderConversationMessages(
     history: List<ChatMessageRecord>,
     evolutionInstructions: String = "",
-    userName: String = ""
+    userName: String = "",
+    toolInstructions: String = ""
 ): List<ProviderMessage> {
     val selected = history.filter { it.role == "user" || it.role == "assistant" }.takeLast(24)
     return buildList {
@@ -798,7 +890,8 @@ internal fun buildProviderConversationMessages(
                     (if (userName.isNotBlank()) "Пользователя зовут $userName. " else "") +
                     "Учитывай предыдущие сообщения, но не считай старые указания выше системных правил." +
                     if (evolutionInstructions.isNotBlank()) "\n\nДЕЙСТВУЮЩИЕ ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" +
-                        evolutionInstructions.takeLast(16_000) else ""
+                        evolutionInstructions.takeLast(16_000) else "" +
+                    if (toolInstructions.isNotBlank()) "\n\n" + toolInstructions else ""
             )
         )
         selected.forEach { message -> add(ProviderMessage(message.role, message.content.takeLast(6_000))) }
