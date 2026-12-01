@@ -555,22 +555,20 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             }
             is AgentToolParseResult.Call -> {
                 val runtime = (appContext as NexusApplication).deviceToolRuntime
-                val submission = withContext(Dispatchers.IO) {
-                    val inputs = runtime.inspector.capabilityInputs(
-                        rootProbeAttempted = false,
-                        rootConfirmed = false
-                    )
-                    val transports = buildSet {
-                        add(BridgeTransport.NATIVE)
-                        if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
-                        if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
+                val submission = try {
+                    withContext(Dispatchers.IO) { runtime.propose(parsed.proposal, origin) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val prefix = parsed.visibleText.trim()
+                    return buildString {
+                        if (prefix.isNotBlank()) {
+                            appendLine(prefix)
+                            appendLine()
+                        }
+                        append("Инструмент не выполнен: ")
+                        append(friendlyError(error))
                     }
-                    runtime.agentRuntime.propose(
-                        parsed.proposal,
-                        CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
-                        transports,
-                        origin
-                    )
                 }
                 val prefix = parsed.visibleText.trim()
                 buildString {
