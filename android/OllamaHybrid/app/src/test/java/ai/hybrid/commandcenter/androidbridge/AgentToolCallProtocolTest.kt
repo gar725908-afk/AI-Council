@@ -20,7 +20,9 @@ class AgentToolCallProtocolTest {
         register(TestTool("device.diagnostics", BridgeCapability.DEVICE_DIAGNOSTICS,
             ActionRisk.READ_ONLY, setOf(BridgeTransport.NATIVE)))
         register(TestTool("ui.read_screen", BridgeCapability.ACCESSIBLE_UI_TREE,
-            ActionRisk.READ_ONLY, setOf(BridgeTransport.ACCESSIBILITY)))
+            ActionRisk.SENSITIVE, setOf(BridgeTransport.ACCESSIBILITY)))
+        register(TestTool("system.read_setting", BridgeCapability.SYSTEM_SETTINGS,
+            ActionRisk.READ_ONLY, setOf(BridgeTransport.NATIVE)))
         register(TestTool("ui.tap", BridgeCapability.UI_GESTURES,
             ActionRisk.SENSITIVE, setOf(BridgeTransport.ACCESSIBILITY)))
     }
@@ -65,6 +67,26 @@ class AgentToolCallProtocolTest {
         val call = parsed as AgentToolParseResult.Call
         assertEquals("ui.tap", call.proposal.toolId)
         assertEquals(mapOf("target" to "Открыть настройки"), call.proposal.arguments)
+    }
+
+    @Test
+    fun parsesOnlyCataloguedPublicSystemSettings() {
+        val valid = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"system.read_setting","arguments":{"setting":"screen_brightness"}}</nexus_tool_call>"""
+        )
+        val unknown = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"system.read_setting","arguments":{"setting":"account_token"}}</nexus_tool_call>"""
+        )
+        val extra = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"system.read_setting","arguments":{"setting":"screen_brightness","user":"me"}}</nexus_tool_call>"""
+        )
+        assertTrue(valid is AgentToolParseResult.Call)
+        assertEquals(
+            mapOf("setting" to "screen_brightness"),
+            (valid as AgentToolParseResult.Call).proposal.arguments
+        )
+        assertTrue(unknown is AgentToolParseResult.Invalid)
+        assertTrue(extra is AgentToolParseResult.Invalid)
     }
 
     @Test
@@ -122,6 +144,9 @@ class AgentToolCallProtocolTest {
         val prompt = AgentToolCallProtocol.systemInstruction(registry())
         assertTrue(prompt.contains("device.diagnostics"))
         assertTrue(prompt.contains("ui.read_screen"))
+        assertTrue(prompt.contains("SENSITIVE"))
+        assertTrue(prompt.contains("private"))
+        assertTrue(prompt.contains("system.read_setting"))
         assertTrue(prompt.contains("ui.tap"))
         assertTrue(prompt.contains("one-shot owner approval"))
 
