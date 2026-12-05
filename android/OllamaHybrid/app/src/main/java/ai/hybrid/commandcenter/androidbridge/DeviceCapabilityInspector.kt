@@ -38,6 +38,8 @@ data class CapabilityInputs(
     val networkAvailable: Boolean = true,
     /** True only when Shizuku's binder is alive AND permission is granted. */
     val shizukuReady: Boolean = false,
+    /** Actual Shizuku server UID: 2000 (ADB shell) or 0 (Root); null if unknown. */
+    val shizukuUid: Int? = null,
     val cameraPermissionGranted: Boolean = false,
     val flashAvailable: Boolean = false
 )
@@ -53,7 +55,8 @@ object CapabilityMatrix {
         if (inputs.rootConfirmed) add(BridgePrivilege.DIRECT_ROOT)
         // Installing Shizuku grants nothing: only a live binder plus a granted
         // permission (shizukuReady) counts as a privilege.
-        if (inputs.shizukuReady) add(BridgePrivilege.SHIZUKU_ADB)
+        if (inputs.shizukuReady && inputs.shizukuUid == 0) add(BridgePrivilege.SHIZUKU_ROOT)
+        else if (inputs.shizukuReady && inputs.shizukuUid == 2000) add(BridgePrivilege.SHIZUKU_ADB)
     }
 
     fun derive(inputs: CapabilityInputs): List<CapabilityState> = listOf(
@@ -162,13 +165,12 @@ object CapabilityMatrix {
 
     private fun privilegedState(capability: BridgeCapability, inputs: CapabilityInputs): CapabilityState =
         when {
-            capability == BridgeCapability.PROCESS_INSPECTION && inputs.shizukuReady ->
-                CapabilityState(
-                    capability,
-                    CapabilityAvailability.AVAILABLE,
-                    BridgeTransport.SHIZUKU_ADB,
-                    "Shizuku подключён: доступны типизированные команды диагностики процессов и устройства"
-                )
+            capability == BridgeCapability.PROCESS_INSPECTION && inputs.shizukuReady && inputs.shizukuUid == 0 ->
+                CapabilityState(capability, CapabilityAvailability.AVAILABLE, BridgeTransport.SHIZUKU_ROOT,
+                    "Shizuku работает с UID 0: доступны типизированные root-команды диагностики")
+            capability == BridgeCapability.PROCESS_INSPECTION && inputs.shizukuReady && inputs.shizukuUid == 2000 ->
+                CapabilityState(capability, CapabilityAvailability.AVAILABLE, BridgeTransport.SHIZUKU_ADB,
+                    "Shizuku работает с UID 2000 (ADB Shell), это не Root")
             capability == BridgeCapability.PROCESS_INSPECTION && inputs.rootConfirmed ->
                 CapabilityState(
                     capability,
@@ -176,11 +178,13 @@ object CapabilityMatrix {
                     BridgeTransport.ROOT,
                     "Root подтверждён: доступны типизированные команды диагностики процессов и устройства"
                 )
-            inputs.shizukuReady -> CapabilityState(
-                capability,
-                CapabilityAvailability.DEGRADED,
-                BridgeTransport.SHIZUKU_ADB,
-                "Shizuku подключён (права ADB), но для этой группы пока нет зарегистрированных инструментов"
+            inputs.shizukuReady && inputs.shizukuUid == 0 -> CapabilityState(
+                capability, CapabilityAvailability.DEGRADED, BridgeTransport.SHIZUKU_ROOT,
+                "Shizuku работает с UID 0, но для этой группы пока нет зарегистрированных инструментов"
+            )
+            inputs.shizukuReady && inputs.shizukuUid == 2000 -> CapabilityState(
+                capability, CapabilityAvailability.DEGRADED, BridgeTransport.SHIZUKU_ADB,
+                "Shizuku работает с UID 2000 (ADB Shell), но для этой группы пока нет зарегистрированных инструментов"
             )
             inputs.rootConfirmed -> CapabilityState(
                 capability,
@@ -272,6 +276,7 @@ class DeviceInspector(private val context: Context) {
 
     fun capabilityInputs(rootProbeAttempted: Boolean, rootConfirmed: Boolean): CapabilityInputs {
         val shizukuInstalled = isPackageInstalled(SHIZUKU_PACKAGE)
+        val shizukuStatus = ShizukuTransport.status(shizukuInstalled)
         return CapabilityInputs(
             sdkInt = Build.VERSION.SDK_INT,
             notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled(),
@@ -280,7 +285,8 @@ class DeviceInspector(private val context: Context) {
             rootProbeAttempted = rootProbeAttempted,
             rootConfirmed = rootConfirmed,
             networkAvailable = networkLabel() != "Нет соединения",
-            shizukuReady = ShizukuTransport.status(shizukuInstalled).usable,
+            shizukuReady = shizukuStatus.usable,
+            shizukuUid = shizukuStatus.serverUid,
             cameraPermissionGranted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
             flashAvailable = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
         )
