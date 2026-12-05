@@ -6,6 +6,20 @@ import org.junit.Test
 
 class AgentToolCallProtocolTest {
 
+    @Test
+    fun flashlightProposalAcceptsOnlyJsonBoolean() {
+        val valid = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"hardware.flashlight.set","arguments":{"enabled":true}}</nexus_tool_call>"""
+        )
+        assertTrue(valid is AgentToolParseResult.Call)
+        assertEquals("true", (valid as AgentToolParseResult.Call).proposal.arguments["enabled"])
+
+        val invalid = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"hardware.flashlight.set","arguments":{"enabled":"yes"}}</nexus_tool_call>"""
+        )
+        assertTrue(invalid is AgentToolParseResult.Invalid)
+    }
+
     private class TestTool(
         override val id: String,
         override val capability: BridgeCapability,
