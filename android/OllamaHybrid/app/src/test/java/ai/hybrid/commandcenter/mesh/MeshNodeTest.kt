@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
@@ -151,7 +152,11 @@ class MeshNodeTest {
     }
 
     @Test fun threeNodesReplicateSignedOmniMemChunksOnlyToAConsentingTrustedPeer() = runBlocking {
-        fun storedNode(name: String, enabled: Boolean): Triple<MeshNode, MeshOmniMemFileStore, java.io.File> {
+        fun storedNode(
+            name: String,
+            enabled: Boolean,
+            trust: InMemoryTrustStore = InMemoryTrustStore()
+        ): Triple<MeshNode, MeshOmniMemFileStore, java.io.File> {
             val identity = SoftwareIdentity.generate(name)
             val root = Files.createTempDirectory("nexus-omni-$name").toFile()
             val store = MeshOmniMemFileStore(
@@ -159,7 +164,7 @@ class MeshNodeTest {
             ) { 512 * 1024L }
             val sharing = MeshOmniMemPolicy(enabled, if (enabled) 512 * 1024L else 0L)
             val node = MeshNode(
-                identity, InMemoryTrustStore(), EchoWorker(name), { name },
+                identity, trust, EchoWorker(name), { name },
                 { MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION) },
                 omniMem = store, storagePolicy = { sharing }
             )
@@ -167,10 +172,11 @@ class MeshNodeTest {
             return Triple(node, store, root)
         }
 
-        val (owner, ownerStore, ownerRoot) = storedNode("owner", enabled = false)
+        val ownerTrust = InMemoryTrustStore()
+        val (owner, ownerStore, ownerRoot) = storedNode("owner", enabled = false, trust = ownerTrust)
         val (replica, replicaStore, _) = storedNode("replica", enabled = true)
         val (noConsent, noConsentStore, _) = storedNode("no-consent", enabled = false)
-        owner.start(0); replica.start(0); noConsent.start(0)
+        owner.start(0); val replicaPort = replica.start(0); noConsent.start(0)
         pair(owner, replica)
         pair(owner, noConsent)
 
@@ -206,6 +212,29 @@ class MeshNodeTest {
         assertTrue(recovered.error ?: "ciphertext recovery failed", recovered.ok)
         assertEquals(1, recovered.chunksRestored)
         assertArrayEquals(clear, ownerStore.read(manifest.objectId, owner.identity.certificate))
+
+        // A user-requested transfer survives a real peer outage and flushes after a fresh mTLS session.
+        replica.stop()
+        val offline = owner.replicateOwnedObject(replica.identity.fingerprint, manifest.objectId)
+        assertFalse(offline.ok)
+        assertTrue(offline.error ?: "transfer should be durably queued", offline.queued)
+        assertEquals(1, ownerTrust.omniMemTransfers().size)
+        replica.start(replicaPort)
+        owner.connect(ownerTrust.trusted(replica.identity.fingerprint)!!)
+        await(timeoutMs = 30_000) {
+            if (ownerTrust.omniMemTransfers().isEmpty() && replicaStore.list().singleOrNull()?.complete == true) Unit else null
+        }
+        assertTrue(ownerTrust.omniMemTransfers().isEmpty())
+        assertTrue(replicaStore.list().single().complete)
+    }
+
+    @Test fun omnimemTransferQueueSurvivesAndroidTrustStoreRecreation() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("nexus_mesh_trust", 0).edit().clear().commit()
+        val request = MeshOmniMemTransferRequest("a".repeat(64), "123e4567-e89b-42d3-a456-426614174000", 1234L)
+        AndroidTrustStore(context).saveOmniMemTransfers(listOf(request))
+        assertEquals(listOf(request), AndroidTrustStore(context).omniMemTransfers())
+        assertTrue("malformed records do not become queued transfers", MeshOmniMemTransferCodec.decode("[{oops").isEmpty())
     }
 
     @Test fun nodeWithoutOwnerConsentAllowsStatusButRejectsComputeBeforeSendingIt() = runBlocking {

@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -194,6 +196,8 @@ class MeshNode(
     private val incomingSessions = ConcurrentHashMap<String, Session>()
     private val runningIncoming = AtomicInteger(0)
     private val recentUntrusted = ArrayDeque<Long>()
+    private val omniMemFlushMutexes = ConcurrentHashMap<String, Mutex>()
+    private val omniMemQueueLock = Any()
 
     /** [claimed]: a phone proved the secret and its pairing is in progress — one per invite. */
     private class InviteState(
@@ -463,6 +467,9 @@ class MeshNode(
 
     fun revoke(fingerprint: String) {
         trust.revoke(fingerprint, clock())
+        synchronized(omniMemQueueLock) {
+            trust.saveOmniMemTransfers(trust.omniMemTransfers().filterNot { it.peerFingerprint == fingerprint })
+        }
         live[fingerprint]?.close("Доверие отозвано.")
         _peers.value = trust.peers()
     }
@@ -492,17 +499,18 @@ class MeshNode(
             return MeshOmniMemReplicaResult(false, objectId, 0, it.message ?: "Объект не готов к репликации.", 0)
         } ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Объект не найден.", 0)
         var session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrElse {
-            return MeshOmniMemReplicaResult(false, objectId, 0, it.message ?: "Узел недоступен.", clock() - started)
-        } ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Соединение не установлено.", clock() - started)
+            return queueOmniMemTransfer(fingerprint, objectId, 0, it.message ?: "Узел недоступен.", started)
+        } ?: return queueOmniMemTransfer(fingerprint, objectId, 0, "Соединение не установлено.", started)
         if (session.manifest?.expiresAtMs?.let { it <= clock() } == true) {
             session.close("Capability manifest OMNIMEM истёк.")
             session = runCatching { connect(peer); live[fingerprint] }.getOrElse {
-                return MeshOmniMemReplicaResult(false, objectId, 0, it.message ?: "Не удалось обновить capabilities.", clock() - started)
-            } ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Не удалось обновить capabilities.", clock() - started)
+                return queueOmniMemTransfer(fingerprint, objectId, 0, it.message ?: "Не удалось обновить capabilities.", started)
+            } ?: return queueOmniMemTransfer(fingerprint, objectId, 0, "Не удалось обновить capabilities.", started)
         }
         val manifest = session.manifest
-            ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Узел не предоставил подписанные capabilities OMNIMEM.", clock() - started)
+            ?: return queueOmniMemTransfer(fingerprint, objectId, 0, "Узел ещё не предоставил подписанные capabilities OMNIMEM.", started)
         if ("storage" !in manifest.services || manifest.storageQuotaBytes < owned.manifest.plainSize + 28L * owned.manifest.chunkHashes.size) {
+            removeQueuedOmniMemTransfer(fingerprint, objectId)
             return MeshOmniMemReplicaResult(false, objectId, 0, "Узел не разрешил OMNIMEM или его квота слишком мала.", clock() - started)
         }
         var sentChunks = 0
@@ -518,9 +526,76 @@ class MeshNode(
                 sentChunks++
             }
             audit("omnimem-replicate", "Зашифрованный объект ${objectId.take(8)} передан узлу ${peer.name}: $sentChunks чанков")
+            removeQueuedOmniMemTransfer(fingerprint, objectId)
             MeshOmniMemReplicaResult(true, objectId, sentChunks, null, clock() - started)
         } catch (error: Exception) {
-            MeshOmniMemReplicaResult(false, objectId, sentChunks, error.message ?: "Репликация OMNIMEM не завершилась.", clock() - started)
+            if (error is CancellationException) throw error
+            if (error is java.io.IOException) {
+                queueOmniMemTransfer(fingerprint, objectId, sentChunks, error.message ?: "Связь прервалась.", started)
+            } else {
+                MeshOmniMemReplicaResult(false, objectId, sentChunks, error.message ?: "Репликация OMNIMEM не завершилась.", clock() - started)
+            }
+        }
+    }
+
+    private fun queueOmniMemTransfer(
+        fingerprint: String,
+        objectId: String,
+        chunksSent: Int,
+        cause: String,
+        startedAt: Long
+    ): MeshOmniMemReplicaResult {
+        val saved = runCatching {
+            synchronized(omniMemQueueLock) {
+                val request = MeshOmniMemTransferRequest(fingerprint, objectId, clock().coerceAtLeast(1))
+                val queued = (trust.omniMemTransfers() + request)
+                    .distinctBy { it.peerFingerprint to it.objectId }
+                    .takeLast(MeshOmniMemTransferCodec.MAX_QUEUE_ENTRIES)
+                trust.saveOmniMemTransfers(queued)
+                trust.omniMemTransfers().any { it.peerFingerprint == fingerprint && it.objectId == objectId }
+            }
+        }.getOrDefault(false)
+        if (saved) audit("omnimem-queued", "Передача ${objectId.take(8)} узлу ${fingerprint.take(8)} сохранена до восстановления связи")
+        return MeshOmniMemReplicaResult(
+            false, objectId, chunksSent,
+            if (saved) "Связь временно недоступна; передача сохранена и повторится после подключения. $cause"
+            else "Связь временно недоступна, очередь передачи не сохранена. $cause",
+            clock() - startedAt, queued = saved
+        )
+    }
+
+    private fun removeQueuedOmniMemTransfer(fingerprint: String, objectId: String) {
+        synchronized(omniMemQueueLock) {
+            trust.saveOmniMemTransfers(trust.omniMemTransfers().filterNot {
+                it.peerFingerprint == fingerprint && it.objectId == objectId
+            })
+        }
+    }
+
+    private suspend fun flushQueuedOmniMem(session: Session) {
+        val mutex = omniMemFlushMutexes.computeIfAbsent(session.fingerprint) { Mutex() }
+        mutex.withLock {
+            val pending = trust.omniMemTransfers().filter { it.peerFingerprint == session.fingerprint }
+            for (request in pending) {
+                if (live[session.fingerprint] !== session) return
+                if (trust.trusted(session.fingerprint) == null) {
+                    removeQueuedOmniMemTransfer(request.peerFingerprint, request.objectId)
+                    continue
+                }
+                val store = omniMem
+                if (store == null) {
+                    removeQueuedOmniMemTransfer(request.peerFingerprint, request.objectId)
+                    continue
+                }
+                val owned = runCatching { store.objectForReplication(request.objectId) }
+                if (owned.isSuccess && owned.getOrNull() == null) {
+                    removeQueuedOmniMemTransfer(request.peerFingerprint, request.objectId)
+                    continue
+                }
+                if (owned.isFailure) continue
+                val result = replicateOwnedObject(request.peerFingerprint, request.objectId)
+                if (result.ok || !result.queued) removeQueuedOmniMemTransfer(request.peerFingerprint, request.objectId)
+            }
         }
     }
 
@@ -1078,6 +1153,7 @@ class MeshNode(
         scope.launch {
             flushQueuedGroups(session)
             flushQueuedMessages(session)
+            flushQueuedOmniMem(session)
         }
     }
 
@@ -1163,6 +1239,7 @@ class MeshNode(
                 session.manifest = manifest
                 session.manifestReceivedAtMs = clock()
                 publishSessions()
+                scope.launch { flushQueuedOmniMem(session) }
             }
             "task" -> acceptTask(session, message)
             "task_cancel" -> {

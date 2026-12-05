@@ -43,7 +43,7 @@ TLS) и второй узел — отдельный процесс на маш�
 | Messenger: direct/group, подпись, recipient-specific ECDH/AES-GCM, encrypted queue | Unit Tested | `MeshNodeTest`, трёхузловые сценарии; Android validation run `47549543203` прошёл до добавления recovery |
 | OMNIMEM local vault: AES-GCM chunks, signed manifest, Android Keystore key wrapping | Unit Tested | `MeshOmniMemTest`; Android validation run `47549543203` прошёл |
 | OMNIMEM: signed capability, explicit storage-consent switch, TLS replication to one trusted node | Integration Tested* | трёхузловой тест на TLS-сокетах; Android validation run `47549543203` прошёл |
-| OMNIMEM: восстановление отсутствующих чанков с доверенной полной реплики | In Progress | протокол v5 и трёхузловой тест добавлены; CI текущего изменения ожидается |
+| OMNIMEM: восстановление отсутствующих чанков с доверенной полной реплики | Unit Tested | протокол v5 и трёхузловой TLS restore test прошли Android validation `47552495951`; приёмка на эмуляторе и телефонах не выполнена |
 | Разные сети через Tailscale | Experimental | адреса 100.64.0.0/10 и fd7a:… приняты кодом; не проверено |
 | WebRTC / STUN / TURN | Planned | — |
 | ESS failover до 3 executor-узлов, signed Task Capsule и progress checkpoint | Unit Tested | `MeshNodeTest`, `MeshTaskCapsuleTest`; checkpoint не содержит внутренний state модели |
@@ -58,9 +58,10 @@ forward secrecy пока нет. До зелёного CI и проверки н
 OMNIMEM хранит локальный объект зашифрованными чанками, передаёт одну проверенную
 реплику на сопряжённый узел с явным согласием владельца и может восстановить
 утраченные чанки по запросу с доверенной полной реплики. Реплика не содержит
-ключа расшифрования. Автоматическое восстановление после reconnect, поиск среди
-нескольких реплик, синхронизация удаления, retention/erasure coding и перенос
-ключа при потере телефона не реализованы; подробности — в
+ключа расшифрования. Персистентная очередь повторной отправки после потери связи
+сейчас добавляется. Автоматический поиск источника восстановления, синхронизация
+удаления, retention/erasure coding и перенос ключа при потере телефона пока не
+реализованы; подробности — в
 [протоколе v5](NEXUS_MESH_PROTOCOL_RU.md#omnimem-encrypted-replica-v1-в-протоколе-v5).
 
 \* — подтверждено прогоном `44837929289` (коммит `abc1753`): эмулятор с

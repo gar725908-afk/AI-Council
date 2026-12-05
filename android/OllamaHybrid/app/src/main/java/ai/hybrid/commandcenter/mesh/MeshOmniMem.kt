@@ -3,6 +3,7 @@ package ai.hybrid.commandcenter.mesh
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -154,8 +155,44 @@ data class MeshOmniMemManifest(
 }
 
 data class MeshOmniMemObject(val manifest: MeshOmniMemManifest, val signature: ByteArray, val complete: Boolean)
-data class MeshOmniMemReplicaResult(val ok: Boolean, val objectId: String, val chunksSent: Int, val error: String?, val millis: Long)
+data class MeshOmniMemReplicaResult(
+    val ok: Boolean,
+    val objectId: String,
+    val chunksSent: Int,
+    val error: String?,
+    val millis: Long,
+    val queued: Boolean = false
+)
 data class MeshOmniMemRecoveryResult(val ok: Boolean, val objectId: String, val chunksRestored: Int, val error: String?, val millis: Long)
+
+/** Durable retry metadata contains no object bytes, content key, or private key. */
+data class MeshOmniMemTransferRequest(val peerFingerprint: String, val objectId: String, val queuedAtMs: Long) {
+    init {
+        require(peerFingerprint.matches(Regex("[0-9a-f]{64}")))
+        require(objectId.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")))
+        require(queuedAtMs > 0)
+    }
+}
+
+object MeshOmniMemTransferCodec {
+    const val MAX_QUEUE_ENTRIES = 128
+
+    fun encode(transfers: List<MeshOmniMemTransferRequest>): String = JSONArray().also { array ->
+        transfers.forEach { request ->
+            array.put(JSONObject().put("peer", request.peerFingerprint).put("object", request.objectId).put("queued", request.queuedAtMs))
+        }
+    }.toString()
+
+    fun decode(raw: String?): List<MeshOmniMemTransferRequest> = runCatching {
+        val array = JSONArray(raw ?: "[]")
+        (0 until array.length()).mapNotNull { index ->
+            runCatching {
+                val value = array.getJSONObject(index)
+                MeshOmniMemTransferRequest(value.getString("peer"), value.getString("object"), value.getLong("queued"))
+            }.getOrNull()
+        }.distinctBy { it.peerFingerprint to it.objectId }.takeLast(MAX_QUEUE_ENTRIES)
+    }.getOrDefault(emptyList())
+}
 
 /**
  * Content-addressed chunk vault. Plaintext is encrypted before it reaches disk;

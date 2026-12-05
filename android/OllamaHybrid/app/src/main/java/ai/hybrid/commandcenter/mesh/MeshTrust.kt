@@ -42,6 +42,8 @@ interface MeshTrustStore {
     fun saveMessages(messages: List<MeshStoredMessage>)
     fun groups(): List<MeshGroup>
     fun saveGroups(groups: List<MeshGroup>)
+    fun omniMemTransfers(): List<MeshOmniMemTransferRequest>
+    fun saveOmniMemTransfers(transfers: List<MeshOmniMemTransferRequest>)
 
     fun trusted(fingerprint: String): TrustedPeer? = peer(fingerprint)?.takeIf { it.active }
 
@@ -69,6 +71,12 @@ class InMemoryTrustStore : MeshTrustStore {
     @Volatile private var storedGroups: List<MeshGroup> = emptyList()
     override fun groups(): List<MeshGroup> = storedGroups
     override fun saveGroups(groups: List<MeshGroup>) { storedGroups = groups.takeLast(MAX_STORED_GROUPS) }
+    @Volatile private var storedOmniMemTransfers: List<MeshOmniMemTransferRequest> = emptyList()
+    override fun omniMemTransfers(): List<MeshOmniMemTransferRequest> = storedOmniMemTransfers
+    override fun saveOmniMemTransfers(transfers: List<MeshOmniMemTransferRequest>) {
+        storedOmniMemTransfers = transfers.distinctBy { it.peerFingerprint to it.objectId }
+            .takeLast(MeshOmniMemTransferCodec.MAX_QUEUE_ENTRIES)
+    }
 }
 
 /** JSON form of the task history (no secrets: ids, op, status, short notes and trimmed outputs). */
@@ -188,6 +196,18 @@ class AndroidTrustStore(context: Context) : MeshTrustStore {
         val array = JSONArray()
         groups.takeLast(MAX_STORED_GROUPS).forEach { array.put(it.toJson()) }
         prefs.edit().putString("groups", array.toString()).apply()
+    }
+
+    @Synchronized
+    override fun omniMemTransfers(): List<MeshOmniMemTransferRequest> =
+        MeshOmniMemTransferCodec.decode(prefs.getString("omnimem_transfers", null))
+
+    @Synchronized
+    override fun saveOmniMemTransfers(transfers: List<MeshOmniMemTransferRequest>) {
+        prefs.edit().putString("omnimem_transfers", MeshOmniMemTransferCodec.encode(
+            transfers.distinctBy { it.peerFingerprint to it.objectId }
+                .takeLast(MeshOmniMemTransferCodec.MAX_QUEUE_ENTRIES)
+        )).commit()
     }
 
     private fun encode(peer: TrustedPeer) = JSONObject()
