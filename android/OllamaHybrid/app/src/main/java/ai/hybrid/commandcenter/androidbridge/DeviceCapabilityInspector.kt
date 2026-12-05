@@ -1,5 +1,6 @@
 package ai.hybrid.commandcenter.androidbridge
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -36,7 +37,9 @@ data class CapabilityInputs(
     val rootConfirmed: Boolean,
     val networkAvailable: Boolean = true,
     /** True only when Shizuku's binder is alive AND permission is granted. */
-    val shizukuReady: Boolean = false
+    val shizukuReady: Boolean = false,
+    val cameraPermissionGranted: Boolean = false,
+    val flashAvailable: Boolean = false
 )
 
 /**
@@ -93,6 +96,20 @@ object CapabilityMatrix {
                 "Уведомления отключены — включите их для NEXUS в настройках системы"
             )
         },
+        CapabilityState(
+            BridgeCapability.HARDWARE_CONTROL,
+            when {
+                !inputs.flashAvailable -> CapabilityAvailability.UNAVAILABLE
+                !inputs.cameraPermissionGranted -> CapabilityAvailability.PERMISSION_REQUIRED
+                else -> CapabilityAvailability.AVAILABLE
+            },
+            if (inputs.flashAvailable) BridgeTransport.NATIVE else null,
+            when {
+                !inputs.flashAvailable -> "На устройстве не обнаружен модуль вспышки."
+                !inputs.cameraPermissionGranted -> "Для управления фонариком необходимо разрешение CAMERA."
+                else -> "Фонарик доступен через CameraManager; состояние проверяется по TorchCallback."
+            }
+        ),
         CapabilityState(
             BridgeCapability.SYSTEM_SETTINGS,
             CapabilityAvailability.AVAILABLE,
@@ -263,7 +280,9 @@ class DeviceInspector(private val context: Context) {
             rootProbeAttempted = rootProbeAttempted,
             rootConfirmed = rootConfirmed,
             networkAvailable = networkLabel() != "Нет соединения",
-            shizukuReady = ShizukuTransport.status(shizukuInstalled).usable
+            shizukuReady = ShizukuTransport.status(shizukuInstalled).usable,
+            cameraPermissionGranted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+            flashAvailable = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
         )
     }
 
