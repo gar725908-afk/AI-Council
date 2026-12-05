@@ -14,7 +14,9 @@ class CapabilityMatrixTest {
         accessibilityServiceEnabled: Boolean = false,
         rootProbeAttempted: Boolean = false,
         rootConfirmed: Boolean = false,
-        shizukuReady: Boolean = false
+        shizukuReady: Boolean = false,
+        cameraPermissionGranted: Boolean = false,
+        flashAvailable: Boolean = false
     ) = CapabilityInputs(
         sdkInt = 34,
         notificationsEnabled = notificationsEnabled,
@@ -22,11 +24,32 @@ class CapabilityMatrixTest {
         accessibilityServiceEnabled = accessibilityServiceEnabled,
         rootProbeAttempted = rootProbeAttempted,
         rootConfirmed = rootConfirmed,
-        shizukuReady = shizukuReady
+        shizukuReady = shizukuReady,
+        cameraPermissionGranted = cameraPermissionGranted,
+        flashAvailable = flashAvailable
     )
 
     private fun state(states: List<CapabilityState>, capability: BridgeCapability): CapabilityState =
         states.single { it.capability == capability }
+
+    @Test
+    fun flashlightCapabilityRequiresHardwareAndCameraPermission() {
+        val noFlash = state(CapabilityMatrix.derive(inputs()), BridgeCapability.HARDWARE_CONTROL)
+        assertEquals(CapabilityAvailability.UNAVAILABLE, noFlash.availability)
+
+        val permissionMissing = state(
+            CapabilityMatrix.derive(inputs(flashAvailable = true)),
+            BridgeCapability.HARDWARE_CONTROL
+        )
+        assertEquals(CapabilityAvailability.PERMISSION_REQUIRED, permissionMissing.availability)
+
+        val ready = state(
+            CapabilityMatrix.derive(inputs(flashAvailable = true, cameraPermissionGranted = true)),
+            BridgeCapability.HARDWARE_CONTROL
+        )
+        assertEquals(CapabilityAvailability.AVAILABLE, ready.availability)
+        assertEquals(BridgeTransport.NATIVE, ready.transport)
+    }
 
     @Test
     fun `every capability has exactly one row with a reason`() {
