@@ -16,12 +16,13 @@ Android-эмуляторе в GitHub Actions (каждый push в ветку) �
 |---|---|
 | `twoPhonesPairOverMutualTlsAndRunARealTask` | Сопряжение → оба доверяют друг другу → канал TLS 1.3 → задача выполнена исполнителем, результат вернулся, история у обоих, ping и профиль возможностей |
 | `MeshTaskCapsuleTest.capsuleSignatureBindsTypedInputLeaseExecutorAndFence` | Подпись requester привязывает input, executor, lease, попытку и fencing token; истёкший и изменённый capsule отклоняются |
-| `MeshTaskCapsuleTest.signedProgressAndResultAreBoundToCapsuleAndOutputDigest` | Подпись executor проверяет progress note и SHA-256 результата; подмена текста или digest не проходит |
+| `MeshTaskCapsuleTest.signedProgressAndResultAreBoundToCapsuleAndOutputDigest` | Подпись executor проверяет progress note и SHA-256 результата; подмена текста/digest не проходит, timestamps tolerируют только ограниченный 30-секундный clock skew |
 | `MeshTaskCapsuleTest.logicalRequestDigestSurvivesExecutorRetryWhileFenceChanges` | При failover между узлами сохраняется digest логической задачи и меняется fence |
 | `MeshOmniMemTest.localObjectIsChunkedEncryptedSignedAndSurvivesRestart` | Локальный объект разбит на AES-GCM чанки, подписан, не оставляет plaintext на диске и читается после повторного открытия vault |
 | `MeshOmniMemTest.replicaStoresOnlyOpaqueCiphertextAndNeedsExplicitStorageConsent` | Реплика хранит ciphertext без data key; выключенное согласие не принимает объект |
 | `MeshOmniMemTest.rejectsWrongSignerTamperedChunkAndOverQuotaReplica` | Неверный сертификат, изменённый hash и превышение квоты отклоняются |
-| `threeNodesReplicateSignedOmniMemChunksOnlyToAConsentingTrustedPeer` | Три MeshNode: реальная TLS-репликация подписанных чанков проходит только на включивший storage узел; третий узел без согласия не принимает данные |
+| `MeshOmniMemTest.ownerCanRepairMissingCiphertextButRejectsUnlistedBytes` | Owner восстанавливает только чанк, hash которого уже подписан в его локальном manifest |
+| `threeNodesReplicateSignedOmniMemChunksOnlyToAConsentingTrustedPeer` | Три MeshNode: TLS-репликация принимается только включившим storage узлом; затем owner удаляет локальный чанк и получает его у доверенной реплики, проверяя manifest, digest и итоговое AES-GCM чтение |
 | `essRetriesOnSecondNodeWithSameLogicalDigestAndNewFence` | Три реальных MeshNode: первый executor падает, ESS повторяет операцию на другом узле; проверяются попытка, digest, fence и результат |
 | `theInviterCallsTheJoinerBackOnItsListeningPort` | Сохраняется настоящий порт присоединившегося (из `hello`), после разрыва пригласивший сам дозванивается и даёт задачу — роли не закреплены |
 | `ownerMustConfirmOnBothPhones` | Без подтверждения на обоих телефонах устройство не становится доверенным |
@@ -35,7 +36,7 @@ Android-эмуляторе в GitHub Actions (каждый push в ветку) �
 | `aCopiedInviteCannotTakeOverAPairingInProgress` | Второе устройство с той же ссылкой (и секретом) не может перехватить идущее сопряжение; исходное сопряжение завершается |
 | `simultaneousConfirmationsNeverLoseEachOther` | 12 раз подряд оба владельца нажимают «Код совпадает» одновременно — ни одно подтверждение не теряется |
 | `theCiHostFlowWorksAgainstALocalPhone` | Тот же код второго узла, что в сквозном тесте CI, против локального «телефона» |
-| `framesRoundTripAndUnknownTypesOrOpsAreRejected` | Закрытая схема v4: Task frame требует capsule; неизвестные типы/операции, версии v1/v2/v3, не-hex `proof`/`commit`/`nonce`, лишняя длина — отказ |
+| `framesRoundTripAndUnknownTypesOrOpsAreRejected` | Закрытая схема v5: Task frame требует capsule; неизвестные типы/операции, версии v1/v2/v3/v4, не-hex `proof`/`commit`/`nonce`, лишняя длина — отказ |
 | `proofBindsKeysAndCommitmentAndTheCodeNeedsBothNonces` | HMAC-доказательство зависит от обоих ключей и обязательства; код одинаков на обеих сторонах |
 | `v1CodesCouldBeSteeredByTryingKeysV2CodesCannot` | Демонстрация, зачем v2: для формулы v1 ключ с тем же кодом находится перебором (2,7 млн попыток, ≈3 с на одном ядре в CI-окружении); в v2 код для одного ключа разный при каждой паре чисел, а обязательство не даёт сменить число |
 | `invitesSurviveMessengersAndExpire` | Ссылка переживает переносы строк мессенджеров, истекает через 10 минут |
@@ -138,7 +139,8 @@ task ok=true in 516 ms
 | 11 | Разные сети через Tailscale (оба в одной tailnet) | Сопряжение и задача проходят по адресу 100.x |
 | 12 | Три телефона: A даёт задачи B и C по очереди | Обе задачи выполнены, история у каждого |
 | 13 | Три телефона: A передаёт объект на B с включённым OMNIMEM и C с выключенным | B подтверждает только ciphertext; C отклоняет без сохранения |
-| 14 | A удаляет объект или становится offline после репликации | Пока не покрыто recovery/tombstone; тест подтверждает известное ограничение, автоматическое восстановление не обещается |
+| 14 | Владелец теряет локальный чанк, затем запрашивает его у доверенной полной реплики | Трёхузловой JVM/TLS test восстанавливает ciphertext, проверяет hash и расшифровывает итог; ручной API, не offline repair |
+| 15 | A удаляет объект или становится offline после репликации | Recovery работает только пока у A остался локальный wrapped key и доступна выбранная реплика; tombstone и автоматический поиск не реализованы |
 
 Сценарии 1–3 закрывают Gate фазы 1–2 из ТЗ («два реальных телефона
 доверяют друг другу и обмениваются реальными задачами»).

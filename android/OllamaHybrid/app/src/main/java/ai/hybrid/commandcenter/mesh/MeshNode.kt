@@ -524,6 +524,66 @@ class MeshNode(
         }
     }
 
+    /** Repairs missing owner chunks from one trusted complete replica, never transmitting the local data key. */
+    suspend fun restoreOwnedObject(fingerprint: String, objectId: String): MeshOmniMemRecoveryResult {
+        val started = clock()
+        val store = omniMem ?: return MeshOmniMemRecoveryResult(false, objectId, 0, "OMNIMEM vault не настроен.", 0)
+        val peer = trust.trusted(fingerprint)
+            ?: return MeshOmniMemRecoveryResult(false, objectId, 0, "Устройство не сопряжено или доверие отозвано.", 0)
+        val owned = runCatching { store.ownedObjectForRecovery(objectId, identity.certificate) }.getOrElse {
+            return MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Локальный объект нельзя восстановить.", 0)
+        } ?: return MeshOmniMemRecoveryResult(false, objectId, 0, "Объект OMNIMEM не найден.", 0)
+        val missing = runCatching { store.missingOwnedChunkIndices(objectId, identity.certificate) }.getOrElse {
+            return MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Не удалось проверить локальные чанки.", 0)
+        }
+        if (missing.isEmpty()) {
+            return runCatching {
+                store.read(objectId, identity.certificate)
+                MeshOmniMemRecoveryResult(true, objectId, 0, null, clock() - started)
+            }.getOrElse { MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Проверка локального объекта не прошла.", clock() - started) }
+        }
+        var session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrElse {
+            return MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Узел-реплика недоступен.", clock() - started)
+        } ?: return MeshOmniMemRecoveryResult(false, objectId, 0, "Соединение с репликой не установлено.", clock() - started)
+        if (session.manifest?.expiresAtMs?.let { it <= clock() } == true) {
+            session.close("Capability manifest OMNIMEM истёк.")
+            session = runCatching { connect(peer); live[fingerprint] }.getOrElse {
+                return MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Не удалось обновить capabilities реплики.", clock() - started)
+            } ?: return MeshOmniMemRecoveryResult(false, objectId, 0, "Не удалось обновить capabilities реплики.", clock() - started)
+        }
+        if (session.manifest?.services?.contains("storage") != true) {
+            return MeshOmniMemRecoveryResult(false, objectId, 0, "Реплика не предоставила подписанную capability OMNIMEM.", clock() - started)
+        }
+        var restored = 0
+        return try {
+            val signed = storageCall(session, MeshProtocol.message("blob_manifest_request", "object" to objectId))
+            require(signed.optString("t") == "blob_manifest") { "Реплика вернула неожиданный ответ на запрос манифеста." }
+            require(signed.optString("object", objectId) == objectId)
+            val (remoteManifest, remoteSignature) = MeshOmniMemManifest.parse(signed.getJSONObject("manifest"))
+            require(remoteManifest.canonicalBytes().contentEquals(owned.manifest.canonicalBytes()) && remoteSignature.contentEquals(owned.signature)) {
+                "Реплика хранит другой манифест этого объекта."
+            }
+            require(remoteManifest.verify(identity.certificate, remoteSignature)) { "Подпись владельца в реплике недействительна." }
+            for (index in missing) {
+                val payload = storageCall(session, MeshProtocol.message(
+                    "blob_chunk_request", "object" to objectId, "index" to index
+                ))
+                require(payload.optString("t") == "blob_payload") { "Реплика вернула неожиданный ответ на запрос чанка." }
+                require(payload.getString("object") == objectId && payload.getInt("index") == index) {
+                    "Реплика вернула чанк для другого объекта или индекса."
+                }
+                val encrypted = Base64.getDecoder().decode(payload.getString("data"))
+                store.restoreOwnedChunk(objectId, identity.certificate, index, encrypted)
+                restored++
+            }
+            store.read(objectId, identity.certificate)
+            audit("omnimem-recover", "Восстановлен объект ${objectId.take(8)} с узла ${peer.name}: $restored чанков")
+            MeshOmniMemRecoveryResult(true, objectId, restored, null, clock() - started)
+        } catch (error: Exception) {
+            MeshOmniMemRecoveryResult(false, objectId, restored, error.message ?: "Восстановление OMNIMEM не завершилось.", clock() - started)
+        }
+    }
+
     private suspend fun storageCall(session: Session, message: JSONObject): JSONObject {
         val requestId = MeshProtocol.randomId()
         val deferred = CompletableDeferred<JSONObject>()
@@ -1160,7 +1220,10 @@ class MeshNode(
             "chat_ack" -> session.messageAcks.remove(id)?.complete(true)
             "blob_begin" -> acceptBlobBegin(session, message)
             "blob_chunk" -> acceptBlobChunk(session, message)
-            "blob_ack", "blob_reject" -> session.storageAcks.remove(message.getString("request"))?.complete(message)
+            "blob_manifest_request" -> serveBlobManifest(session, message)
+            "blob_chunk_request" -> serveBlobChunk(session, message)
+            "blob_ack", "blob_reject", "blob_manifest", "blob_payload" ->
+                session.storageAcks.remove(message.getString("request"))?.complete(message)
             "error" -> session.close(message.optString("reason"))
             else -> throw MeshProtocol.ProtocolException("Неожиданное сообщение.")
         }
@@ -1195,6 +1258,45 @@ class MeshNode(
             session.send(MeshProtocol.message("blob_ack", "request" to requestId, "object" to message.getString("object"), "complete" to complete))
         } catch (error: Exception) {
             session.send(MeshProtocol.message("blob_reject", "request" to requestId, "reason" to (error.message ?: "Чанк OMNIMEM отклонён.").take(300)))
+        }
+    }
+
+    private fun serveBlobManifest(session: Session, message: JSONObject) {
+        val requestId = message.getString("request")
+        try {
+            val localPolicy = storagePolicy()
+            require(localPolicy.enabled && localPolicy.quotaBytes > 0) { "Владелец отключил обслуживание OMNIMEM-реплик." }
+            require(trust.trusted(session.fingerprint) != null) { "Запрашивающий узел больше не доверенный." }
+            val objectId = message.getString("object")
+            val store = omniMem ?: throw IllegalStateException("OMNIMEM store недоступен на этом узле.")
+            val replica = store.replicaForOwner(objectId, session.fingerprint)
+                ?: throw IllegalArgumentException("Полная реплика этого объекта для владельца не найдена.")
+            session.send(MeshProtocol.message("blob_manifest", "request" to requestId, "object" to objectId,
+                "manifest" to replica.manifest.toJson(replica.signature)))
+        } catch (error: Exception) {
+            session.send(MeshProtocol.message("blob_reject", "request" to requestId,
+                "reason" to (error.message ?: "Реплика отказала в чтении манифеста.").take(300)))
+        }
+    }
+
+    private fun serveBlobChunk(session: Session, message: JSONObject) {
+        val requestId = message.getString("request")
+        try {
+            val localPolicy = storagePolicy()
+            require(localPolicy.enabled && localPolicy.quotaBytes > 0) { "Владелец отключил обслуживание OMNIMEM-реплик." }
+            require(trust.trusted(session.fingerprint) != null) { "Запрашивающий узел больше не доверенный." }
+            val objectId = message.getString("object")
+            val index = message.getInt("index")
+            val store = omniMem ?: throw IllegalStateException("OMNIMEM store недоступен на этом узле.")
+            require(store.replicaForOwner(objectId, session.fingerprint) != null) {
+                "Реплика доступна только узлу, подписавшему её манифест."
+            }
+            val bytes = store.encryptedChunk(objectId, index)
+            session.send(MeshProtocol.message("blob_payload", "request" to requestId, "object" to objectId,
+                "index" to index, "data" to Base64.getEncoder().encodeToString(bytes)))
+        } catch (error: Exception) {
+            session.send(MeshProtocol.message("blob_reject", "request" to requestId,
+                "reason" to (error.message ?: "Реплика отказала в чтении чанка.").take(300)))
         }
     }
 

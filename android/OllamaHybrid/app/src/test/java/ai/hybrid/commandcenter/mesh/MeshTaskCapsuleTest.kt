@@ -58,9 +58,18 @@ class MeshTaskCapsuleTest {
         assertTrue(MeshTaskCheckpoint.parse(checkpoint.toJson()).verify(executor.certificate, capsule))
         assertFalse(checkpoint.copy(note = "Подмена checkpoint").verify(executor.certificate, capsule))
 
+        // A fast status call can finish before the executor's wall clock catches the requester.
+        val skewedCheckpoint = MeshTaskCheckpoint.issue(executor, capsule, 2, 19_750, "Проверка состояния")
+        assertTrue(skewedCheckpoint.verify(executor.certificate, capsule))
+
         val output = "benchmark=42"
         val proof = MeshTaskResultProof.issue(executor, capsule, output, 22_000)
         assertTrue(MeshTaskResultProof.parse(proof.toJson()).verify(executor.certificate, capsule, output))
+        val skewedProof = MeshTaskResultProof.issue(executor, capsule, "status", 19_750)
+        assertTrue(skewedProof.verify(executor.certificate, capsule, "status"))
+        runCatching {
+            MeshTaskResultProof.issue(executor, capsule, "too far before issue", capsule.issuedAtMs - MeshTaskCapsule.CLOCK_SKEW_TOLERANCE_MS - 1)
+        }.onSuccess { throw AssertionError("result proof accepted an executor timestamp outside the clock-skew bound") }
         assertFalse(proof.verify(executor.certificate, capsule, output + "-changed"))
         assertFalse(proof.verify(requester.certificate, capsule, output))
     }

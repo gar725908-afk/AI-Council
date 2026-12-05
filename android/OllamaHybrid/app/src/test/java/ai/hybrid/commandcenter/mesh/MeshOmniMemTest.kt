@@ -108,6 +108,28 @@ class MeshOmniMemTest {
     }
 
     @Test
+    fun ownerCanRepairMissingCiphertextButRejectsUnlistedBytes() {
+        val owner = SoftwareIdentity.generate("Owner")
+        val root = tempDir()
+        val store = MeshOmniMemFileStore(root, owner.fingerprint, TestProtector()) { 128 * 1024L }
+        val clear = ByteArray(MeshOmniMemManifest.CHUNK_BYTES + 19) { (it * 13).toByte() }
+        val manifest = store.put(owner, clear)
+        val originalChunks = manifest.chunkHashes.indices.map { store.encryptedChunk(manifest.objectId, it) }
+        val secondHash = manifest.chunkHashes[1]
+        val missing = File(File(root, "chunks/${secondHash.take(2)}"), secondHash)
+        assertTrue(missing.delete())
+        assertEquals(listOf(1), store.missingOwnedChunkIndices(manifest.objectId, owner.certificate))
+
+        runCatching { store.restoreOwnedChunk(manifest.objectId, owner.certificate, 1, ByteArray(32)) }
+            .onSuccess { throw AssertionError("owner vault accepted a chunk absent from its signed hash list") }
+        val signed = store.ownedObjectForRecovery(manifest.objectId, owner.certificate)!!
+        assertTrue(signed.manifest.verify(owner.certificate, signed.signature))
+        store.restoreOwnedChunk(manifest.objectId, owner.certificate, 1, originalChunks[1])
+        assertTrue(store.list().single().complete)
+        assertArrayEquals(clear, store.read(manifest.objectId, owner.certificate))
+    }
+
+    @Test
     fun ownerDeletionRemovesManifestAndGarbageCollectsChunks() {
         val owner = SoftwareIdentity.generate("Owner")
         val store = MeshOmniMemFileStore(tempDir(), owner.fingerprint, TestProtector()) { 128 * 1024L }

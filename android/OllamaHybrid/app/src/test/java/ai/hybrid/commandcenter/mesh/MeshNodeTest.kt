@@ -151,10 +151,11 @@ class MeshNodeTest {
     }
 
     @Test fun threeNodesReplicateSignedOmniMemChunksOnlyToAConsentingTrustedPeer() = runBlocking {
-        fun storedNode(name: String, enabled: Boolean): Pair<MeshNode, MeshOmniMemFileStore> {
+        fun storedNode(name: String, enabled: Boolean): Triple<MeshNode, MeshOmniMemFileStore, java.io.File> {
             val identity = SoftwareIdentity.generate(name)
+            val root = Files.createTempDirectory("nexus-omni-$name").toFile()
             val store = MeshOmniMemFileStore(
-                Files.createTempDirectory("nexus-omni-$name").toFile(), identity.fingerprint, MeshOmniMemTestKeyProtector()
+                root, identity.fingerprint, MeshOmniMemTestKeyProtector()
             ) { 512 * 1024L }
             val sharing = MeshOmniMemPolicy(enabled, if (enabled) 512 * 1024L else 0L)
             val node = MeshNode(
@@ -163,12 +164,12 @@ class MeshNodeTest {
                 omniMem = store, storagePolicy = { sharing }
             )
             nodes += node
-            return node to store
+            return Triple(node, store, root)
         }
 
-        val (owner, ownerStore) = storedNode("owner", enabled = false)
-        val (replica, replicaStore) = storedNode("replica", enabled = true)
-        val (noConsent, noConsentStore) = storedNode("no-consent", enabled = false)
+        val (owner, ownerStore, ownerRoot) = storedNode("owner", enabled = false)
+        val (replica, replicaStore, _) = storedNode("replica", enabled = true)
+        val (noConsent, noConsentStore, _) = storedNode("no-consent", enabled = false)
         owner.start(0); replica.start(0); noConsent.start(0)
         pair(owner, replica)
         pair(owner, noConsent)
@@ -195,6 +196,15 @@ class MeshNodeTest {
         assertFalse(denied.ok)
         assertTrue(denied.error ?: "expected storage capability denial", denied.error?.contains("не разрешил OMNIMEM", ignoreCase = true) == true)
         assertTrue(noConsentStore.list().isEmpty())
+
+        val lostIndex = 1
+        val lostHash = manifest.chunkHashes[lostIndex]
+        val lostChunk = java.io.File(java.io.File(ownerRoot, "chunks/${lostHash.take(2)}"), lostHash)
+        assertTrue("test setup must remove the local ciphertext chunk", lostChunk.delete())
+        assertEquals(listOf(lostIndex), ownerStore.missingOwnedChunkIndices(manifest.objectId, owner.identity.certificate))
+        val recovered = owner.restoreOwnedObject(replica.identity.fingerprint, manifest.objectId)
+        assertTrue(recovered.error ?: "ciphertext recovery failed", recovered.ok)
+        assertEquals(1, recovered.chunksRestored)
         assertArrayEquals(clear, ownerStore.read(manifest.objectId, owner.identity.certificate))
     }
 
@@ -586,6 +596,13 @@ class MeshProtocolTest {
             fail("oversized frame accepted")
         } catch (_: MeshProtocol.ProtocolException) {
         }
+        val recoveryRequest = MeshProtocol.message("blob_chunk_request", "request" to "r1",
+            "object" to "00000000-0000-4000-8000-000000000001", "index" to 1)
+        MeshProtocol.validate(recoveryRequest)
+        runCatching {
+            MeshProtocol.validate(MeshProtocol.message("blob_chunk_request", "request" to "r1",
+                "object" to "00000000-0000-4000-8000-000000000001", "index" to MeshOmniMemManifest.MAX_CHUNKS))
+        }.onSuccess { fail("out-of-range OMNIMEM recovery index accepted") }
     }
 
     @Test fun proofBindsKeysAndCommitmentAndTheCodeNeedsBothNonces() {

@@ -155,6 +155,7 @@ data class MeshOmniMemManifest(
 
 data class MeshOmniMemObject(val manifest: MeshOmniMemManifest, val signature: ByteArray, val complete: Boolean)
 data class MeshOmniMemReplicaResult(val ok: Boolean, val objectId: String, val chunksSent: Int, val error: String?, val millis: Long)
+data class MeshOmniMemRecoveryResult(val ok: Boolean, val objectId: String, val chunksRestored: Int, val error: String?, val millis: Long)
 
 /**
  * Content-addressed chunk vault. Plaintext is encrypted before it reaches disk;
@@ -279,6 +280,42 @@ class MeshOmniMemFileStore(
             .also { require(sha256(it) == entry.manifest.chunkHashes[index]) { "Повреждённый чанк OMNIMEM." } }
     }
 
+    /** Owner metadata and its device-local wrapped key remain available while individual chunks are missing. */
+    @Synchronized
+    fun ownedObjectForRecovery(objectId: String, owner: X509Certificate): MeshOmniMemObject? = load(objectId)?.also {
+        require(it.manifest.ownerFingerprint == localFingerprint && it.wrappedKey != null) { "Восстанавливать можно только собственный объект с локальным ключом." }
+        require(it.manifest.verify(owner, it.signature)) { "Подпись локального манифеста OMNIMEM недействительна." }
+    }?.publicObject()
+
+    @Synchronized
+    fun missingOwnedChunkIndices(objectId: String, owner: X509Certificate): List<Int> {
+        val entry = load(objectId) ?: throw IllegalArgumentException("Объект OMNIMEM не найден.")
+        require(entry.manifest.ownerFingerprint == localFingerprint && entry.wrappedKey != null) { "Восстанавливать можно только собственный объект с локальным ключом." }
+        require(entry.manifest.verify(owner, entry.signature)) { "Подпись локального манифеста OMNIMEM недействительна." }
+        return entry.manifest.chunkHashes.indices.filterNot { index -> hasVerifiedChunk(entry.manifest, index) }
+    }
+
+    /** A replica only serves complete ciphertext to the identity that signed its manifest. */
+    @Synchronized
+    fun replicaForOwner(objectId: String, requesterFingerprint: String): MeshOmniMemObject? = load(objectId)?.takeIf {
+        it.complete && it.wrappedKey == null && it.manifest.ownerFingerprint == requesterFingerprint
+    }?.publicObject()
+
+    /** Stores a recovered ciphertext chunk after checking both the owner signature and signed digest. */
+    @Synchronized
+    fun restoreOwnedChunk(objectId: String, owner: X509Certificate, index: Int, encryptedChunk: ByteArray) {
+        val entry = load(objectId) ?: throw IllegalArgumentException("Объект OMNIMEM не найден.")
+        require(entry.manifest.ownerFingerprint == localFingerprint && entry.wrappedKey != null) { "Восстанавливать можно только собственный объект с локальным ключом." }
+        require(entry.manifest.verify(owner, entry.signature)) { "Подпись локального манифеста OMNIMEM недействительна." }
+        require(index in entry.manifest.chunkHashes.indices && encryptedChunk.size <= entry.manifest.chunkSize + 28)
+        require(sha256(encryptedChunk) == entry.manifest.chunkHashes[index]) { "Восстановленный чанк не соответствует подписанному манифесту." }
+        val target = chunkFile(entry.manifest.chunkHashes[index])
+        val additionalBytes = if (target.isFile) 0L else encryptedChunk.size.toLong()
+        require(usedBytes() + additionalBytes <= quotaBytes()) { "Локальная квота OMNIMEM не позволяет восстановить чанк." }
+        writeChunk(entry.manifest.chunkHashes[index], encryptedChunk)
+        writeObject(entry.manifest, entry.signature, entry.wrappedKey, complete = allChunksPresent(entry.manifest))
+    }
+
     @Synchronized
     fun objectForReplication(objectId: String): MeshOmniMemObject? = load(objectId)?.takeIf { it.complete }?.let {
         require(it.manifest.ownerFingerprint == localFingerprint && it.wrappedKey != null) { "Разрешена репликация только принадлежащего этому узлу объекта." }
@@ -327,8 +364,7 @@ class MeshOmniMemFileStore(
     private fun writeChunk(hash: String, bytes: ByteArray) {
         val file = chunkFile(hash)
         if (file.exists()) {
-            require(sha256(file.readBytes()) == hash) { "Существующий чанк OMNIMEM повреждён." }
-            return
+            if (runCatching { sha256(file.readBytes()) == hash }.getOrDefault(false)) return
         }
         file.parentFile?.mkdirs()
         atomicWrite(file, bytes)
@@ -361,6 +397,11 @@ class MeshOmniMemFileStore(
         val file = chunkFile(hash)
         file.isFile && runCatching { sha256(file.readBytes()) == hash }.getOrDefault(false)
     }
+
+    private fun hasVerifiedChunk(manifest: MeshOmniMemManifest, index: Int): Boolean =
+        chunkFile(manifest.chunkHashes[index]).let { file ->
+            file.isFile && runCatching { sha256(file.readBytes()) == manifest.chunkHashes[index] }.getOrDefault(false)
+        }
 
     private fun collectUnreferencedChunks() {
         val referenced = objectsDir.listFiles { f -> f.isFile && f.extension == "json" }.orEmpty()

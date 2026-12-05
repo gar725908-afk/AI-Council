@@ -45,7 +45,7 @@ data class MeshTaskCapsule(
         validate()
         require(MeshFingerprint.of(requesterCertificate) == requesterFingerprint)
         require(expectedExecutor == executorFingerprint)
-        require(issuedAtMs <= nowMs + MAX_CLOCK_SKEW_MS && leaseUntilMs > nowMs)
+        require(issuedAtMs <= nowMs + CLOCK_SKEW_TOLERANCE_MS && leaseUntilMs > nowMs)
         Signature.getInstance("SHA256withECDSA").run {
             initVerify(requesterCertificate.publicKey)
             update(canonical())
@@ -69,7 +69,7 @@ data class MeshTaskCapsule(
         const val MAX_LEASE_MS = 60 * 60 * 1_000L
         const val MAX_PARAMS_CHARS = 32_768
         const val MAX_SIGNATURE_CHARS = 256
-        private const val MAX_CLOCK_SKEW_MS = 30_000L
+        const val CLOCK_SKEW_TOLERANCE_MS = 30_000L
         private const val DOMAIN = "NEXUS-TASK-CAPSULE-v1"
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
 
@@ -130,7 +130,7 @@ data class MeshTaskCheckpoint(
     fun verify(certificate: X509Certificate, capsule: MeshTaskCapsule): Boolean = runCatching {
         require(taskId == capsule.id && attempt == capsule.attempt && fencingToken == capsule.fencingToken)
         require(sequence > 0 && note.length <= 200 && note.isNotBlank())
-        require(createdAtMs in capsule.issuedAtMs..capsule.leaseUntilMs)
+        require(capsule.acceptsExecutorTimestamp(createdAtMs))
         require(MeshFingerprint.of(certificate) == capsule.executorFingerprint)
         Signature.getInstance("SHA256withECDSA").run {
             initVerify(certificate.publicKey)
@@ -143,7 +143,7 @@ data class MeshTaskCheckpoint(
         fun issue(identity: MeshIdentity, capsule: MeshTaskCapsule, sequence: Int, createdAtMs: Long, note: String): MeshTaskCheckpoint {
             val cleanNote = note.replace(Regex("[\\p{Cntrl}]"), " ").trim().take(200)
             val unsigned = MeshTaskCheckpoint(capsule.id, capsule.attempt, capsule.fencingToken, sequence, createdAtMs, cleanNote, "")
-            require(unsigned.sequence > 0 && unsigned.note.isNotBlank() && createdAtMs in capsule.issuedAtMs..capsule.leaseUntilMs)
+            require(unsigned.sequence > 0 && unsigned.note.isNotBlank() && capsule.acceptsExecutorTimestamp(createdAtMs))
             require(identity.fingerprint == capsule.executorFingerprint)
             return unsigned.copy(signature = Base64.getEncoder().encodeToString(identity.sign(unsigned.canonical())))
         }
@@ -176,7 +176,7 @@ data class MeshTaskResultProof(
     fun verify(certificate: X509Certificate, capsule: MeshTaskCapsule, output: String): Boolean = runCatching {
         require(taskId == capsule.id && attempt == capsule.attempt && fencingToken == capsule.fencingToken)
         require(executorFingerprint == capsule.executorFingerprint && MeshFingerprint.of(certificate) == executorFingerprint)
-        require(completedAtMs in capsule.issuedAtMs..capsule.leaseUntilMs)
+        require(capsule.acceptsExecutorTimestamp(completedAtMs))
         require(outputSha256 == sha256(output))
         Signature.getInstance("SHA256withECDSA").run {
             initVerify(certificate.publicKey)
@@ -187,7 +187,7 @@ data class MeshTaskResultProof(
 
     companion object {
         fun issue(identity: MeshIdentity, capsule: MeshTaskCapsule, output: String, completedAtMs: Long): MeshTaskResultProof {
-            require(identity.fingerprint == capsule.executorFingerprint && completedAtMs in capsule.issuedAtMs..capsule.leaseUntilMs)
+            require(identity.fingerprint == capsule.executorFingerprint && capsule.acceptsExecutorTimestamp(completedAtMs))
             val unsigned = MeshTaskResultProof(capsule.id, capsule.attempt, capsule.fencingToken, identity.fingerprint,
                 completedAtMs, sha256(output), "")
             return unsigned.copy(signature = Base64.getEncoder().encodeToString(identity.sign(unsigned.canonical())))
@@ -200,6 +200,14 @@ data class MeshTaskResultProof(
             require(it.outputSha256.matches(Regex("[0-9a-f]{64}")) && it.signature.length <= MeshTaskCapsule.MAX_SIGNATURE_CHARS)
         }
     }
+}
+
+/** Executors can have a small wall-clock offset; their signed lease timestamps allow bounded skew. */
+private fun MeshTaskCapsule.acceptsExecutorTimestamp(timestampMs: Long): Boolean {
+    val tolerance = MeshTaskCapsule.CLOCK_SKEW_TOLERANCE_MS
+    val lowerBound = if (issuedAtMs > tolerance) issuedAtMs - tolerance else 0L
+    val upperBound = if (leaseUntilMs > Long.MAX_VALUE - tolerance) Long.MAX_VALUE else leaseUntilMs + tolerance
+    return timestampMs in lowerBound..upperBound
 }
 
 private fun canonicalJson(value: Any?, depth: Int = 0): String {
