@@ -39,9 +39,29 @@ class ShizukuTransportTest {
 
     @Test
     fun `only a live binder plus granted permission is usable`() {
-        val status = ShizukuTransport.classify(true, binderAlive = true, preV11 = false, permissionGranted = true)
+        val status = ShizukuTransport.classify(true, binderAlive = true, preV11 = false, permissionGranted = true, serverUid = 2000)
         assertEquals(ShizukuTransport.State.READY, status.state)
         assertTrue(status.usable)
+    }
+
+    @Test
+    fun `UID 2000 is ADB shell and UID zero is root`() {
+        val adb = ShizukuTransport.classify(true, true, false, true, 2000)
+        val root = ShizukuTransport.classify(true, true, false, true, 0)
+        assertEquals(ShizukuTransport.AccessLevel.ADB_SHELL, adb.accessLevel)
+        assertEquals(BridgeTransport.SHIZUKU_ADB, adb.transport)
+        assertEquals(ShizukuTransport.AccessLevel.ROOT, root.accessLevel)
+        assertEquals(BridgeTransport.SHIZUKU_ROOT, root.transport)
+        assertTrue(adb.detail.contains("не Root"))
+        assertTrue(root.detail.contains("UID 0"))
+    }
+
+    @Test
+    fun `unknown UID is never treated as a usable privilege`() {
+        val unknown = ShizukuTransport.classify(true, true, false, true, 3000)
+        assertEquals(ShizukuTransport.State.UNKNOWN_IDENTITY, unknown.state)
+        assertTrue(!unknown.usable)
+        assertEquals(null, unknown.transport)
     }
 
     @Test
@@ -58,7 +78,7 @@ class ShizukuTransportTest {
 
     @Test
     fun `privileged service reply is parsed into a typed outcome`() {
-        val ok = NexusPrivilegedService.parseReply("0|PID USER RSS NAME\n1 root 100 init")
+        val ok = NexusPrivilegedService.parseReply("2000|0|PID USER RSS NAME\n1 root 100 init")
         assertTrue(ok.success)
         assertEquals(0, ok.exitCode)
         assertTrue(ok.output.contains("init"))
@@ -67,11 +87,11 @@ class ShizukuTransportTest {
 
     @Test
     fun `non zero exit or empty output is never reported as success`() {
-        val failed = NexusPrivilegedService.parseReply("1|permission denied")
+        val failed = NexusPrivilegedService.parseReply("2000|1|permission denied")
         assertTrue(!failed.success)
         assertEquals(1, failed.exitCode)
 
-        val empty = NexusPrivilegedService.parseReply("0|")
+        val empty = NexusPrivilegedService.parseReply("2000|0|")
         assertTrue(!empty.success)
         assertTrue(empty.detail.contains("не вернула вывод"))
     }
@@ -85,7 +105,8 @@ class ShizukuTransportTest {
         assertTrue(!NexusPrivilegedService.parseReply(null).success)
         assertTrue(!NexusPrivilegedService.parseReply("").success)
         assertTrue(!NexusPrivilegedService.parseReply("no separator").success)
-        assertTrue(!NexusPrivilegedService.parseReply("abc|output").success)
+        assertTrue(!NexusPrivilegedService.parseReply("abc|0|output").success)
+        assertTrue(!NexusPrivilegedService.parseReply("3000|0|output").success)
     }
 
     @Test
