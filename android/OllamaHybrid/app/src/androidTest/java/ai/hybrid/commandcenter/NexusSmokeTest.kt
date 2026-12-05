@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -295,6 +296,8 @@ class NexusSmokeTest {
         awaitTag("module-mesh")
         compose.onNodeWithTag("module-mesh").performScrollTo().performClick()
         awaitTag("mesh-node")
+        // The E2E owner explicitly grants compute consent through the real profile control.
+        compose.onNodeWithText("Баланс").performScrollTo().performClick()
         if (count("mesh-start") > 0) compose.onNodeWithTag("mesh-start").performClick()
         awaitTag("mesh-stop", timeout = 30_000)
         compose.onNodeWithTag("mesh-invite").performScrollTo().performClick()

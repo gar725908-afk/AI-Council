@@ -185,7 +185,9 @@ class ShellFlowTest {
         assertEquals("nex", audit.initiator)
         assertEquals("SUCCESS: ${audit.detail}", "SUCCESS", audit.outcome)
         assertTrue(!audit.approvalPresent)
-        awaitText("Инструмент device.diagnostics выполнен.", timeout = 5_000)
+        // The audit reaches SUCCESS before the streamed assistant confirmation is rendered.
+        // On slower CI runners that final UI update can take longer than five seconds.
+        awaitText("Инструмент device.diagnostics выполнен.", timeout = 30_000)
     }
 
     @Test

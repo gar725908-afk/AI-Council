@@ -38,6 +38,13 @@ interface MeshIdentity {
     val certificate: X509Certificate
     fun privateKey(): PrivateKey
 
+    /** Signs data without exporting or serializing the device's private key. */
+    fun sign(data: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSA").run {
+        initSign(privateKey())
+        update(data)
+        sign()
+    }
+
     /**
      * One fixed key for both TLS roles. Stock key managers pick a key by the
      * peer's CA list; our self-signed peers send none, which would make them

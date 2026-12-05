@@ -91,6 +91,13 @@ object MeshProtocol {
                 if (json.has("port") && (json.opt("port") !is Number || json.getInt("port") !in 0..65535)) {
                     throw ProtocolException("Поле «port» должно быть числом 0…65535.")
                 }
+                if (json.has("manifest") != json.has("manifestSig")) throw ProtocolException("Capability manifest должен содержать подпись.")
+                if (json.has("manifest")) {
+                    if (json.optJSONObject("manifest") == null || json.getJSONObject("manifest").toString().length > 4_096) {
+                        throw ProtocolException("Неверный или слишком большой capability manifest.")
+                    }
+                    str("manifestSig", 256)
+                }
             }
             "pair_request" -> { str("invite", 32); hex("proof", 64); hex("commit", 64) }
             "pair_nonce", "pair_reveal" -> hex("nonce", NONCE_BYTES * 2)
@@ -104,6 +111,16 @@ object MeshProtocol {
             "task_reject" -> { str("id", 40); str("reason", 300) }
             "task_progress" -> { str("id", 40); str("note", 200) }
             "task_result" -> { str("id", 40); str("output", 64_000) }
+            "status" -> {
+                if (json.has("profile") && json.optJSONObject("profile") == null) throw ProtocolException("profile должен быть объектом.")
+                if (json.has("manifest") != json.has("manifestSig")) throw ProtocolException("Capability manifest должен содержать подпись.")
+                if (json.has("manifest")) {
+                    if (json.optJSONObject("manifest") == null || json.getJSONObject("manifest").toString().length > 4_096) {
+                        throw ProtocolException("Неверный или слишком большой capability manifest.")
+                    }
+                    str("manifestSig", 256)
+                }
+            }
         }
     }
 

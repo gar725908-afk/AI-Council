@@ -5,10 +5,10 @@ handoff-документ (разделы 3.4, 13, 16.7). Обновляется 
 изменении ветки.
 
 - Ветка: `nexus/genesis-foundation`
-- Базовый HEAD передачи: `ff35fbca9a331e832b81378e25b4c45499d0a92c`
-- Обновлено: 2026-11-21
-- Юнит-тестов: 445 (включая JVM-рендер экранов, сквозные сценарии оболочки, галерею скриншотов, живой MCP-сервер, Ollama /api/pull на MockWebServer и узлы NEXUS Mesh на настоящих TLS-сокетах), локальный прогон зелёный
-- CI: `nexus-android-debug.yml` (тесты + debug APK), `android-build.yml` (валидация), `nexus-android-emulator.yml` (приложение на Android-эмуляторе + Ollama на раннере: настройка ядра, реальный ответ, совет, все вкладки, голос, модели на устройстве, сопряжение NEXUS Mesh со вторым узлом на раннере и задача по сети, жизненный цикл движка llama.cpp под CheckJNI; скриншоты, видео, logcat), `nexus-android-asan.yml` (движок llama.cpp с AddressSanitizer на эмуляторе: загрузка/ответ/отмена/освобождение, контрольный use-after-free обязан быть пойман)
+- Проверенная база checkout: `78e57663fc775e640a49e602c3fe3ad73428cd1b` (2026-12-05); текущая рабочая ветка `nexus/genesis-foundation`
+- Обновлено: 2026-12-05
+- Локальный Android-прогон в этой среде: недоступен (не установлены Java и Android SDK)
+- Проверенный CI на базе checkout `78e5766`: Android validation run `47510985222` — success; Debug APK run `47510985221` — failure, 482 теста, 1 сбой `ShellFlowTest.nexRunsReadOnlyDeviceDiagnosticsThroughTheSharedRuntime` (Compose timeout); Emulator E2E run `47510985223` — failure, `NexusSmokeTest` встретил многопоточный доступ к `SnapshotStateObserver`. Изменения ниже ещё не проверены CI.
 
 Шкала статусов (по разделу 14 ТЗ), показывается только реально достигнутый:
 `Planned → In Progress → Implemented → Unit Tested → CI Build → Tested on Physical Device → Released`
@@ -117,7 +117,7 @@ handoff-документ (разделы 3.4, 13, 16.7). Обновляется 
 
 | Требование | Код | Статус | Тесты |
 |---|---|---|---|
-| Ключ устройства в Android Keystore, ID из отпечатка | `mesh/MeshIdentity.kt` | CI Build | `MeshProtocolTest`, эмулятор (прогон `44837929289`) |
+| Ключ устройства в Android Keystore, ID из отпечатка; подпись без экспорта ключа | `mesh/MeshIdentity.kt` | Implemented | CI на текущем изменении не запускался |
 | Сопряжение (протокол v2): ссылка/QR, HMAC-доказательство, код с commit–reveal, одно сопряжение на приглашение, подтверждение на обоих | `mesh/MeshProtocol.kt`, `mesh/MeshNode.kt`, `MeshCenterScreen.kt` | CI Build | `MeshNodeTest`, `MeshProtocolTest`, эмулятор ↔ узел CI |
 | Взаимный TLS с закреплением ключей, только частные адреса | `mesh/MeshNode.kt` | Unit Tested | `MeshNodeTest` |
 | Отзыв доверия | `mesh/MeshTrust.kt`, `mesh/MeshNode.kt` | Unit Tested | `revokedPhoneCanNoLongerRunTasks` |
@@ -125,8 +125,32 @@ handoff-документ (разделы 3.4, 13, 16.7). Обновляется 
 | Resource Governor + запрет облачного ядра по умолчанию | `mesh/MeshGovernor.kt` | Unit Tested | `MeshNodeTest` |
 | Сохранённая история задач | `mesh/MeshTrust.kt` | Unit Tested | `taskHistorySurvives…`, `storedHistory…` |
 | mDNS в Wi-Fi, фоновая служба | `mesh/MeshRuntime.kt`, `mesh/MeshService.kt` | CI Build | нужна проверка на двух телефонах |
-| Разные сети (Tailscale) | частные адреса 100.64/10 | Experimental | — |
-| WebRTC, планировщик 3+ узлов, Council на телефонах, llama.cpp RPC | — | Planned | — |
+| Подписанный capability manifest: identity, версии API, разрешённые сервисы/операции, лимиты и срок действия; клиент проверяет их до отправки | `mesh/MeshCapabilityManifest.kt`, `mesh/MeshNode.kt` | In Progress | проверки подписи, согласия, операции, срока, prompt/output limits и сценарии добавлены; CI ещё не запущен |
+| Согласие владельца на вычисления с сохранением версии; новый профиль по умолчанию OFF, Node API остаётся read-only | `mesh/MeshGovernor.kt`, `MeshCenterScreen.kt` | In Progress | профильный control сохраняет согласие, compute manifest скрыт без него; CI ещё не подтвердил |
+| Разные сети (Tailscale) | адреса 100.64/10 в `MeshAddresses` | Experimental | реальный WAN-путь не проверялся |
+| Первичный глобальный Bootstrap/Rendezvous и relay fallback | — | Planned | отсутствуют; текущие адреса — приглашение и локальный mDNS |
+| Транспортная абстракция; текущий TCP/mTLS — адаптер | `MeshNode.kt` напрямую владеет SSL-сокетами | Planned | transport adapter refactor отсутствует |
+| Личный и групповой Messenger, E2EE, offline delivery и управление историей | — | Planned | Messenger runtime и UI отсутствуют; test evidence отсутствует |
+| Neural Fabric + ESS: выбор исполнителя по CPU/RAM/GPU/NPU, RTT, сети, батарее, температуре и согласию | ручной `runRemote`, `MeshGovernor` | In Progress | автоматический scheduler и межсетевой выбор исполнителя отсутствуют |
+| Task Capsules, leases, checkpoints, fencing/idempotency, retry и проверка результата | обычные типизированные task-сообщения; история в `MeshTrust.kt` | Planned | capsule ledger/checkpoints и multi-node retry отсутствуют; прерывание помечается, продолжения нет |
+| OMNIMEM / Distributed Storage: зашифрованные блоки, реплики, квоты, repair и tombstones | — | Planned | распределённый storage runtime и recovery отсутствуют |
+| Физическое устройство, WAN relay, Doze/OEM, голос/видео и свайп Messenger | — | Planned | физических Android-устройств и референс-видео в доступных материалах нет |
+
+## Mesh 19.1–19.11 — матрица требований и доказательств
+
+| Требование ТЗ | Подтверждённое состояние кода | Пробел | Изменение в этой рабочей копии | Тест/доказательство |
+|---|---|---|---|---|
+| 19.1 Единая закрытая IP-сеть и изоляция каналов | Телефонные узлы соединяются напрямую по TLS с pinning; mDNS только в LAN; операции типизированы | Глобального bootstrap, многошаговой маршрутизации, relay и независимых каналов сервисов нет | Не добавлялось | Имеющийся `MeshNodeTest` покрывает локальные TLS-сокеты; последняя E2E на эмуляторе завершилась падением UI теста, не подтверждает WAN |
+| 19.2 Полноценный личный/групповой Messenger | В коде есть только экран Mesh и compute-задачи | Нет чатов, контактов, групп, вложений, E2EE, offline sync, уведомлений Messenger | Не добавлялось | Нет тестов Messenger |
+| 19.3 Свайп справа налево открывает реальный Messenger | Такого runtime/экрана нет | Жест, состояние чата, accessibility и тест жестов отсутствуют | Не добавлялось | Видео-референс не найден в доступных материалах; видеоанализ не выполнен |
+| 19.4 Проверка/выбор open-source мессенджера | Сверены README, лицензии и HEAD: [Knit `d030d7e`](https://github.com/getknit/knit/commit/d030d7efc9e8708eb1d074657cf333aec8f4944a) — Android 10+, Compose, Wi-Fi Aware/BLE, E2EE direct/groups, offline store-forward, GPL-3+ ([COPYING](https://github.com/getknit/knit/blob/d030d7efc9e8708eb1d074657cf333aec8f4944a/COPYING)); [Element X `8ef7088`](https://github.com/element-hq/element-x-android/commit/8ef70888aeb5ca8eb94071ee3ce29490e4c494d7) — Compose, Matrix Rust SDK, AGPL-3 ([LICENSE](https://github.com/element-hq/element-x-android/blob/8ef70888aeb5ca8eb94071ee3ce29490e4c494d7/LICENSE)); [Telegram Android `7606ec2`](https://github.com/TelegramMessenger/Telegram-Android/commit/7606ec2c479e52973bb7f6bee76ce30dfa925370) — GPL-2 ([LICENSE](https://github.com/TelegramMessenger/Telegram-Android/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/LICENSE)), собственный API ID и Telegram platform | Knit описывает офлайн proximity mesh, а ТЗ требует общую закрытую IP-сеть и вычислительный API; Element зависит от Matrix infrastructure; Telegram — от платформы Telegram. Ни один не подходит как целая интеграция для этого ТЗ; лицензии требуют отдельного юридического решения перед включением исходников | Выполнена проверка первичных GitHub README/LICENSE с commit pins; интеграция и build spike не выполнялись | Кандидаты, HEAD и лицензии проверены по ссылкам; сборка кандидатов в этой среде не проверена |
+| 19.5 Общая сеть, Neural Fabric, ESS, Task Capsules, возобновление | Три закрытые операции исполняются на вручную выбранном доверенном узле; governor проверяет локальные ресурсы до принятия | Нет автоматического ESS, маршрутов к ПК как самостоятельным узлам, capsules/checkpoints/retry и приоритизации трафика | Добавлен подписанный capability manifest; вызывающий узел проверяет разрешение/срок/лимиты до отправки. Полный scheduler/checkpoint не заявляется | Добавлены `MeshCapabilityManifestTest`, согласие OFF и 3-node mTLS test; ожидают CI |
+| 19.6 Distributed Storage и E2EE вложений | Локальная история задач сохраняется; распределённого хранения сообщений нет | Нет chunk store, E2EE, реплик, квот, repair, offline queue и tombstones | Не добавлялось | Нет тестов storage/recovery |
+| 19.7 Trust Core и согласие владельца | mTLS pinning, взаимное подтверждение и отзыв доверия уже есть; cloud core запрещён по умолчанию | Ранее `BALANCED` включался при отсутствии явного выбора; согласие не версионировалось | Профиль без актуальной версии согласия трактуется как OFF; Node API допускает только read-only статус, compute manifest публикуется после явного выбора профиля | Добавлены unit assertions и сценарий отказа без согласия; CI ожидает запуска |
+| 19.8 Доказательства: unit/emulator/LAN/WAN/physical раздельно | Есть unit TLS-тесты и host↔emulator workflow | Последний E2E run `47510985223` упал в UI; нет реального 2–3 device LAN/WAN и физической приёмки | Добавлен in-process 3-node сценарий; он не подменяет три физические устройства | Результат нового сценария пока не подтверждён запуском |
+| 19.9 Versioning и фактический CI | Mesh wire version v2; mDNS/TCP/mTLS — текущий LAN транспорт | Транспортный адаптер, глобальный bootstrap и relay не реализованы | Manifest расширяет hello/status optional fields; добавлены проверки возможностей. Hologram draw callback больше не читает Compose state напрямую | База: validation `47510985222` success; Debug `47510985221` 1 Compose timeout; E2E `47510985223` `SnapshotStateObserver`. Новые CI запуски ожидаются |
+| 19.10 Видео и визуальное сравнение | Видео-файла среди доступных материалов нет | Не выполнена временная карта и discrepancy matrix | Не добавлялось | Не заявляется просмотр видео |
+| 19.11 Единый продукт: Messenger + общая вычислительная сеть | Текущая приложение содержит рабочий AI-shell и ограниченный LAN compute slice | Продуктовая цель NEXUS не выполнена: Messenger, relay, ESS и OMNIMEM отсутствуют | Не объявляется выполненной | Нужны отдельные функциональные и многоузловые приёмки по пунктам выше |
 
 ## Не реализовано (честный список)
 

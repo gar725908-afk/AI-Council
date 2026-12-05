@@ -67,7 +67,8 @@ data class SessionInfo(
     val tls: String,
     val since: Long,
     val rttMs: Long? = null,
-    val capabilities: JSONObject? = null
+    val capabilities: JSONObject? = null,
+    val manifest: MeshCapabilityManifest? = null
 )
 
 data class MeshTaskRecord(
@@ -179,6 +180,7 @@ class MeshNode(
         @Volatile var callback: String? = if (outgoing) address else null
         @Volatile var rttMs: Long? = null
         @Volatile var capabilities: JSONObject? = null
+        @Volatile var manifest: MeshCapabilityManifest? = null
         val since = clock()
         val waiting = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
         val pongs = ConcurrentHashMap<Long, CompletableDeferred<Long>>()
@@ -234,7 +236,7 @@ class MeshNode(
 
         fun info() = SessionInfo(
             fingerprint, peerDeviceId, peerName, address, outgoing,
-            socket.session.protocol + " · " + socket.session.cipherSuite.removePrefix("TLS_"), since, rttMs, capabilities
+            socket.session.protocol + " · " + socket.session.cipherSuite.removePrefix("TLS_"), since, rttMs, capabilities, manifest
         )
     }
 
@@ -439,9 +441,33 @@ class MeshNode(
     suspend fun runRemote(fingerprint: String, op: MeshOp, params: JSONObject, timeoutMs: Long = 300_000): MeshTaskOutcome {
         val started = clock()
         val peer = trust.trusted(fingerprint) ?: return MeshTaskOutcome(false, null, "Устройство не сопряжено или доверие отозвано.", 0)
-        val session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrElse {
+        var session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrElse {
             return MeshTaskOutcome(false, null, "Не удалось соединиться: " + (it.message ?: "сеть недоступна"), clock() - started)
         } ?: return MeshTaskOutcome(false, null, "Соединение не установлено.", clock() - started)
+        if (session.manifest?.expiresAtMs?.let { it <= clock() } == true) {
+            session.close("Подписанный capability manifest истёк.")
+            session = runCatching { connect(peer); live[fingerprint] }.getOrElse {
+                return MeshTaskOutcome(false, null, "Не удалось обновить capabilities узла: " + (it.message ?: "сеть недоступна"), clock() - started)
+            } ?: return MeshTaskOutcome(false, null, "Не удалось обновить capabilities узла.", clock() - started)
+        }
+        val manifest = session.manifest
+            ?: return MeshTaskOutcome(false, null, "Узел не предоставил проверенный capability manifest; задача не отправлена.", clock() - started)
+        val promptLength = params.optString("prompt").length
+        val capabilityDenial = when {
+            manifest.expiresAtMs <= clock() -> "Подписанный capability manifest узла истёк."
+            "node_api" !in manifest.services -> "Узел не объявляет NEXUS Node API."
+            op !in manifest.operations -> "Удалённый узел не разрешает операцию «${op.title}»."
+            op != MeshOp.NODE_STATUS && (manifest.consentRevision != MeshPolicy.CONSENT_VERSION || "compute" !in manifest.services) ->
+                "У удалённого узла нет актуального согласия владельца на вычисления."
+            op != MeshOp.NODE_STATUS && manifest.maxConcurrent <= 0 ->
+                "Удалённый узел не выделил лимит параллельных задач."
+            op == MeshOp.INFERENCE_RUN && promptLength > manifest.maxPromptChars ->
+                "Запрос превышает лимит удалённого узла (${manifest.maxPromptChars} символов)."
+            op != MeshOp.NODE_STATUS && manifest.maxOutputChars <= 0 ->
+                "Удалённый узел объявил нулевой лимит результата."
+            else -> null
+        }
+        if (capabilityDenial != null) return MeshTaskOutcome(false, null, capabilityDenial, clock() - started)
         val id = MeshProtocol.randomId()
         val deferred = CompletableDeferred<JSONObject>()
         session.waiting[id] = deferred
@@ -455,6 +481,11 @@ class MeshNode(
                 MeshTaskOutcome(false, null, "Узел не ответил вовремя.", clock() - started)
             } else if (final.optString("t") == "task_result") {
                 val output = final.optString("output")
+                val outputLimit = if (op == MeshOp.NODE_STATUS) 64_000 else manifest.maxOutputChars
+                if (output.length > outputLimit) {
+                    update(id) { it.copy(status = MeshTaskRecord.Status.FAILED, note = "Результат превысил подписанный лимит узла.", finishedAt = clock()) }
+                    return MeshTaskOutcome(false, null, "Результат превысил подписанный лимит узла.", clock() - started)
+                }
                 update(id) { it.copy(status = MeshTaskRecord.Status.DONE, output = output.take(4_000), finishedAt = clock()) }
                 MeshTaskOutcome(true, output, null, clock() - started)
             } else {
@@ -618,6 +649,7 @@ class MeshNode(
         }
         session.peerDeviceId = claimed
         session.peerName = hello.getString("name").ifBlank { claimed }
+        session.manifest = verifyManifest(session, hello)
         val port = hello.optInt("port", 0)
         if (!session.outgoing && port in 1..65535) {
             // An incoming socket shows an ephemeral source port; the hello says where the peer really listens.
@@ -626,9 +658,26 @@ class MeshNode(
         }
     }
 
-    private fun helloMessage() = MeshProtocol.message(
-        "hello", "device" to identity.deviceId, "name" to name().take(40), "app" to "nexus", "port" to (server?.localPort ?: 0)
-    )
+    private fun helloMessage(): JSONObject {
+        val signed = MeshCapabilityManifest.issue(identity, policy(), clock())
+        return MeshProtocol.message(
+            "hello",
+            "device" to identity.deviceId,
+            "name" to name().take(40),
+            "app" to "nexus",
+            "port" to (server?.localPort ?: 0),
+            "manifest" to signed.manifest.toJson(),
+            "manifestSig" to signed.signature
+        )
+    }
+
+    private fun verifyManifest(session: Session, message: JSONObject): MeshCapabilityManifest? = try {
+        val cert = session.socket.session.peerCertificates.firstOrNull() as? X509Certificate
+            ?: throw IllegalArgumentException("TLS peer не предоставил сертификат устройства.")
+        MeshCapabilityManifest.verify(message.optJSONObject("manifest"), message.optString("manifestSig").takeIf { it.isNotBlank() }, cert, clock())
+    } catch (error: Exception) {
+        throw MeshProtocol.ProtocolException(error.message ?: "Capability manifest не прошёл проверку.")
+    }
 
     private fun establish(session: Session) {
         session.trusted = true
@@ -636,8 +685,9 @@ class MeshNode(
         if (session.outgoing) {
             // The connecting side keeps the channel alive and asks for the peer's capability profile.
             scope.launch { heartbeat(session) }
-            scope.launch { runCatching { session.send(MeshProtocol.message("status_request")) } }
         }
+        // Both directions refresh the signed manifest; the incoming side has no heartbeat of its own.
+        scope.launch { runCatching { session.send(MeshProtocol.message("status_request")) } }
         live.put(session.fingerprint, session)?.takeIf { it !== session }?.close("Новое соединение заменило старое.")
         trust.peer(session.fingerprint)?.let { peer ->
             val addresses = (listOfNotNull(session.callback) + peer.addresses).distinct().take(6)
@@ -699,9 +749,19 @@ class MeshNode(
     private fun handleTrusted(session: Session, message: JSONObject) {
         val id = message.optString("id")
         when (message.getString("t")) {
-            "status_request" -> session.send(MeshProtocol.message("status", "profile" to worker.status()))
-            "status" -> message.optJSONObject("profile")?.let { profile ->
-                session.capabilities = profile
+            "status_request" -> {
+                val signed = MeshCapabilityManifest.issue(identity, policy(), clock())
+                session.send(
+                    MeshProtocol.message(
+                        "status", "profile" to worker.status(),
+                        "manifest" to signed.manifest.toJson(), "manifestSig" to signed.signature
+                    )
+                )
+            }
+            "status" -> {
+                message.optJSONObject("profile")?.let { session.capabilities = it }
+                val manifest = verifyManifest(session, message)
+                if (manifest != null) session.manifest = manifest
                 publishSessions()
             }
             "task" -> acceptTask(session, message)

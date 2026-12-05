@@ -45,7 +45,9 @@ class MeshNodeTest {
 
     private fun node(name: String, profile: MeshProfile = MeshProfile.PERFORMANCE, worker: MeshWorker = EchoWorker(name)): Pair<MeshNode, InMemoryTrustStore> {
         val trust = InMemoryTrustStore()
-        var policy = MeshPolicy.of(profile)
+        var policy = MeshPolicy.of(profile).let {
+            if (profile == MeshProfile.OFF) it else it.copy(consentVersion = MeshPolicy.CONSENT_VERSION)
+        }
         val node = MeshNode(SoftwareIdentity.generate(), trust, worker, { name }, { policy })
         nodes += node
         return node to trust
@@ -84,6 +86,8 @@ class MeshNodeTest {
         assertNotNull(trustB.trusted(a.identity.fingerprint))
         val session = await { b.sessions.value[a.identity.fingerprint] }
         assertTrue(session.tls, session.tls.startsWith("TLSv1.3"))
+        assertEquals("the manifest is signed by the key pinned during pairing", a.identity.fingerprint, session.manifest?.fingerprint)
+        assertTrue(session.manifest!!.operations.contains(MeshOp.INFERENCE_RUN))
 
         val outcome = b.runRemote(a.identity.fingerprint, MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "2+2"))
         assertTrue(outcome.error, outcome.ok)
@@ -92,6 +96,41 @@ class MeshNodeTest {
         assertEquals(MeshTaskRecord.Status.DONE, await { a.tasks.value.firstOrNull { !it.outgoing && it.status == MeshTaskRecord.Status.DONE } }.status)
         assertNotNull("heartbeat ping measures a real round trip", b.ping(a.identity.fingerprint))
         assertNotNull(await { b.sessions.value[a.identity.fingerprint]?.capabilities })
+    }
+
+    @Test fun threePairedNodesExchangeSignedCapabilitiesAndRunWorkOverTheirOwnSessions() = runBlocking {
+        val (coordinator, _) = node("Coordinator")
+        val (phone, _) = node("Phone")
+        val (desktop, _) = node("Desktop")
+        pair(coordinator, phone)
+        pair(coordinator, desktop)
+
+        val phoneSession = await { phone.sessions.value[coordinator.identity.fingerprint] }
+        val desktopSession = await { desktop.sessions.value[coordinator.identity.fingerprint] }
+        assertEquals(coordinator.identity.fingerprint, phoneSession.manifest?.fingerprint)
+        assertEquals(coordinator.identity.fingerprint, desktopSession.manifest?.fingerprint)
+        assertTrue(phoneSession.manifest!!.services.contains("compute"))
+        assertTrue(desktopSession.manifest!!.operations.contains(MeshOp.INFERENCE_RUN))
+
+        val fromPhone = phone.runRemote(coordinator.identity.fingerprint, MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "from phone"))
+        val fromDesktop = desktop.runRemote(coordinator.identity.fingerprint, MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "from desktop"))
+        assertTrue(fromPhone.error, fromPhone.ok)
+        assertTrue(fromDesktop.error, fromDesktop.ok)
+        assertEquals("Coordinator ответил на: from phone", fromPhone.output)
+        assertEquals("Coordinator ответил на: from desktop", fromDesktop.output)
+    }
+
+    @Test fun nodeWithoutOwnerConsentAllowsStatusButRejectsComputeBeforeSendingIt() = runBlocking {
+        val (owner, _) = node("Owner", MeshProfile.OFF)
+        val (client, _) = node("Client")
+        pair(owner, client)
+
+        val status = client.runRemote(owner.identity.fingerprint, MeshOp.NODE_STATUS, JSONObject())
+        assertTrue(status.error, status.ok)
+        val task = client.runRemote(owner.identity.fingerprint, MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "secret"))
+        assertFalse(task.ok)
+        assertTrue(task.error, task.error.contains("согласия владельца", ignoreCase = true))
+        assertTrue(owner.tasks.value.none { !it.outgoing && it.op == MeshOp.INFERENCE_RUN })
     }
 
     @Test fun theCiHostFlowWorksAgainstALocalPhone() = runBlocking {
@@ -161,7 +200,7 @@ class MeshNodeTest {
         val running = MeshTaskRecord("dead1", true, "Телефон A", MeshOp.RUNTIME_BENCHMARK, MeshTaskRecord.Status.RUNNING, startedAt = 1_000)
         trustB.saveTasks(listOf(running) + trustB.tasks())
 
-        val restarted = MeshNode(b.identity, trustB, EchoWorker("B"), { "Телефон B" }, { MeshPolicy.of(MeshProfile.BALANCED) })
+        val restarted = MeshNode(b.identity, trustB, EchoWorker("B"), { "Телефон B" }, { MeshPolicy.of(MeshProfile.BALANCED).copy(consentVersion = MeshPolicy.CONSENT_VERSION) })
         nodes += restarted
         val history = restarted.tasks.value
         val done = history.first { it.op == MeshOp.INFERENCE_RUN }
@@ -463,10 +502,11 @@ class MeshProtocolTest {
 
     @Test fun governorProfiles() {
         val state = MeshPolicy.DeviceState(batteryPercent = 20, charging = false, onWifi = false, thermalStatus = 0, running = 0)
-        assertTrue(MeshPolicy.of(MeshProfile.OFF).evaluate(MeshOp.NODE_STATUS, 0, state) is MeshPolicy.Verdict.Deny)
+        assertTrue(MeshPolicy.of(MeshProfile.OFF).evaluate(MeshOp.NODE_STATUS, 0, state) is MeshPolicy.Verdict.Allow)
         assertTrue(MeshPolicy.of(MeshProfile.BALANCED).evaluate(MeshOp.INFERENCE_RUN, 10, state) is MeshPolicy.Verdict.Deny)
-        assertTrue(MeshPolicy.of(MeshProfile.PERFORMANCE).evaluate(MeshOp.INFERENCE_RUN, 10, state) is MeshPolicy.Verdict.Allow)
-        assertTrue(MeshPolicy.of(MeshProfile.PERFORMANCE).evaluate(MeshOp.INFERENCE_RUN, 10, state.copy(running = 3)) is MeshPolicy.Verdict.Deny)
-        assertTrue(MeshPolicy.of(MeshProfile.PERFORMANCE).evaluate(MeshOp.INFERENCE_RUN, 9_000, state) is MeshPolicy.Verdict.Deny)
+        val optedIn = MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION)
+        assertTrue(optedIn.evaluate(MeshOp.INFERENCE_RUN, 10, state) is MeshPolicy.Verdict.Allow)
+        assertTrue(optedIn.evaluate(MeshOp.INFERENCE_RUN, 10, state.copy(running = 3)) is MeshPolicy.Verdict.Deny)
+        assertTrue(optedIn.evaluate(MeshOp.INFERENCE_RUN, 9_000, state) is MeshPolicy.Verdict.Deny)
     }
 }

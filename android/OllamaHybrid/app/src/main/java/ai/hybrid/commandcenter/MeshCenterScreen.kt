@@ -186,9 +186,18 @@ private fun MeshContent(node: MeshNode) {
             onSelect = {
                 profile = profiles[it]
                 MeshPolicy.save(context, profile)
-            }
+            },
+            modifier = Modifier.testTag("mesh-resource-profiles")
         )
         Text(profile.note.replaceFirstChar { it.uppercase() } + ".", style = NexusTypography.bodySmall, color = Cyber.TextDim)
+        Text(
+            if (profile == MeshProfile.OFF) {
+                "Вычисления выключены, пока владелец явно не выберет профиль. Это согласие можно отозвать здесь."
+            } else {
+                "Профиль выбран владельцем: этот телефон принимает ограниченные вычислительные задачи доверенных устройств. Согласие можно отозвать здесь."
+            },
+            style = NexusTypography.bodySmall, color = Cyber.TextFaint
+        )
         var allowCloud by remember { mutableStateOf(MeshPolicy.load(context).allowCloudCore) }
         HudRow(
             "Облачное ядро для чужих задач",

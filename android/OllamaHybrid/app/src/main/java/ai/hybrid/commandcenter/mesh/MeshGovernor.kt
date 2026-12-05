@@ -25,7 +25,9 @@ data class MeshPolicy(
     /** The worker stops generation once the answer reaches this many characters. */
     val maxOutputChars: Int,
     /** Off by default: a cloud core would spend this phone's API key and send the text to that cloud. */
-    val allowCloudCore: Boolean = false
+    val allowCloudCore: Boolean = false,
+    /** Set only after the owner explicitly chooses a resource-sharing profile in this consent revision. */
+    val consentVersion: Int = 0
 ) {
     sealed interface Verdict {
         data object Allow : Verdict
@@ -41,7 +43,9 @@ data class MeshPolicy(
     )
 
     fun evaluate(op: MeshOp, promptChars: Int, state: DeviceState): Verdict {
-        if (profile == MeshProfile.OFF) return Verdict.Deny("Владелец выключил выполнение чужих задач на этом телефоне.")
+        // The authenticated Node API may report status without lending compute resources.
+        if (op == MeshOp.NODE_STATUS) return Verdict.Allow
+        if (profile == MeshProfile.OFF || consentVersion != CONSENT_VERSION) return Verdict.Deny("Владелец не разрешил этому телефону выполнять чужие задачи.")
         if (state.running >= maxConcurrent) return Verdict.Deny("Узел занят: уже выполняется задач — ${state.running}.")
         if (onlyCharging && !state.charging) return Verdict.Deny("Узел принимает задачи только на зарядке.")
         if (onlyWifi && !state.onWifi) return Verdict.Deny("Узел принимает задачи только по Wi-Fi.")
@@ -57,6 +61,7 @@ data class MeshPolicy(
     }
 
     companion object {
+        const val CONSENT_VERSION = 1
         // PowerManager thermal status: 0 none, 1 light, 2 moderate, 3 severe…
         fun of(profile: MeshProfile): MeshPolicy = when (profile) {
             MeshProfile.OFF -> MeshPolicy(profile, 0, true, true, 100, 0, 0, 0)
@@ -69,12 +74,21 @@ data class MeshPolicy(
 
         fun load(context: Context): MeshPolicy {
             val prefs = context.getSharedPreferences(PREFS, 0)
-            val profile = runCatching { MeshProfile.valueOf(prefs.getString("profile", "BALANCED")!!) }.getOrDefault(MeshProfile.BALANCED)
-            return of(profile).copy(allowCloudCore = prefs.getBoolean("allow_cloud", false))
+            val consented = prefs.contains("profile") && prefs.getInt("consent_version", 0) == CONSENT_VERSION
+            val profile = if (consented) {
+                runCatching { MeshProfile.valueOf(prefs.getString("profile", "OFF")!!) }.getOrDefault(MeshProfile.OFF)
+            } else MeshProfile.OFF
+            return of(profile).copy(
+                allowCloudCore = prefs.getBoolean("allow_cloud", false),
+                consentVersion = if (consented) CONSENT_VERSION else 0
+            )
         }
 
         fun save(context: Context, profile: MeshProfile) {
-            context.getSharedPreferences(PREFS, 0).edit().putString("profile", profile.name).apply()
+            context.getSharedPreferences(PREFS, 0).edit()
+                .putString("profile", profile.name)
+                .putInt("consent_version", CONSENT_VERSION)
+                .apply()
         }
 
         fun saveAllowCloud(context: Context, allow: Boolean) {

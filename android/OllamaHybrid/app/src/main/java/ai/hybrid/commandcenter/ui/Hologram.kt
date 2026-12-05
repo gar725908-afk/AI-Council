@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -40,6 +42,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import java.util.concurrent.atomic.AtomicReference
 
 /*
  * NEX as a hologram: a wireframe head and shoulders made of light, standing
@@ -307,6 +310,12 @@ fun NexHologram(
     val topColor by animateColorAsState(top, tween(NexusMotion.STATE_CHANGE * 2), label = "holo-top")
     val bottomColor by animateColorAsState(bottom, tween(NexusMotion.STATE_CHANGE * 2), label = "holo-bottom")
     val clock = holoClock(mode)
+    // Draw callbacks may run on Android's render pipeline thread. Keep snapshot reads in
+    // composition and let drawing observe only an atomic scalar, as CyberBackdrop does.
+    val drawClock = remember(clock) { AtomicReference(clock.value) }
+    LaunchedEffect(clock) {
+        snapshotFlow { clock.value }.collect { drawClock.set(it) }
+    }
     val mesh = remember { HoloMesh() }
     val particles = remember { List(34) { i -> Particle.seeded(i) } }
     Box(
@@ -315,7 +324,7 @@ fun NexHologram(
             .semantics { contentDescription = description }
             .drawWithCache {
                 onDrawBehind {
-                    val t = clock.value
+                    val t = drawClock.get()
                     drawHologram(
                         mesh, particles, t, mode, state, topColor, bottomColor,
                         speaking, level.coerceIn(0f, 1f), showPad && !headOnly, headOnly
@@ -658,8 +667,12 @@ private fun DrawScope.drawHologram(
 fun HudReticle(state: NexState, mode: EffectsMode, modifier: Modifier = Modifier) {
     val color by animateColorAsState(holoColors(state).first, tween(NexusMotion.STATE_CHANGE * 2), label = "reticle")
     val clock = holoClock(mode)
+    val drawClock = remember(clock) { AtomicReference(clock.value) }
+    LaunchedEffect(clock) {
+        snapshotFlow { clock.value }.collect { drawClock.set(it) }
+    }
     Canvas(modifier) {
-        val t = clock.value
+        val t = drawClock.get()
         val r = min(size.width, size.height) / 2f * 0.96f
         val c = center
         drawCircle(color.copy(alpha = 0.18f), radius = r, center = c, style = Stroke(1.dp.toPx()))
