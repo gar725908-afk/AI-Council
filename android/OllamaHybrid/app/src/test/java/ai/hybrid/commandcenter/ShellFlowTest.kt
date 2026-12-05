@@ -172,9 +172,14 @@ class ShellFlowTest {
         compose.onNodeWithTag("composer").performTextInput("Проверь состояние телефона")
         awaitTag("send")
         compose.onNodeWithTag("send").performClick()
-        // Wait for the gateway audit first so failures report the actual policy/tool reason,
-        // rather than hiding it behind a generic Compose text timeout.
-        compose.waitUntil(40_000) { app.missionJournal.getRecentToolAudit(1).isNotEmpty() }
+        // The gateway writes STARTED before executing the tool, then a terminal audit
+        // (SUCCESS / FAILED / DENIED_*). Wait for the terminal record; merely waiting for
+        // the first audit races the execution and can observe STARTED as a false failure.
+        compose.waitUntil(40_000) {
+            app.missionJournal.getRecentToolAudit(1).singleOrNull()?.outcome?.let {
+                it == "SUCCESS" || it == "FAILED" || it == "TIMEOUT" || it == "CANCELLED" || it.startsWith("DENIED_")
+            } == true
+        }
         val audit = app.missionJournal.getRecentToolAudit(1).single()
         assertEquals("device.diagnostics", audit.toolId)
         assertEquals("nex", audit.initiator)
