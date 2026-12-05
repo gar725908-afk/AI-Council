@@ -23,9 +23,12 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 
 /** A worker that answers like a real one would, so tasks travel the real wire. */
-private class EchoWorker(private val label: String) : MeshWorker {
+private class EchoWorker(private val label: String, private val cores: Int = 4, private val ramFreeMb: Int = 2_048) : MeshWorker {
     @Volatile var charging = true
-    override fun status(): JSONObject = JSONObject().put("name", label).put("runtimes", "test")
+    override fun status(): JSONObject = JSONObject()
+        .put("name", label).put("runtimes", "test").put("cores", cores).put("ramFreeMb", ramFreeMb)
+        .put("battery", 80).put("charging", charging).put("thermal", 0).put("onWifi", true)
+        .put("acceptsTasks", true).put("profile", MeshProfile.PERFORMANCE.name).put("runningTasks", 0).put("core", "test model")
     override fun deviceState(running: Int) = MeshPolicy.DeviceState(80, charging, true, 0, running)
     override suspend fun run(op: MeshOp, params: JSONObject, progress: (String) -> Unit): String {
         progress("думаю")
@@ -129,8 +132,22 @@ class MeshNodeTest {
         assertTrue(status.error, status.ok)
         val task = client.runRemote(owner.identity.fingerprint, MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "secret"))
         assertFalse(task.ok)
-        assertTrue(task.error, task.error.contains("согласия владельца", ignoreCase = true))
+        assertTrue(task.error ?: "expected an owner-consent denial", task.error?.contains("согласия владельца", ignoreCase = true) == true)
         assertTrue(owner.tasks.value.none { !it.outgoing && it.op == MeshOp.INFERENCE_RUN })
+    }
+
+    @Test fun essChoosesTheFastestEligiblePeerAndReportsTheExecutor() = runBlocking {
+        val (slow, _) = node("Slow", worker = EchoWorker("Slow", cores = 2, ramFreeMb = 1_024))
+        val (fast, _) = node("Fast", worker = EchoWorker("Fast", cores = 8, ramFreeMb = 8_192))
+        val (client, _) = node("Client")
+        pair(slow, client)
+        pair(fast, client)
+
+        val outcome = client.runOnBestRemote(MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "rank me"))
+        assertTrue(outcome.error, outcome.ok)
+        assertEquals("Fast ответил на: rank me", outcome.output)
+        assertEquals(fast.identity.fingerprint, outcome.executorFingerprint)
+        assertTrue(slow.tasks.value.none { !it.outgoing && it.op == MeshOp.INFERENCE_RUN })
     }
 
     @Test fun theCiHostFlowWorksAgainstALocalPhone() = runBlocking {

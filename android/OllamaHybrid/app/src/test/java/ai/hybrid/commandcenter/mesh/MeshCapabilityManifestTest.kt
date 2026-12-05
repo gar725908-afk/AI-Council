@@ -62,6 +62,27 @@ class MeshCapabilityManifestTest {
         expectInvalid { MeshCapabilityManifest.verify(null, "invalid", identity.certificate, 1_000_000) }
     }
 
+    @Test
+    fun essRejectsExpiredUnconsentedUnderProvisionedAndOverheatedExecutors() {
+        val identity = SoftwareIdentity.generate()
+        val signed = MeshCapabilityManifest.issue(
+            identity, MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION), 1_000_000
+        )
+        val base = SessionInfo(
+            fingerprint = identity.fingerprint, deviceId = identity.deviceId, name = "test", address = "127.0.0.1:1",
+            outgoing = true, tls = "TLSv1.3", since = 0, capabilities = org.json.JSONObject()
+                .put("cores", 8).put("ramFreeMb", 4_096).put("battery", 80).put("charging", true).put("thermal", 0)
+                .put("onWifi", true).put("acceptsTasks", true).put("profile", MeshProfile.PERFORMANCE.name)
+                .put("runningTasks", 0).put("core", "model"),
+            manifest = signed.manifest
+        )
+        assertEquals(identity.fingerprint, MeshEss.select(listOf(base), MeshOp.INFERENCE_RUN, 10, 1_000_001)?.fingerprint)
+        assertNull(MeshEss.select(listOf(base.copy(manifest = base.manifest!!.copy(expiresAtMs = 1_000_000))), MeshOp.INFERENCE_RUN, 10, 1_000_001))
+        assertNull(MeshEss.select(listOf(base.copy(manifest = base.manifest!!.copy(consentRevision = 0))), MeshOp.INFERENCE_RUN, 10, 1_000_001))
+        assertNull(MeshEss.select(listOf(base.copy(capabilities = base.capabilities!!.put("thermal", 3))), MeshOp.INFERENCE_RUN, 10, 1_000_001))
+        assertNull(MeshEss.select(listOf(base.copy(capabilities = base.capabilities!!.put("ramFreeMb", 128))), MeshOp.INFERENCE_RUN, 10, 1_000_001))
+    }
+
     private fun expectInvalid(block: () -> Unit) {
         try {
             block()

@@ -130,6 +130,9 @@ private fun MeshContent(node: MeshNode) {
     var joinLink by remember { mutableStateOf("") }
     var joinError by remember { mutableStateOf<String?>(null) }
     var joining by remember { mutableStateOf(false) }
+    var essPrompt by remember { mutableStateOf("") }
+    var essBusy by remember { mutableStateOf(false) }
+    var essResult by remember { mutableStateOf<String?>(null) }
     val keystore = node.identity is AndroidKeystoreIdentity
     val hardware = remember { runCatching { (node.identity as? AndroidKeystoreIdentity)?.hardwareBacked() == true }.getOrDefault(false) }
     val tls13 = remember {
@@ -273,6 +276,38 @@ private fun MeshContent(node: MeshNode) {
             online = sessions[peer.fingerprint],
             seenOnLan = discovered.containsKey(peer.fingerprint.take(16))
         )
+    }
+
+    if (peers.any { it.active }) {
+        HudSectionTitle("Neural Fabric · ESS", accent = Cyber.Cyan, trailing = "AUTO")
+        HudPanel(Modifier.fillMaxWidth().testTag("mesh-ess"), accent = Cyber.Cyan, title = "Задача сети", index = "ESS") {
+            Text(
+                "NEXUS запросит свежие capabilities сопряжённых узлов и выберет доступный исполнитель по ядру, свободной памяти, заряду, нагреву и задержке.",
+                style = NexusTypography.bodySmall, color = Cyber.TextDim
+            )
+            HudTextField(
+                essPrompt, { essPrompt = it.take(4_000) }, label = "Запрос для Neural Fabric",
+                placeholder = "Например: кратко объясни, что такое NEXUS", accent = Cyber.Cyan, testTag = "mesh-ess-prompt"
+            )
+            HudButton(
+                if (essBusy) "Выбираю узел…" else "Передать лучшему узлу",
+                {
+                    essBusy = true
+                    essResult = null
+                    scope.launch {
+                        val outcome = node.runOnBestRemote(MeshOp.INFERENCE_RUN, JSONObject().put("prompt", essPrompt))
+                        val executorName = peers.firstOrNull { it.fingerprint == outcome.executorFingerprint }?.name
+                            ?: outcome.executorFingerprint?.take(12)
+                        essResult = if (outcome.ok) "Исполнитель: ${executorName ?: "узел"}. ${outcome.output}"
+                        else outcome.error ?: "Подходящий узел не найден."
+                        essBusy = false
+                    }
+                },
+                Modifier.fillMaxWidth().testTag("mesh-ess-run"), icon = NexIcons.Send, accent = Cyber.Cyan,
+                enabled = !essBusy && essPrompt.isNotBlank(), height = 42.dp
+            )
+            essResult?.let { Text(it, style = NexusTypography.bodyMedium, color = Cyber.Text, modifier = Modifier.testTag("mesh-ess-result")) }
+        }
     }
 
     // ------------------------------------------------------------ tasks

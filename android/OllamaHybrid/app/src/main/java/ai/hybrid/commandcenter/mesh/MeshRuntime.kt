@@ -51,6 +51,7 @@ class AppMeshWorker(context: Context) : MeshWorker {
             .put("battery", diag?.batteryPercent ?: JSONObject.NULL)
             .put("charging", diag?.charging == true)
             .put("thermal", diag?.thermalStatus ?: 0)
+            .put("onWifi", isOnWifi())
             .put("runtimes", JSONArray(listOf("llama.cpp", "litert-lm", "ollama-lan", "cloud")))
             .put("llamaCpu", ai.hybrid.commandcenter.nexus.llamaCpuBackends(appContext) ?: "не загружен")
             .put("core", coreLabel())
@@ -67,6 +68,13 @@ class AppMeshWorker(context: Context) : MeshWorker {
             ProviderKind.OLLAMA -> "ПК (Ollama): " + loaded.model
             else -> "облако: " + kind.name.lowercase() + " · " + loaded.model
         }
+    }
+
+    private fun isOnWifi(): Boolean {
+        val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return runCatching {
+            connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }.getOrDefault(false)
     }
 
     override fun deviceState(running: Int): MeshPolicy.DeviceState {

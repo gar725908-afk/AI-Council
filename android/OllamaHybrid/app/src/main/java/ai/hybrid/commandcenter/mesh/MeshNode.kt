@@ -6,7 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.awaitAll
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -88,7 +91,13 @@ data class MeshTaskRecord(
     }
 }
 
-data class MeshTaskOutcome(val ok: Boolean, val output: String?, val error: String?, val millis: Long)
+data class MeshTaskOutcome(
+    val ok: Boolean,
+    val output: String?,
+    val error: String?,
+    val millis: Long,
+    val executorFingerprint: String? = null
+)
 
 /** Address rules: by default the worker only talks to private networks (LAN, Tailscale/CGNAT, ULA). */
 object MeshAddresses {
@@ -181,6 +190,7 @@ class MeshNode(
         @Volatile var rttMs: Long? = null
         @Volatile var capabilities: JSONObject? = null
         @Volatile var manifest: MeshCapabilityManifest? = null
+        @Volatile var manifestReceivedAtMs: Long = 0
         val since = clock()
         val waiting = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
         val pongs = ConcurrentHashMap<Long, CompletableDeferred<Long>>()
@@ -504,6 +514,26 @@ class MeshNode(
         }
     }
 
+    /** Discovers reachable trusted peers, ranks their live resources with ESS, and executes on the best eligible node. */
+    suspend fun runOnBestRemote(op: MeshOp, params: JSONObject, timeoutMs: Long = 300_000): MeshTaskOutcome {
+        val started = clock()
+        val trusted = trust.peers().filter { it.active }
+        if (trusted.isEmpty()) return MeshTaskOutcome(false, null, "Нет сопряжённых узлов для NEXUS ESS.", 0)
+        coroutineScope {
+            trusted.map { peer ->
+                async { if (live[peer.fingerprint] == null) runCatching { connect(peer) } }
+            }.awaitAll()
+        }
+        val refreshStarted = clock()
+        live.values.forEach { session -> runCatching { session.send(MeshProtocol.message("status_request")) } }
+        withTimeoutOrNull(5_000) {
+            while (live.values.any { it.manifestReceivedAtMs < refreshStarted }) delay(50)
+        }
+        val selected = MeshEss.select(_sessions.value.values, op, params.optString("prompt").length, clock())
+            ?: return MeshTaskOutcome(false, null, "Нет доступного доверенного узла с нужными capabilities и ресурсами.", clock() - started)
+        return runRemote(selected.fingerprint, op, params, timeoutMs).copy(executorFingerprint = selected.fingerprint)
+    }
+
     // ------------------------------------------------------------------ internals
 
     private fun handleIncoming(socket: SSLSocket) {
@@ -650,6 +680,7 @@ class MeshNode(
         session.peerDeviceId = claimed
         session.peerName = hello.getString("name").ifBlank { claimed }
         session.manifest = verifyManifest(session, hello)
+        session.manifestReceivedAtMs = clock()
         val port = hello.optInt("port", 0)
         if (!session.outgoing && port in 1..65535) {
             // An incoming socket shows an ephemeral source port; the hello says where the peer really listens.
@@ -751,9 +782,10 @@ class MeshNode(
         when (message.getString("t")) {
             "status_request" -> {
                 val signed = MeshCapabilityManifest.issue(identity, policy(), clock())
+                val status = worker.status().put("runningTasks", runningIncoming.get())
                 session.send(
                     MeshProtocol.message(
-                        "status", "profile" to worker.status(),
+                        "status", "profile" to status,
                         "manifest" to signed.manifest.toJson(), "manifestSig" to signed.signature
                     )
                 )
@@ -761,7 +793,8 @@ class MeshNode(
             "status" -> {
                 message.optJSONObject("profile")?.let { session.capabilities = it }
                 val manifest = verifyManifest(session, message)
-                if (manifest != null) session.manifest = manifest
+                session.manifest = manifest
+                session.manifestReceivedAtMs = clock()
                 publishSessions()
             }
             "task" -> acceptTask(session, message)
