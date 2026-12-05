@@ -23,14 +23,16 @@ interface MeshTransportListener : Closeable {
 
 /** Incoming links are screened by the node before the adapter performs its secure handshake. */
 interface MeshPendingConnection : Closeable {
-    val remoteAddress: InetAddress
+    /** IP route when this adapter has one; null for an opaque or non-IP transport. */
+    val remoteAddress: InetAddress?
     fun negotiate(handshakeTimeoutMs: Int): MeshTransportConnection
 }
 
 /** A negotiated secure byte channel with a peer identity certificate. */
 interface MeshTransportConnection : Closeable {
     val peerCertificate: X509Certificate
-    val remoteAddress: InetAddress
+    /** IP route when available. Mesh protocol and trust do not depend on it. */
+    val remoteAddress: InetAddress?
     val remotePort: Int
     val inputStream: InputStream
     val outputStream: OutputStream

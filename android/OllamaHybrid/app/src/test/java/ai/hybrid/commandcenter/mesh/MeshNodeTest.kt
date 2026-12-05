@@ -59,6 +59,7 @@ private class RecordingMeshTransport(identity: MeshIdentity) : MeshTransportAdap
     val listenCalls = java.util.concurrent.atomic.AtomicInteger()
     val acceptCalls = java.util.concurrent.atomic.AtomicInteger()
     val connectCalls = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile var lastRequestedAddress: String? = null
 
     override fun listen(port: Int): MeshTransportListener {
         listenCalls.incrementAndGet()
@@ -80,6 +81,7 @@ private class RecordingMeshTransport(identity: MeshIdentity) : MeshTransportAdap
         handshakeTimeoutMs: Int
     ): MeshTransportConnection {
         connectCalls.incrementAndGet()
+        lastRequestedAddress = address
         return delegate.connect(address, expectedFingerprint, connectTimeoutMs, handshakeTimeoutMs)
     }
 }
@@ -101,6 +103,12 @@ class MeshNodeTest {
     }
 
     @After fun tearDown() = nodes.forEach { it.shutdown() }
+
+    @Test fun unknownTransportRouteIsNotPrivateByDefault() {
+        assertFalse(MeshAddresses.isPrivate(null as java.net.InetAddress?))
+        assertTrue(MeshAddresses.isPrivate(java.net.InetAddress.getByName("192.168.10.4")))
+        assertFalse(MeshAddresses.isPrivate(java.net.InetAddress.getByName("203.0.113.8")))
+    }
 
     private suspend fun <T> await(timeoutMs: Long = 15_000, read: () -> T?): T = withTimeout(timeoutMs) {
         var value = read()
@@ -132,6 +140,26 @@ class MeshNodeTest {
         val returned = owner.runRemote(joiner.identity.fingerprint, MeshOp.RUNTIME_BENCHMARK, JSONObject())
         assertTrue(returned.error ?: "transport adapter reconnect failed", returned.ok)
         assertTrue("outbound dialing also stays behind the adapter", transport.connectCalls.get() > 0)
+    }
+
+    @Test fun nodePassesOpaqueAddressesToTransportAdapter() = runBlocking {
+        val identity = SoftwareIdentity.generate("Opaque Address Owner")
+        val transport = RecordingMeshTransport(identity)
+        val trust = InMemoryTrustStore()
+        val peer = TrustedPeer(
+            fingerprint = "b".repeat(64), deviceId = "NX-BBBB-BBBB", name = "Relay Peer", pairedAt = 1,
+            grants = setOf(MeshOp.NODE_STATUS), addresses = listOf("veil://rendezvous/peer-1")
+        )
+        trust.save(peer)
+        val owner = MeshNode(
+            identity, trust, EchoWorker("Owner"), { "Opaque Address Owner" },
+            { MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION) },
+            transport = transport
+        )
+        nodes += owner
+
+        assertTrue(runCatching { owner.connect(peer) }.isFailure)
+        assertEquals("veil://rendezvous/peer-1", transport.lastRequestedAddress)
     }
 
     private fun pair(a: MeshNode, b: MeshNode): Unit = runBlocking {
@@ -261,7 +289,7 @@ class MeshNodeTest {
         val lostChunk = java.io.File(java.io.File(ownerRoot, "chunks/${lostHash.take(2)}"), lostHash)
         assertTrue("test setup must remove the local ciphertext chunk", lostChunk.delete())
         assertEquals(listOf(lostIndex), ownerStore.missingOwnedChunkIndices(manifest.objectId, owner.identity.certificate))
-        val recovered = owner.restoreOwnedObject(replica.identity.fingerprint, manifest.objectId)
+        val recovered = owner.restoreOwnedObject(manifest.objectId)
         assertTrue(recovered.error ?: "ciphertext recovery failed", recovered.ok)
         assertEquals(1, recovered.chunksRestored)
         assertArrayEquals(clear, ownerStore.read(manifest.objectId, owner.identity.certificate))
@@ -279,6 +307,61 @@ class MeshNodeTest {
         }
         assertTrue(ownerTrust.omniMemTransfers().isEmpty())
         assertTrue(replicaStore.list().single().complete)
+    }
+
+    @Test fun automaticOmniMemRecoveryFallsBackAcrossThreeTrustedNodes() = runBlocking {
+        fun storedNode(
+            name: String,
+            trust: InMemoryTrustStore = InMemoryTrustStore()
+        ): Triple<MeshNode, MeshOmniMemFileStore, java.io.File> {
+            val identity = SoftwareIdentity.generate(name)
+            val root = Files.createTempDirectory("nexus-omni-auto-$name").toFile()
+            val store = MeshOmniMemFileStore(root, identity.fingerprint, MeshOmniMemTestKeyProtector()) { 512 * 1024L }
+            val node = MeshNode(
+                identity, trust, EchoWorker(name), { name },
+                { MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION) },
+                omniMem = store,
+                storagePolicy = { MeshOmniMemPolicy(enabled = true, quotaBytes = 512 * 1024L) }
+            )
+            nodes += node
+            return Triple(node, store, root)
+        }
+
+        val ownerTrust = InMemoryTrustStore()
+        val ownerIdentity = SoftwareIdentity.generate("owner")
+        val ownerRoot = Files.createTempDirectory("nexus-omni-auto-owner").toFile()
+        val ownerStore = MeshOmniMemFileStore(ownerRoot, ownerIdentity.fingerprint, MeshOmniMemTestKeyProtector()) { 512 * 1024L }
+        val owner = MeshNode(
+            ownerIdentity, ownerTrust, EchoWorker("owner"), { "owner" },
+            { MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION) },
+            omniMem = ownerStore
+        )
+        nodes += owner
+        val emptyTrust = InMemoryTrustStore()
+        val (emptyReplica, _, _) = storedNode("a-empty-replica", emptyTrust)
+        val (completeReplica, completeStore, _) = storedNode("z-complete-replica")
+        owner.start(0); emptyReplica.start(0); completeReplica.start(0)
+        pair(owner, emptyReplica)
+        pair(owner, completeReplica)
+        await { owner.sessions.value[emptyReplica.identity.fingerprint]?.manifest?.takeIf { "storage" in it.services } }
+        await { owner.sessions.value[completeReplica.identity.fingerprint]?.manifest?.takeIf { "storage" in it.services } }
+
+        val plain = ByteArray(9_000) { (it * 29).toByte() }
+        val manifest = ownerStore.put(owner.identity, plain, "application/x-nexus-test")
+        assertTrue(owner.replicateOwnedObject(completeReplica.identity.fingerprint, manifest.objectId).ok)
+        assertTrue(completeStore.list().single().complete)
+
+        val hash = manifest.chunkHashes.single()
+        val localChunk = java.io.File(java.io.File(ownerRoot, "chunks/${hash.take(2)}"), hash)
+        assertTrue("test setup must remove the local ciphertext chunk", localChunk.delete())
+        ownerTrust.save(ownerTrust.trusted(emptyReplica.identity.fingerprint)!!.copy(lastSeenAt = 1L))
+        ownerTrust.save(ownerTrust.trusted(completeReplica.identity.fingerprint)!!.copy(lastSeenAt = 1L))
+
+        val recovered = owner.restoreOwnedObject(manifest.objectId)
+        assertTrue(recovered.error ?: "automatic restore should continue after the first trusted peer has no object", recovered.ok)
+        assertEquals(1, recovered.chunksRestored)
+        assertTrue("the first signed-capability candidate must have been tried and denied", emptyTrust.auditLog().any { it.kind == "omnimem-read-denied" })
+        assertArrayEquals(plain, ownerStore.read(manifest.objectId, owner.identity.certificate))
     }
 
     @Test fun omnimemTransferQueueSurvivesAndroidTrustStoreRecreation() {

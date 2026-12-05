@@ -44,6 +44,8 @@ import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
+private const val MAX_AUTOMATIC_OMNIMEM_RESTORE_PEERS = 3
+
 /** Executes the closed set of operations on this phone; implemented by the app over its real AI core. */
 interface MeshWorker {
     fun status(): JSONObject
@@ -111,6 +113,9 @@ data class MeshTaskOutcome(
 
 /** Address rules: by default the worker only talks to private networks (LAN, Tailscale/CGNAT, ULA). */
 object MeshAddresses {
+    /** Unknown transport routes are not considered private; callers must opt into public/opaque routes. */
+    fun isPrivate(address: InetAddress?): Boolean = address != null && isPrivate(address)
+
     fun isPrivate(address: InetAddress): Boolean {
         if (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress) return true
         val bytes = address.address
@@ -590,6 +595,57 @@ class MeshNode(
         }
     }
 
+    /** Selects up to three trusted peers, preferring fresh signed storage capabilities, and continues on failure. */
+    suspend fun restoreOwnedObject(objectId: String): MeshOmniMemRecoveryResult {
+        val started = clock()
+        val store = omniMem ?: return MeshOmniMemRecoveryResult(false, objectId, 0, "OMNIMEM vault не настроен.", 0)
+        val owned = runCatching { store.ownedObjectForRecovery(objectId, identity.certificate) }.getOrElse {
+            return MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Локальный объект нельзя восстановить.", 0)
+        } ?: return MeshOmniMemRecoveryResult(false, objectId, 0, "Объект OMNIMEM не найден.", 0)
+        val missing = runCatching { store.missingOwnedChunkIndices(objectId, identity.certificate) }.getOrElse {
+            return MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Не удалось проверить локальные чанки.", 0)
+        }
+        if (missing.isEmpty()) {
+            return runCatching {
+                store.read(objectId, identity.certificate)
+                MeshOmniMemRecoveryResult(true, objectId, 0, null, clock() - started)
+            }.getOrElse { MeshOmniMemRecoveryResult(false, objectId, 0, it.message ?: "Проверка локального объекта не прошла.", clock() - started) }
+        }
+        val now = clock()
+        val candidates = trust.peers().asSequence()
+            .filter { trust.trusted(it.fingerprint) != null }
+            .filter { peer ->
+                live[peer.fingerprint]?.manifest?.let { manifest ->
+                    manifest.expiresAtMs <= now || "storage" in manifest.services
+                } ?: true
+            }
+            .sortedWith(
+                compareByDescending<TrustedPeer> { peer ->
+                    live[peer.fingerprint]?.manifest?.let { it.expiresAtMs > now && "storage" in it.services } == true
+                }.thenByDescending { live.containsKey(it.fingerprint) }
+                    .thenByDescending { it.lastSeenAt }
+                    .thenBy { it.name.lowercase() }
+            )
+            .take(MAX_AUTOMATIC_OMNIMEM_RESTORE_PEERS)
+            .toList()
+        if (candidates.isEmpty()) {
+            return MeshOmniMemRecoveryResult(false, objectId, 0, "Нет сопряжённых узлов с доступной OMNIMEM-репликой.", clock() - started)
+        }
+        var restored = 0
+        val failures = mutableListOf<String>()
+        for (peer in candidates) {
+            val result = restoreOwnedObject(peer.fingerprint, objectId)
+            restored += result.chunksRestored
+            if (result.ok) return result.copy(chunksRestored = restored, millis = clock() - started)
+            result.error?.takeIf { it.isNotBlank() }?.let { failures += "${peer.name}: $it" }
+        }
+        return MeshOmniMemRecoveryResult(
+            false, objectId, restored,
+            "Не удалось восстановить объект с ${candidates.size} доверенных узлов. ${failures.take(3).joinToString("; ")}".take(500),
+            clock() - started
+        )
+    }
+
     /** Repairs missing owner chunks from one trusted complete replica, never transmitting the local data key. */
     suspend fun restoreOwnedObject(fingerprint: String, objectId: String): MeshOmniMemRecoveryResult {
         val started = clock()
@@ -646,6 +702,7 @@ class MeshNode(
             audit("omnimem-recover", "Восстановлен объект ${objectId.take(8)} с узла ${peer.name}: $restored чанков")
             MeshOmniMemRecoveryResult(true, objectId, restored, null, clock() - started)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             MeshOmniMemRecoveryResult(false, objectId, restored, error.message ?: "Восстановление OMNIMEM не завершилось.", clock() - started)
         }
     }
@@ -928,7 +985,7 @@ class MeshNode(
     private fun handleIncoming(pending: MeshPendingConnection) {
         val remote = pending.remoteAddress
         if (!allowPublicAddresses() && !MeshAddresses.isPrivate(remote)) {
-            audit("blocked", "Отклонено подключение с публичного адреса ${remote.hostAddress}")
+            audit("blocked", "Отклонено подключение с публичного или неизвестного маршрута ${remote?.hostAddress ?: "unknown"}")
             runCatching { pending.close() }
             return
         }
@@ -937,7 +994,7 @@ class MeshNode(
         try {
             val negotiated = pending.negotiate(HANDSHAKE_TIMEOUT_MS)
             connection = negotiated
-            val current = Session(negotiated, remote.hostAddress + ":" + negotiated.remotePort, outgoing = false)
+            val current = Session(negotiated, remote?.hostAddress?.let { "$it:${negotiated.remotePort}" } ?: "mesh transport", outgoing = false)
             session = current
             val hello = MeshProtocol.read(current.input)
             if (hello.optString("t") != "hello") throw MeshProtocol.ProtocolException("Первым должно быть приветствие.")
@@ -1024,7 +1081,6 @@ class MeshNode(
     private fun openTo(addresses: List<String>, pinnedFingerprint: String): Session {
         var last: Exception? = null
         for (hostPort in addresses) {
-            if (MeshAddresses.parse(hostPort) == null) continue
             try {
                 val connection = transport.connect(hostPort, pinnedFingerprint, CONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS)
                 return Session(connection, hostPort, outgoing = true)
@@ -1067,8 +1123,9 @@ class MeshNode(
         val port = hello.optInt("port", 0)
         if (!session.outgoing && port in 1..65535) {
             // An incoming socket shows an ephemeral source port; the hello says where the peer really listens.
-            val host = session.connection.remoteAddress
-            session.callback = (if (host is Inet6Address) "[" + host.hostAddress + "]" else host.hostAddress) + ":" + port
+            session.callback = session.connection.remoteAddress?.let { host ->
+                (if (host is Inet6Address) "[" + host.hostAddress + "]" else host.hostAddress) + ":" + port
+            }
         }
     }
 
@@ -1334,6 +1391,7 @@ class MeshNode(
             session.send(MeshProtocol.message("blob_manifest", "request" to requestId, "object" to objectId,
                 "manifest" to replica.manifest.toJson(replica.signature)))
         } catch (error: Exception) {
+            audit("omnimem-read-denied", "${session.peerName}: ${error.message ?: "запрос реплики отклонён"}")
             session.send(MeshProtocol.message("blob_reject", "request" to requestId,
                 "reason" to (error.message ?: "Реплика отказала в чтении манифеста.").take(300)))
         }
