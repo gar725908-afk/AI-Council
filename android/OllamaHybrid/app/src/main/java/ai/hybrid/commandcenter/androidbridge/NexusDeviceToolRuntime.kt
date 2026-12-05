@@ -71,7 +71,8 @@ class NexusDeviceToolRuntime(
         val transports = buildSet {
             add(BridgeTransport.NATIVE)
             if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
-            if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
+            if (inputs.shizukuReady && inputs.shizukuUid == 0) add(BridgeTransport.SHIZUKU_ROOT)
+            else if (inputs.shizukuReady && inputs.shizukuUid == 2000) add(BridgeTransport.SHIZUKU_ADB)
             if (root?.available == true) add(BridgeTransport.ROOT)
         }
         return NexusAgentAccessState(
