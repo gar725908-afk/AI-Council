@@ -83,6 +83,10 @@ class ShizukuTransportTest {
         assertEquals(0, ok.exitCode)
         assertTrue(ok.output.contains("init"))
         assertTrue(ok.detail.contains("Shizuku"))
+        val root = NexusPrivilegedService.parseReply("0|0|PID USER RSS NAME\\n1 root 100 init")
+        assertTrue(root.success)
+        assertEquals(0, root.uid)
+        assertTrue(root.detail.contains("Root (uid=0)"))
     }
 
     @Test
