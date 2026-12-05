@@ -111,6 +111,8 @@ class MeshNodeTest {
         val (coordinator, _) = node("Coordinator")
         val (phone, _) = node("Phone")
         val (desktop, _) = node("Desktop")
+        phone.start(0)
+        desktop.start(0)
         pair(coordinator, phone)
         pair(coordinator, desktop)
 
