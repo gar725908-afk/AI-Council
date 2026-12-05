@@ -14,10 +14,10 @@ class PrivilegedDiagnosticsTool(private val context: Context) : VerifiableBridge
     override val id: String = "root.diagnostics"
     override val capability: BridgeCapability = BridgeCapability.PROCESS_INSPECTION
     override val risk: ActionRisk = ActionRisk.SENSITIVE
-    override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.ROOT)
+    override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT)
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
-        if (transport != BridgeTransport.ROOT && transport != BridgeTransport.SHIZUKU_ADB) {
+        if (transport !in supportedTransports) {
             return BridgeResult(
                 false, transport,
                 "Инструмент работает только через привилегированный транспорт (Shizuku или Root).",
@@ -34,7 +34,7 @@ class PrivilegedDiagnosticsTool(private val context: Context) : VerifiableBridge
             )
 
         val outcome = withContext(Dispatchers.IO) {
-            if (transport == BridgeTransport.SHIZUKU_ADB) ShizukuTransport.run(context, command)
+            if (transport == BridgeTransport.SHIZUKU_ADB || transport == BridgeTransport.SHIZUKU_ROOT) ShizukuTransport.run(context, command)
             else RootShellExecutor.run(command)
         }
         if (!outcome.success) {
