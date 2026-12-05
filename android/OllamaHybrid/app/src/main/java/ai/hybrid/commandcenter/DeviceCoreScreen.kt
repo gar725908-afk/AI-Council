@@ -1,5 +1,7 @@
 package ai.hybrid.commandcenter
 
+import android.Manifest
+import android.content.pm.PackageManager
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
 import ai.hybrid.commandcenter.androidbridge.AgentToolProposal
 import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
@@ -191,6 +193,10 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    val cameraPermissionRequest = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refresh() }
+
     LaunchedEffect(Unit) { refresh() }
 
     LazyColumn(
@@ -275,6 +281,24 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     statusColor = SignalGreen,
                     detail = "Публичные Android API, SAF и Intent. Root не требуется."
                 )
+                val hasFlash = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
+                val cameraGranted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                PrivilegeRow(
+                    name = "Камера / фонарик",
+                    status = when {
+                        !hasFlash -> "Вспышка не обнаружена"
+                        cameraGranted -> "Разрешение выдано"
+                        else -> "Требуется разрешение"
+                    },
+                    statusColor = if (cameraGranted && hasFlash) SignalGreen else SignalAmber,
+                    detail = "NEXUS использует CameraManager для включения и выключения вспышки."
+                )
+                if (hasFlash && !cameraGranted) {
+                    OutlinedButton(
+                        onClick = { cameraPermissionRequest.launch(Manifest.permission.CAMERA) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
+                    ) { Text("Разрешить управление вспышкой", fontSize = 12.sp) }
+                }
                 val shizukuStatus = remember(shizukuInstalled, measuredAtLabel) {
                     ShizukuTransport.status(shizukuInstalled)
                 }
@@ -941,7 +965,8 @@ private fun capabilityGroup(capability: ai.hybrid.commandcenter.androidbridge.Br
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.USER_SELECTED_FILES,
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.NOTIFICATIONS,
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.DEVICE_DIAGNOSTICS,
-    ai.hybrid.commandcenter.androidbridge.BridgeCapability.SYSTEM_SETTINGS -> "Основные возможности"
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.SYSTEM_SETTINGS,
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.HARDWARE_CONTROL -> "Основные возможности"
 
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.ACCESSIBLE_UI_TREE,
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.UI_GESTURES,
@@ -1001,6 +1026,7 @@ private fun capabilityTitle(state: CapabilityState): String = when (state.capabi
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.USER_SELECTED_FILES -> "Файлы (SAF)"
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.NOTIFICATIONS -> "Уведомления"
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.DEVICE_DIAGNOSTICS -> "Диагностика устройства"
+    ai.hybrid.commandcenter.androidbridge.BridgeCapability.HARDWARE_CONTROL -> "Камера и фонарик"
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.SYSTEM_SETTINGS -> "Системные настройки"
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.PRIVILEGED_PACKAGE_OPERATIONS -> "Привилегированные операции с пакетами"
     ai.hybrid.commandcenter.androidbridge.BridgeCapability.PRIVILEGED_FILESYSTEM -> "Привилегированная файловая система"
