@@ -290,14 +290,33 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     statusColor = if (shizukuStatus.usable) SignalGreen else SignalAmber,
                     detail = shizukuStatus.detail
                 )
-                if (shizukuStatus.state == ShizukuTransport.State.PERMISSION_REQUIRED) {
+                if (shizukuStatus.state != ShizukuTransport.State.READY) {
+                    val shizukuAction = when (shizukuStatus.state) {
+                        ShizukuTransport.State.NOT_INSTALLED -> "Установить Shizuku"
+                        ShizukuTransport.State.SERVICE_NOT_RUNNING -> "Открыть Shizuku и запустить службу"
+                        ShizukuTransport.State.PERMISSION_REQUIRED -> "Выдать NEXUS разрешение Shizuku"
+                        ShizukuTransport.State.VERSION_TOO_OLD -> "Открыть Shizuku для обновления"
+                        ShizukuTransport.State.READY -> ""
+                    }
                     OutlinedButton(
                         onClick = {
-                            ShizukuTransport.requestPermission()
-                            refresh()
+                            if (shizukuStatus.state == ShizukuTransport.State.PERMISSION_REQUIRED) {
+                                ShizukuTransport.requestPermission()
+                            } else {
+                                ShizukuTransport.openManager(context)
+                            }
                         },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
-                    ) { Text("Запросить разрешение Shizuku", fontSize = 12.sp) }
+                    ) { Text(shizukuAction, fontSize = 12.sp) }
+                }
+                if (shizukuStatus.state == ShizukuTransport.State.SERVICE_NOT_RUNNING) {
+                    Text(
+                        "На Android 11+ запустите службу в Shizuku через «Беспроводную отладку». " +
+                            "После перезагрузки телефона запуск может потребоваться повторить. " +
+                            "Вернитесь в NEXUS и нажмите «Обновить».",
+                        color = SecondaryText,
+                        fontSize = 11.sp
+                    )
                 }
                 val root = rootResult
                 PrivilegeRow(
