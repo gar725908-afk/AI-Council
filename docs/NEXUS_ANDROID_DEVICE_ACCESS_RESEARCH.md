@@ -46,14 +46,19 @@ Sources:
 
 ### 3. Device Owner / DPC route
 
-A Device Policy Controller can manage a fully managed device and use device-policy APIs that ordinary apps do not have. Provisioning is a setup-time operation (typically after factory reset / during out-of-box setup); Android's documentation describes fully managed devices as organization-owned and warns that the device is managed by the organization. Device Owner is **not root** and does not unlock arbitrary private app data or every system API.
+A Device Policy Controller can manage a fully managed device and use device-policy APIs that ordinary apps do not have. Official Android provisioning is a setup-time operation (typically after factory reset / during out-of-box setup); Android's documentation describes fully managed devices as organization-owned and warns that the device is managed by the organization. Device Owner is **not root** and does not unlock arbitrary private app data or every system API.
 
-This can be offered as an optional advanced NEXUS enrollment mode only with an explicit warning about factory reset and device-management consequences. It must never be enabled silently.
+There is an important advanced path worth evaluating for NEXUS: OwnDroid documents activating Device Owner through Shizuku, Dhizuku, Root, or the ADB shell command `dpm set-device-owner`. Its README also documents preconditions and OEM-specific failures (accounts already present, multiple users/profiles, existing Device Owner, MIUI/HyperOS security settings, ColorOS provisioning checks, Samsung user limits). This is a community-used management path, not a guarantee that every phone/ROM accepts post-setup activation. It may require removing accounts or profiles and can change system management behavior. It must be an explicit, reversible-by-design owner choice, never an automatic install-time step. A device can have only one Device Owner.
+
+A NEXUS DPC mode is therefore a realistic **optional management tier** to prototype on the actual target phone, especially for app install/uninstall and permission management. It is not a substitute for Root and must not be advertised as unrestricted access.
 
 Sources:
 - Android device management overview: https://source.android.com/docs/devices/admin
 - Android Enterprise provisioning: https://source.android.com/docs/devices/admin/provision
 - Test DPC reference: https://github.com/googlesamples/android-testdpc
+- OwnDroid source and activation methods: https://github.com/BinTianqi/OwnDroid
+- OwnDroid 4PDA discussion: https://4pda.to/forum/index.php?showtopic=1091592
+
 
 ### 4. Shizuku / ADB route
 
@@ -75,14 +80,19 @@ NEXUS must continue to use typed, allowlisted operations rather than passing mod
 
 ### 6. What common app-management tools demonstrate
 
-- Universal Installer's 4PDA thread documents quiet install/uninstall and installer modes using Shizuku or Root. This demonstrates that an already authorized Shizuku/Root transport can enable package-management workflows; it does not demonstrate that an APK receives those privileges just because Package Installer installed it.
-- OwnDroid documents system administration through Device Owner.
+- Universal Installer is a concrete implementation reference with Package Installer, Shizuku and Root install backends, plus silent install/uninstall, split APK support, package inspection and app management. Its installation guide explicitly says the default Package Installer path shows Android confirmation; Shizuku requires a running server and Root requires an already rooted device. This directly validates the multi-backend architecture proposed for NEXUS.
+- OwnDroid documents Device Owner management including app install/uninstall, permission grant/revoke, app hiding/suspension, user restrictions, camera and screenshot policies. It also documents Shizuku/Root/ADB activation and real OEM/precondition failures.
 - 4PDA Shizuku discussion explicitly distinguishes Shizuku's ADB bridge from root and notes that an app cannot be made a system app without root/system-image access.
 
 References:
+- Universal Installer source: https://github.com/pass-with-high-score/universal-installer
+- Universal Installer install-mode guide: https://universal-installer.pwhs.app/guide
 - Universal Installer (4PDA): https://4pda.to/forum/index.php?showtopic=1122687
+- OwnDroid source: https://github.com/BinTianqi/OwnDroid
 - OwnDroid (4PDA): https://4pda.to/forum/index.php?showtopic=1091592
-- Shizuku discussion (4PDA): https://4pda.to/forum/index.php?showtopic=965133&st=2220
+- Shizuku discussion: https://4pda.to/forum/index.php?showtopic=965133&st=2220
+
+License note: Universal Installer and OwnDroid are GPL-3.0 projects. Their architecture and public APIs can be studied, but copying code into NEXUS requires a deliberate license-compatibility decision and preservation of applicable notices/source obligations. Do not copy code blindly.
 
 ## Findings in the current NEXUS branch
 
