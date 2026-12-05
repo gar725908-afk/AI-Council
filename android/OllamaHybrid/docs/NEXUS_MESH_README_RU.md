@@ -32,7 +32,7 @@ TLS) и второй узел — отдельный процесс на маш�
 | Взаимный TLS 1.3 с закреплёнными ключами | Unit Tested | `MeshNodeTest` |
 | Отзыв доверия рвёт связь и запрещает новые задачи | Unit Tested | `revokedPhoneCanNoLongerRunTasks` |
 | Задачи: `node.status`, `inference.run`, `runtime.benchmark` | Unit Tested, Integration Tested* | `MeshNodeTest`, `MeshHostPeerE2E` |
-| Transport adapter boundary между MeshNode и secure channel | In Progress | `MeshTransportAdapter`, `MeshTransportConnection`, TCP/mTLS адаптер и injection test прошли Android validation/APK на `f2f16ac`; opaque endpoint и null-route policy в текущей рабочей копии ждут CI |
+| Transport adapter boundary между MeshNode и secure channel | In Progress | `MeshTransportAdapter`, TCP/mTLS adapter, opaque endpoint и fail-closed null-route policy прошли Android validation, Debug APK и emulator E2E на `28b5b76` |
 | Роли не закреплены: пригласивший телефон может давать задачи присоединившемуся | Unit Tested | `theInviterCallsTheJoinerBackOnItsListeningPort` |
 | Heartbeat (15 с), закрытие мёртвых соединений (50 с тишины) | Implemented | код `MeshNode.heartbeat` |
 | Resource Governor: 4 профиля, лимиты заряда/зарядки/Wi-Fi/нагрева/длины | Unit Tested | `resourceGovernorRejectsWithAnHonestReason` |
@@ -44,7 +44,7 @@ TLS) и второй узел — отдельный процесс на маш�
 | Messenger: direct/group, подпись, recipient-specific ECDH/AES-GCM, encrypted queue | Unit Tested | `MeshNodeTest`, трёхузловые сценарии; Android validation run `47554497497` прошёл |
 | OMNIMEM local vault: AES-GCM chunks, signed manifest, Android Keystore key wrapping | Unit Tested | `MeshOmniMemTest`; Android validation run `47554497497` прошёл |
 | OMNIMEM: signed capability, explicit storage-consent switch, TLS replication to one trusted node | Unit Tested (JVM/TLS) | трёхузловой тест; Android validation run `47554497497` прошёл |
-| OMNIMEM: восстановление отсутствующих чанков с доверенной реплики | Unit Tested | протокол v5 и TLS restore test прошли Android validation `47552495951`; новый выбор до 3 peers с fallback ждёт CI; приёмка на физических телефонах не выполнена |
+| OMNIMEM: восстановление отсутствующих чанков с доверенной реплики | Unit Tested | протокол v5, TLS recovery и трёхузловой выбор до 3 peers с fallback прошли Android validation `47574276020`; физическая приёмка не выполнена |
 | OMNIMEM: persistent retry queue after peer outage | Unit Tested (JVM/TLS) | `MeshNodeTest` останавливает реплику, проверяет сохранённый запрос и передачу после повторного соединения; Android validation `47554497497` прошёл |
 | Разные сети через Tailscale | Experimental | адреса 100.64.0.0/10 и fd7a:… приняты кодом; не проверено |
 | WebRTC / STUN / TURN | Planned | — |
