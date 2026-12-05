@@ -305,11 +305,16 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                 PrivilegeRow(
                     name = "Shizuku",
                     status = when (shizukuStatus.state) {
-                        ShizukuTransport.State.READY -> "Подключён (ADB)"
+                        ShizukuTransport.State.READY -> when (shizukuStatus.accessLevel) {
+                            ShizukuTransport.AccessLevel.ROOT -> "Подключён (Root, UID 0)"
+                            ShizukuTransport.AccessLevel.ADB_SHELL -> "Подключён (ADB Shell, UID 2000)"
+                            ShizukuTransport.AccessLevel.UNKNOWN -> "UID не определён"
+                        }
                         ShizukuTransport.State.PERMISSION_REQUIRED -> "Нужно разрешение"
                         ShizukuTransport.State.SERVICE_NOT_RUNNING -> "Служба не запущена"
                         ShizukuTransport.State.VERSION_TOO_OLD -> "Устаревшая версия"
                         ShizukuTransport.State.NOT_INSTALLED -> "Не найден"
+                        ShizukuTransport.State.UNKNOWN_IDENTITY -> "Неизвестный UID"
                     },
                     statusColor = if (shizukuStatus.usable) SignalGreen else SignalAmber,
                     detail = shizukuStatus.detail
@@ -321,6 +326,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         ShizukuTransport.State.PERMISSION_REQUIRED -> "Выдать NEXUS разрешение Shizuku"
                         ShizukuTransport.State.VERSION_TOO_OLD -> "Открыть Shizuku для обновления"
                         ShizukuTransport.State.READY -> ""
+                        ShizukuTransport.State.UNKNOWN_IDENTITY -> "Перезапустить Shizuku и проверить UID"
                     }
                     OutlinedButton(
                         onClick = {
@@ -710,13 +716,13 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
         }
 
         item {
-            SectionCard(title = "Привилегированные инструменты (Root)", accent = Violet) {
+            SectionCard(title = "Привилегированные инструменты (Shizuku / Root)", accent = Violet) {
                 val rootConfirmed = rootResult?.available == true
-                val shizukuUsable = remember(measuredAtLabel) {
-                    ShizukuTransport.status(shizukuInstalled).usable
+                val shizukuAccess = remember(shizukuInstalled, measuredAtLabel) {
+                    ShizukuTransport.status(shizukuInstalled)
                 }
                 val privilegedTransport = when {
-                    shizukuUsable -> BridgeTransport.SHIZUKU_ADB
+                    shizukuAccess.usable -> shizukuAccess.transport
                     rootConfirmed -> BridgeTransport.ROOT
                     else -> null
                 }
@@ -733,8 +739,12 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     )
                 } else {
                     Text(
-                        "Транспорт: " + if (privilegedTransport == BridgeTransport.SHIZUKU_ADB)
-                            "Shizuku (права ADB)" else "Root (uid=0)",
+                        "Транспорт: " + when (privilegedTransport) {
+                            BridgeTransport.SHIZUKU_ROOT -> "Shizuku Root (uid=0)"
+                            BridgeTransport.SHIZUKU_ADB -> "Shizuku ADB Shell (uid=2000; не Root)"
+                            BridgeTransport.ROOT -> "Прямой Root (uid=0)"
+                            else -> privilegedTransport.name
+                        },
                         color = SignalGreen, fontSize = 11.sp
                     )
                     Text("Команда:", color = SecondaryText, fontSize = 11.sp)
