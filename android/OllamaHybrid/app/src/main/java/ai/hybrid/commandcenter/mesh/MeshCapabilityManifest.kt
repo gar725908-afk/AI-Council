@@ -22,7 +22,8 @@ data class MeshCapabilityManifest(
     val operations: Set<MeshOp>,
     val maxConcurrent: Int,
     val maxPromptChars: Int,
-    val maxOutputChars: Int
+    val maxOutputChars: Int,
+    val storageQuotaBytes: Long = 0
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("schema", SCHEMA)
@@ -37,6 +38,7 @@ data class MeshCapabilityManifest(
         .put("maxConcurrent", maxConcurrent)
         .put("maxPromptChars", maxPromptChars)
         .put("maxOutputChars", maxOutputChars)
+        .put("storageQuotaBytes", storageQuotaBytes)
 
     /** Canonical bytes: field order and array order are fixed for signature verification. */
     fun signingBytes(): ByteArray = buildString {
@@ -52,7 +54,8 @@ data class MeshCapabilityManifest(
         append("\"operations\":[").append(operations.map { it.wire }.sorted().joinToString(",") { JSONObject.quote(it) }).append("],")
         append("\"maxConcurrent\":").append(maxConcurrent).append(',')
         append("\"maxPromptChars\":").append(maxPromptChars).append(',')
-        append("\"maxOutputChars\":").append(maxOutputChars)
+        append("\"maxOutputChars\":").append(maxOutputChars).append(',')
+        append("\"storageQuotaBytes\":").append(storageQuotaBytes)
         append('}')
     }.toByteArray(Charsets.UTF_8)
 
@@ -62,13 +65,17 @@ data class MeshCapabilityManifest(
         const val SCHEMA = 1
         const val MAX_TTL_MS = 15 * 60 * 1000L
         private const val CLOCK_SKEW_MS = 2 * 60 * 1000L
-        private val ALLOWED_SERVICES = setOf("node_api", "compute")
+        private val ALLOWED_SERVICES = setOf("node_api", "compute", "storage")
 
-        fun issue(identity: MeshIdentity, policy: MeshPolicy, nowMs: Long): Signed {
+        fun issue(identity: MeshIdentity, policy: MeshPolicy, nowMs: Long, storagePolicy: MeshOmniMemPolicy = MeshOmniMemPolicy.DISABLED): Signed {
             val optedIn = policy.profile != MeshProfile.OFF && policy.consentVersion == MeshPolicy.CONSENT_VERSION
             // Read-only node status is part of the node API and does not grant compute consent.
             val operations = if (optedIn) MeshOp.DEFAULT_GRANTS else setOf(MeshOp.NODE_STATUS)
-            val services = if (optedIn) setOf("node_api", "compute") else setOf("node_api")
+            val services = buildSet {
+                add("node_api")
+                if (optedIn) add("compute")
+                if (storagePolicy.enabled && storagePolicy.quotaBytes > 0) add("storage")
+            }
             val manifest = MeshCapabilityManifest(
                 nodeId = identity.deviceId,
                 fingerprint = identity.fingerprint,
@@ -80,7 +87,8 @@ data class MeshCapabilityManifest(
                 operations = operations,
                 maxConcurrent = if (optedIn) policy.maxConcurrent else 0,
                 maxPromptChars = if (optedIn) policy.maxPromptChars else 0,
-                maxOutputChars = if (optedIn) policy.maxOutputChars else 0
+                maxOutputChars = if (optedIn) policy.maxOutputChars else 0,
+                storageQuotaBytes = if ("storage" in services) storagePolicy.quotaBytes else 0
             )
             val signature = Base64.getEncoder().encodeToString(identity.sign(manifest.signingBytes()))
             return Signed(manifest, signature)
@@ -114,6 +122,8 @@ data class MeshCapabilityManifest(
             require(manifest.maxConcurrent in 0..8 && manifest.maxPromptChars in 0..32_000 && manifest.maxOutputChars in 0..64_000) {
                 "Capability limits выходят за допустимые границы."
             }
+            require(manifest.storageQuotaBytes in 0..MeshOmniMemPolicy.MAX_QUOTA_BYTES) { "Квота OMNIMEM выходит за допустимые границы." }
+            require(("storage" in manifest.services) == (manifest.storageQuotaBytes > 0)) { "Сервис OMNIMEM должен публиковать подписанную квоту." }
             if (manifest.consentRevision == 0) {
                 require(manifest.operations == setOf(MeshOp.NODE_STATUS) && manifest.maxConcurrent == 0) { "Узел объявил вычисления без согласия владельца." }
             }
@@ -152,7 +162,8 @@ data class MeshCapabilityManifest(
                 operations = operations.toSet(),
                 maxConcurrent = json.getInt("maxConcurrent"),
                 maxPromptChars = json.getInt("maxPromptChars"),
-                maxOutputChars = json.getInt("maxOutputChars")
+                maxOutputChars = json.getInt("maxOutputChars"),
+                storageQuotaBytes = json.optLong("storageQuotaBytes", 0)
             ).also { require(it.fingerprint.matches(Regex("[0-9a-f]{64}"))) { "Неверный fingerprint capability manifest." } }
         }
     }

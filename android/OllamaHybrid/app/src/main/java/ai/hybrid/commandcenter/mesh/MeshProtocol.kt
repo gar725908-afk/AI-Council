@@ -13,7 +13,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * NEXUS Mesh protocol v3. Every message is a small JSON object inside a
+ * NEXUS Mesh protocol v4. Every message is a small JSON object inside a
  * length-prefixed frame on a mutually authenticated TLS connection. The
  * schema is closed: unknown types, unknown operations and oversized fields are
  * rejected, nothing is deserialised into arbitrary objects.
@@ -26,10 +26,11 @@ import javax.crypto.spec.SecretKeySpec
  * code. In v2 the code does not exist until both nonces are out, and the nonce
  * that comes last was fixed in advance: one blind guess in a million per attempt.
  * v3 adds signed, typed Task Capsules, attempt fencing, signed progress checkpoints,
- * and result digests; it is wire-incompatible with Mesh v2.
+ * and result digests. v4 adds consent-gated, signed OMNIMEM replica frames; both are
+ * wire-incompatible with earlier versions.
  */
 object MeshProtocol {
-    const val VERSION = 3
+    const val VERSION = 4
     const val DEFAULT_PORT = 47811
     const val SERVICE_TYPE = "_nexus-mesh._tcp."
     const val MAX_FRAME = 256 * 1024
@@ -37,7 +38,8 @@ object MeshProtocol {
     val TYPES = setOf(
         "hello", "pair_request", "pair_nonce", "pair_reveal", "pair_confirm", "pair_reject", "ping", "pong",
         "status_request", "status", "task", "task_accept", "task_reject", "task_progress",
-        "task_result", "task_cancel", "group_create", "group_ack", "chat_message", "chat_ack", "error", "bye"
+        "task_result", "task_cancel", "group_create", "group_ack", "chat_message", "chat_ack",
+        "blob_begin", "blob_chunk", "blob_ack", "blob_reject", "error", "bye"
     )
 
     class ProtocolException(message: String) : IOException(message)
@@ -156,6 +158,20 @@ object MeshProtocol {
                     throw ProtocolException("Неверный или слишком большой Messenger envelope.")
                 }
             }
+            "blob_begin" -> {
+                str("request", 64)
+                if (json.optJSONObject("manifest") == null || json.getJSONObject("manifest").toString().length > 180_000) {
+                    throw ProtocolException("Нет ограниченного подписанного манифеста OMNIMEM.")
+                }
+            }
+            "blob_chunk" -> {
+                str("request", 64); str("object", 40); str("data", 48_000)
+                if ((json.opt("index") as? Number)?.toInt()?.let { it in 0 until MeshOmniMemManifest.MAX_CHUNKS } != true) {
+                    throw ProtocolException("Неверный индекс чанка OMNIMEM.")
+                }
+            }
+            "blob_ack" -> { str("request", 64); str("object", 40) }
+            "blob_reject" -> { str("request", 64); str("reason", 300) }
             "status" -> {
                 if (json.has("profile") && json.optJSONObject("profile") == null) throw ProtocolException("profile должен быть объектом.")
                 if (json.has("manifest") != json.has("manifestSig")) throw ProtocolException("Capability manifest должен содержать подпись.")

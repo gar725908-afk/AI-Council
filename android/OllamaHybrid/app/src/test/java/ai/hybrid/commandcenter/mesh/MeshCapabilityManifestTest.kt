@@ -56,6 +56,23 @@ class MeshCapabilityManifestTest {
     }
 
     @Test
+    fun storageCapabilityIsSignedOnlyWithExplicitOwnerOptInAndQuota() {
+        val identity = SoftwareIdentity.generate("Storage owner")
+        val compute = MeshPolicy.of(MeshProfile.OFF)
+        val optedIn = MeshOmniMemPolicy(enabled = true, quotaBytes = 256L * 1024 * 1024)
+        val signed = MeshCapabilityManifest.issue(identity, compute, 1_000_000, optedIn)
+        val verified = MeshCapabilityManifest.verify(signed.manifest.toJson(), signed.signature, identity.certificate, 1_000_001)
+        assertEquals(setOf("node_api", "storage"), verified!!.services)
+        assertEquals(optedIn.quotaBytes, verified.storageQuotaBytes)
+
+        val altered = signed.manifest.copy(storageQuotaBytes = 0)
+        expectInvalid { MeshCapabilityManifest.verify(altered.toJson(), signed.signature, identity.certificate, 1_000_001) }
+        val disabled = MeshCapabilityManifest.issue(identity, compute, 1_000_000)
+        assertFalse(disabled.manifest.services.contains("storage"))
+        assertEquals(0, disabled.manifest.storageQuotaBytes)
+    }
+
+    @Test
     fun absentExtensionIsDistinguishedFromAnInvalidSignature() {
         val identity = SoftwareIdentity.generate()
         assertNull(MeshCapabilityManifest.verify(null, null, identity.certificate, 1_000_000))

@@ -11,7 +11,7 @@ NEXUS Mesh объединяет Android-телефоны одного владе
 
 - этот README — что работает, как пользоваться, ограничения;
 - [Архитектура и транспорты](NEXUS_MESH_ARCHITECTURE_RU.md) — модули, сравнение транспортов и подходов к распределённым вычислениям, Resource Governor, планы планировщика и распределения модели;
-- [Протокол v3](NEXUS_MESH_PROTOCOL_RU.md) — формат кадров, signed Task Capsules, сообщения и сопряжение;
+- [Протокол v4](NEXUS_MESH_PROTOCOL_RU.md) — формат кадров, signed Task Capsules, OMNIMEM replica frames, сообщения и сопряжение;
 - [Модель безопасности](NEXUS_MESH_SECURITY_MODEL_RU.md) — угрозы и защита;
 - [План тестирования](NEXUS_MESH_TEST_PLAN_RU.md) — автоматические тесты, сквозной тест на эмуляторе, проверка на 2–3 телефонах, замеры.
 
@@ -41,6 +41,8 @@ TLS) и второй узел — отдельный процесс на маш�
 | Фоновая служба (foreground service) | Implemented | эмулятор* |
 | Mesh Center (экран) | Implemented | скриншот JVM-рендера, снимки эмулятора 30–33* |
 | Messenger: direct/group, подпись, recipient-specific ECDH/AES-GCM, encrypted queue | In Progress | код и multi-node тест добавлены; CI текущего среза ожидается |
+| OMNIMEM local vault: AES-GCM chunks, signed manifest, Android Keystore key wrapping | In Progress | `MeshOmniMemTest` добавлен; CI-компиляция и тесты текущего среза ожидаются |
+| OMNIMEM: signed capability, explicit storage-consent switch, TLS replication to one trusted node | In Progress | трёхузловой integration test добавлен; результат CI ожидается |
 | Разные сети через Tailscale | Experimental | адреса 100.64.0.0/10 и fd7a:… приняты кодом; не проверено |
 | WebRTC / STUN / TURN | Planned | — |
 | ESS failover до 3 executor-узлов, signed Task Capsule и progress checkpoint | In Progress | `MeshNodeTest`, `MeshTaskCapsuleTest`; checkpoint не содержит внутренний state модели |
@@ -51,6 +53,13 @@ TLS) и второй узел — отдельный процесс на маш�
 и удалённого удаления. ECDH использует долгоживущий ключ устройства, поэтому
 forward secrecy пока нет. До зелёного CI и проверки на реальных телефонах этот
 срез не считается принятым.
+
+OMNIMEM сейчас умеет хранить локальный объект зашифрованными чанками и передать
+одну проверенную реплику на сопряжённый узел, владелец которого отдельно включил
+приём и выделил квоту. Реплика не содержит ключа расшифрования. Автоматический
+repair, получение объекта с реплики, синхронизация удаления и распределение по
+нескольким узлам ещё не реализованы; подробные ограничения описаны в
+[протоколе v4](NEXUS_MESH_PROTOCOL_RU.md#omnimem-encrypted-replica-v1-в-протоколе-v4).
 
 \* — подтверждено прогоном `44837929289` (коммит `abc1753`): эмулятор с
 ключом в Android Keystore сопряжён со вторым узлом на машине CI, канал

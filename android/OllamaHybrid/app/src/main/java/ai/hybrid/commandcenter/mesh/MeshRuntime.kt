@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -150,6 +151,8 @@ class AppMeshWorker(context: Context) : MeshWorker {
  */
 object MeshRuntime {
     @Volatile private var node: MeshNode? = null
+    @Volatile private var omnimemStore: MeshOmniMemFileStore? = null
+    @Volatile private var omnimemPolicy: MeshOmniMemPolicyStore? = null
     private val _discovered = MutableStateFlow<Map<String, String>>(emptyMap())
     /** Fingerprint prefix (16 hex) → «host:port» seen on the local network right now. */
     val discovered: StateFlow<Map<String, String>> = _discovered
@@ -164,16 +167,46 @@ object MeshRuntime {
         node?.let { return it }
         val app = context.applicationContext
         val identity = AndroidKeystoreIdentity.loadOrCreate(app)
+        val storagePrefs = MeshOmniMemPolicyStore(app)
+        val storageFiles = MeshOmniMemFileStore(
+            root = File(app.filesDir, "nexus_omnimem"),
+            localFingerprint = identity.fingerprint,
+            keyProtector = AndroidMeshDataKeyProtector(app),
+            quotaBytes = {
+                storagePrefs.load().takeIf { it.enabled }?.quotaBytes ?: MeshOmniMemManifest.MAX_OBJECT_BYTES
+            }
+        )
         val created = MeshNode(
             identity = identity,
             trust = AndroidTrustStore(app),
             worker = AppMeshWorker(app),
             name = { deviceName(app) },
             policy = { MeshPolicy.load(app) },
-            hints = { peer -> listOfNotNull(discoveredMap[peer.fingerprint.take(16)]) }
+            hints = { peer -> listOfNotNull(discoveredMap[peer.fingerprint.take(16)]) },
+            omniMem = storageFiles,
+            storagePolicy = { storagePrefs.load() }
         )
+        omnimemStore = storageFiles
+        omnimemPolicy = storagePrefs
         node = created
         return created
+    }
+
+    /** The device's private, encrypted object vault. Writing an object does not expose it to peers. */
+    fun omniMem(context: Context): MeshOmniMemFileStore {
+        node(context)
+        return checkNotNull(omnimemStore)
+    }
+
+    /** Owner setting used to publish the signed `storage` capability and accept remote opaque replicas. */
+    fun setOmniMemSharing(context: Context, enabled: Boolean, quotaBytes: Long) {
+        node(context)
+        checkNotNull(omnimemPolicy).set(enabled, quotaBytes)
+    }
+
+    fun omniMemSharingPolicy(context: Context): MeshOmniMemPolicy {
+        node(context)
+        return checkNotNull(omnimemPolicy).load()
     }
 
     /** Tests and previews: use a prepared node instead of the Keystore-backed one. */

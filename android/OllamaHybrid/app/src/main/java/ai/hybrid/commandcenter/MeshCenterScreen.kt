@@ -157,6 +157,7 @@ private fun MeshContent(node: MeshNode, messengerRequester: BringIntoViewRequest
     val discovered by MeshRuntime.discovered.collectAsState()
     var name by remember { mutableStateOf(MeshRuntime.deviceName(context)) }
     var profile by remember { mutableStateOf(MeshPolicy.load(context).profile) }
+    var storagePolicy by remember { mutableStateOf(MeshRuntime.omniMemSharingPolicy(context)) }
     var invite by remember { mutableStateOf<MeshInvite?>(null) }
     var joinLink by remember { mutableStateOf("") }
     var joinError by remember { mutableStateOf<String?>(null) }
@@ -206,7 +207,7 @@ private fun MeshContent(node: MeshNode, messengerRequester: BringIntoViewRequest
             }
         }
         Text(
-            "Узел принимает только сопряжённые телефоны и только из частных сетей (Wi-Fi, Tailscale). Выполнять он умеет лишь три операции: состояние, ответ модели и замер скорости. Удалённой командной строки нет.",
+            "Узел принимает только сопряжённые телефоны и только из частных сетей (Wi-Fi, Tailscale). Вычисления ограничены тремя операциями; удалённой командной строки нет.",
             style = NexusTypography.bodySmall, color = Cyber.TextFaint
         )
     }
@@ -220,6 +221,7 @@ private fun MeshContent(node: MeshNode, messengerRequester: BringIntoViewRequest
             onSelect = {
                 profile = profiles[it]
                 MeshPolicy.save(context, profile)
+                node.refreshCapabilities()
             },
             modifier = Modifier.testTag("mesh-resource-profiles")
         )
@@ -245,6 +247,35 @@ private fun MeshContent(node: MeshNode, messengerRequester: BringIntoViewRequest
                 modifier = Modifier.testTag("mesh-allow-cloud"),
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Cyber.OnNeon, checkedTrackColor = Cyber.Amber,
+                    uncheckedThumbColor = Cyber.TextDim, uncheckedTrackColor = Cyber.Panel
+                )
+            )
+        }
+    }
+
+    HudPanel(Modifier.fillMaxWidth().testTag("mesh-omnimem"), accent = Cyber.Cyan, title = "Хранение OMNIMEM", index = if (storagePolicy.enabled) "SHARE" else "LOCAL") {
+        Text(
+            "Ваши объекты уже хранятся на телефоне в зашифрованных чанках. Реплики других сопряжённых узлов остаются зашифрованными; этот телефон не получает ключи владельца.",
+            style = NexusTypography.bodySmall, color = Cyber.TextDim
+        )
+        val quotaLabel = if (storagePolicy.enabled) storagePolicy.quotaBytes / (1024 * 1024) else 256
+        HudRow(
+            "Принимать реплики Mesh",
+            subtitle = if (storagePolicy.enabled) "Разрешено до $quotaLabel MiB. Владелец может отключить приём в любой момент."
+            else "Выключено. При включении будет выделено 256 MiB для зашифрованных реплик.",
+            icon = NexIcons.HardDrive, accent = if (storagePolicy.enabled) Cyber.Cyan else Cyber.TextDim
+        ) {
+            Switch(
+                checked = storagePolicy.enabled,
+                onCheckedChange = { enabled ->
+                    val quota = if (enabled) 256L * 1024 * 1024 else 0L
+                    MeshRuntime.setOmniMemSharing(context, enabled, quota)
+                    storagePolicy = MeshRuntime.omniMemSharingPolicy(context)
+                    node.refreshCapabilities()
+                },
+                modifier = Modifier.testTag("mesh-omnimem-share"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Cyber.OnNeon, checkedTrackColor = Cyber.Cyan,
                     uncheckedThumbColor = Cyber.TextDim, uncheckedTrackColor = Cyber.Panel
                 )
             )

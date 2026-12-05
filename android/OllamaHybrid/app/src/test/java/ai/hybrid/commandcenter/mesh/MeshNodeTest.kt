@@ -7,6 +7,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -21,6 +22,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.file.Files
 
 /** A worker that answers like a real one would, so tasks travel the real wire. */
 private class EchoWorker(private val label: String, private val cores: Int = 4, private val ramFreeMb: Int = 2_048) : MeshWorker {
@@ -146,6 +148,54 @@ class MeshNodeTest {
         assertTrue(fromDesktop.error, fromDesktop.ok)
         assertEquals("Coordinator ответил на: from phone", fromPhone.output)
         assertEquals("Coordinator ответил на: from desktop", fromDesktop.output)
+    }
+
+    @Test fun threeNodesReplicateSignedOmniMemChunksOnlyToAConsentingTrustedPeer() = runBlocking {
+        fun storedNode(name: String, enabled: Boolean): Pair<MeshNode, MeshOmniMemFileStore> {
+            val identity = SoftwareIdentity.generate(name)
+            val store = MeshOmniMemFileStore(
+                Files.createTempDirectory("nexus-omni-$name").toFile(), identity.fingerprint, MeshOmniMemTestKeyProtector()
+            ) { 512 * 1024L }
+            val sharing = MeshOmniMemPolicy(enabled, if (enabled) 512 * 1024L else 0L)
+            val node = MeshNode(
+                identity, InMemoryTrustStore(), EchoWorker(name), { name },
+                { MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION) },
+                omniMem = store, storagePolicy = { sharing }
+            )
+            nodes += node
+            return node to store
+        }
+
+        val (owner, ownerStore) = storedNode("owner", enabled = false)
+        val (replica, replicaStore) = storedNode("replica", enabled = true)
+        val (noConsent, noConsentStore) = storedNode("no-consent", enabled = false)
+        owner.start(0); replica.start(0); noConsent.start(0)
+        pair(owner, replica)
+        pair(owner, noConsent)
+
+        val clear = ByteArray(72 * 1024) { (it * 17).toByte() }
+        val manifest = ownerStore.put(owner.identity, clear, "application/x-nexus-test")
+        val receivedCaps = await { owner.sessions.value[replica.identity.fingerprint]?.manifest }
+        assertTrue(receivedCaps!!.services.contains("storage"))
+        assertEquals(512 * 1024L, receivedCaps.storageQuotaBytes)
+
+        val replicated = owner.replicateOwnedObject(replica.identity.fingerprint, manifest.objectId)
+        assertTrue(replicated.error ?: "replication failed", replicated.ok)
+        assertEquals(3, replicated.chunksSent)
+        val copy = replicaStore.list().single()
+        assertTrue(copy.complete)
+        assertEquals(manifest.chunkHashes, copy.manifest.chunkHashes)
+        copy.manifest.chunkHashes.indices.forEach { index ->
+            assertEquals(copy.manifest.chunkHashes[index], MeshOmniMemFileStore.sha256(replicaStore.encryptedChunk(manifest.objectId, index)))
+        }
+        runCatching { replicaStore.read(manifest.objectId, owner.identity.certificate) }
+            .onSuccess { throw AssertionError("replica got the owner's local decryption key") }
+
+        val denied = owner.replicateOwnedObject(noConsent.identity.fingerprint, manifest.objectId)
+        assertFalse(denied.ok)
+        assertTrue(denied.error ?: "expected storage capability denial", denied.error?.contains("не разрешил OMNIMEM", ignoreCase = true) == true)
+        assertTrue(noConsentStore.list().isEmpty())
+        assertArrayEquals(clear, ownerStore.read(manifest.objectId, owner.identity.certificate))
     }
 
     @Test fun nodeWithoutOwnerConsentAllowsStatusButRejectsComputeBeforeSendingIt() = runBlocking {
@@ -516,8 +566,8 @@ class MeshProtocolTest {
             """{"v":2,"t":"shell","cmd":"rm -rf /"}""",
             """{"v":2,"t":"task","id":"1","op":"shell.exec"}""",
             """{"v":1,"t":"ping"}""",
-            """{"v":4,"t":"ping"}""",
-            """{"v":3,"t":"task","id":"t1","op":"inference.run","params":{}}""",
+            """{"v":3,"t":"ping"}""",
+            """{"v":4,"t":"task","id":"t1","op":"inference.run","params":{}}""",
             """{"v":2,"t":"hello","device":"x"}""",
             """{"v":2,"t":"pair_request","invite":"i","proof":"${"z".repeat(64)}","commit":"${"a".repeat(64)}"}""",
             """{"v":2,"t":"pair_request","invite":"i","proof":"${"a".repeat(64)}"}""",

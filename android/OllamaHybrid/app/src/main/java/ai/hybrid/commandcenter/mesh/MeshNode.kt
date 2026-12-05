@@ -157,7 +157,9 @@ class MeshNode(
     private val allowPublicAddresses: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
     /** Fresh addresses for a peer (mDNS), tried before the stored ones. */
-    private val hints: (TrustedPeer) -> List<String> = { emptyList() }
+    private val hints: (TrustedPeer) -> List<String> = { emptyList() },
+    private val omniMem: MeshOmniMemFileStore? = null,
+    private val storagePolicy: () -> MeshOmniMemPolicy = { MeshOmniMemPolicy.DISABLED }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val random = SecureRandom()
@@ -219,6 +221,7 @@ class MeshNode(
         val pongs = ConcurrentHashMap<Long, CompletableDeferred<Long>>()
         val messageAcks = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
         val groupAcks = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+        val storageAcks = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
         val outgoingCapsules = ConcurrentHashMap<String, MeshTaskCapsule>()
         val checkpointSequences = ConcurrentHashMap<String, Int>()
         val running = ConcurrentHashMap<String, Job>()
@@ -255,6 +258,7 @@ class MeshNode(
             waiting.values.forEach { it.completeExceptionally(java.io.IOException(reason ?: "Соединение закрыто.")) }
             messageAcks.values.forEach { it.complete(false) }
             groupAcks.values.forEach { it.complete(false) }
+            storageAcks.values.forEach { it.completeExceptionally(java.io.IOException(reason ?: "Соединение закрыто.")) }
             running.values.forEach { it.cancel() }
             if (live[fingerprint] === this) {
                 live.remove(fingerprint)
@@ -476,6 +480,61 @@ class MeshNode(
         session.rttMs = rtt
         publishSessions()
         return rtt
+    }
+
+    /** Stores this owner's encrypted object on one opted-in trusted peer over the existing mTLS Mesh link. */
+    suspend fun replicateOwnedObject(fingerprint: String, objectId: String): MeshOmniMemReplicaResult {
+        val started = clock()
+        val store = omniMem ?: return MeshOmniMemReplicaResult(false, objectId, 0, "OMNIMEM vault не настроен.", 0)
+        val peer = trust.trusted(fingerprint)
+            ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Устройство не сопряжено или доверие отозвано.", 0)
+        val owned = runCatching { store.objectForReplication(objectId) }.getOrElse {
+            return MeshOmniMemReplicaResult(false, objectId, 0, it.message ?: "Объект не готов к репликации.", 0)
+        } ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Объект не найден.", 0)
+        var session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrElse {
+            return MeshOmniMemReplicaResult(false, objectId, 0, it.message ?: "Узел недоступен.", clock() - started)
+        } ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Соединение не установлено.", clock() - started)
+        if (session.manifest?.expiresAtMs?.let { it <= clock() } == true) {
+            session.close("Capability manifest OMNIMEM истёк.")
+            session = runCatching { connect(peer); live[fingerprint] }.getOrElse {
+                return MeshOmniMemReplicaResult(false, objectId, 0, it.message ?: "Не удалось обновить capabilities.", clock() - started)
+            } ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Не удалось обновить capabilities.", clock() - started)
+        }
+        val manifest = session.manifest
+            ?: return MeshOmniMemReplicaResult(false, objectId, 0, "Узел не предоставил подписанные capabilities OMNIMEM.", clock() - started)
+        if ("storage" !in manifest.services || manifest.storageQuotaBytes < owned.manifest.plainSize + 28L * owned.manifest.chunkHashes.size) {
+            return MeshOmniMemReplicaResult(false, objectId, 0, "Узел не разрешил OMNIMEM или его квота слишком мала.", clock() - started)
+        }
+        var sentChunks = 0
+        return try {
+            val signed = owned.manifest.toJson(owned.signature)
+            storageCall(session, MeshProtocol.message("blob_begin", "manifest" to signed))
+            for (index in owned.manifest.chunkHashes.indices) {
+                val bytes = store.encryptedChunk(objectId, index)
+                storageCall(session, MeshProtocol.message(
+                    "blob_chunk", "object" to objectId, "index" to index,
+                    "data" to Base64.getEncoder().encodeToString(bytes)
+                ))
+                sentChunks++
+            }
+            audit("omnimem-replicate", "Зашифрованный объект ${objectId.take(8)} передан узлу ${peer.name}: $sentChunks чанков")
+            MeshOmniMemReplicaResult(true, objectId, sentChunks, null, clock() - started)
+        } catch (error: Exception) {
+            MeshOmniMemReplicaResult(false, objectId, sentChunks, error.message ?: "Репликация OMNIMEM не завершилась.", clock() - started)
+        }
+    }
+
+    private suspend fun storageCall(session: Session, message: JSONObject): JSONObject {
+        val requestId = MeshProtocol.randomId()
+        val deferred = CompletableDeferred<JSONObject>()
+        session.storageAcks[requestId] = deferred
+        try {
+            session.send(message.put("request", requestId))
+            val response = withTimeoutOrNull(15_000) { deferred.await() }
+                ?: throw java.io.IOException("Узел не подтвердил операцию OMNIMEM вовремя.")
+            if (response.optString("t") == "blob_reject") throw IllegalStateException(response.optString("reason", "Узел отклонил реплику OMNIMEM."))
+            return response
+        } finally { session.storageAcks.remove(requestId) }
     }
 
     /** Creates a signed room and distributes its membership to each paired member over mTLS. */
@@ -895,7 +954,7 @@ class MeshNode(
     }
 
     private fun helloMessage(): JSONObject {
-        val signed = MeshCapabilityManifest.issue(identity, policy(), clock())
+        val signed = MeshCapabilityManifest.issue(identity, policy(), clock(), storagePolicy())
         val messageKey = identity.messagePublicKey().encoded
         return MeshProtocol.message(
             "hello",
@@ -968,6 +1027,20 @@ class MeshNode(
         _sessions.value = live.values.associate { it.fingerprint to it.info() }
     }
 
+    /** Re-sign and publish the current owner choices after compute or storage consent changes. */
+    fun refreshCapabilities() {
+        val signed = MeshCapabilityManifest.issue(identity, policy(), clock(), storagePolicy())
+        val status = runCatching { worker.status().put("runningTasks", runningIncoming.get()) }.getOrElse { JSONObject() }
+        live.values.forEach { session ->
+            runCatching {
+                session.send(MeshProtocol.message(
+                    "status", "profile" to status,
+                    "manifest" to signed.manifest.toJson(), "manifestSig" to signed.signature
+                ))
+            }
+        }
+    }
+
     private suspend fun heartbeat(session: Session) {
         while (scope.isActive && !session.socket.isClosed && live[session.fingerprint] === session) {
             delay(HEARTBEAT_MS)
@@ -1015,7 +1088,7 @@ class MeshNode(
         val id = message.optString("id")
         when (message.getString("t")) {
             "status_request" -> {
-                val signed = MeshCapabilityManifest.issue(identity, policy(), clock())
+                val signed = MeshCapabilityManifest.issue(identity, policy(), clock(), storagePolicy())
                 val status = worker.status().put("runningTasks", runningIncoming.get())
                 session.send(
                     MeshProtocol.message(
@@ -1085,8 +1158,43 @@ class MeshNode(
             "group_ack" -> session.groupAcks.remove(id)?.complete(true)
             "chat_message" -> acceptMessage(session, message)
             "chat_ack" -> session.messageAcks.remove(id)?.complete(true)
+            "blob_begin" -> acceptBlobBegin(session, message)
+            "blob_chunk" -> acceptBlobChunk(session, message)
+            "blob_ack", "blob_reject" -> session.storageAcks.remove(message.getString("request"))?.complete(message)
             "error" -> session.close(message.optString("reason"))
             else -> throw MeshProtocol.ProtocolException("Неожиданное сообщение.")
+        }
+    }
+
+    private fun acceptBlobBegin(session: Session, message: JSONObject) {
+        val requestId = message.getString("request")
+        try {
+            val store = omniMem ?: throw IllegalStateException("OMNIMEM store недоступен на этом узле.")
+            val localPolicy = storagePolicy()
+            require(localPolicy.enabled && localPolicy.quotaBytes > 0) { "Владелец отключил приём OMNIMEM-реплик." }
+            require(trust.trusted(session.fingerprint) != null) { "Отправитель больше не доверенный." }
+            val (manifest, signature) = MeshOmniMemManifest.parse(message.getJSONObject("manifest"))
+            require(manifest.ownerFingerprint == session.fingerprint) { "Манифест OMNIMEM подписан не отправителем TLS." }
+            store.beginReplica(manifest, signature, session.peerCertificate, localPolicy)
+            session.send(MeshProtocol.message("blob_ack", "request" to requestId, "object" to manifest.objectId, "complete" to false))
+        } catch (error: Exception) {
+            session.send(MeshProtocol.message("blob_reject", "request" to requestId, "reason" to (error.message ?: "Узел отказал в приёме реплики.").take(300)))
+        }
+    }
+
+    private fun acceptBlobChunk(session: Session, message: JSONObject) {
+        val requestId = message.getString("request")
+        try {
+            val store = omniMem ?: throw IllegalStateException("OMNIMEM store недоступен на этом узле.")
+            val localPolicy = storagePolicy()
+            require(localPolicy.enabled && localPolicy.quotaBytes > 0) { "Владелец отключил приём OMNIMEM-реплик." }
+            require(trust.trusted(session.fingerprint) != null) { "Отправитель больше не доверенный." }
+            val encrypted = Base64.getDecoder().decode(message.getString("data"))
+            store.putReplicaChunk(message.getString("object"), session.peerCertificate, message.getInt("index"), encrypted, localPolicy)
+            val complete = store.list().firstOrNull { it.manifest.objectId == message.getString("object") }?.complete == true
+            session.send(MeshProtocol.message("blob_ack", "request" to requestId, "object" to message.getString("object"), "complete" to complete))
+        } catch (error: Exception) {
+            session.send(MeshProtocol.message("blob_reject", "request" to requestId, "reason" to (error.message ?: "Чанк OMNIMEM отклонён.").take(300)))
         }
     }
 
