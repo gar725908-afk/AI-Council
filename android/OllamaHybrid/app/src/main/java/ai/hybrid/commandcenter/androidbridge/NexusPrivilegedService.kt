@@ -1,6 +1,7 @@
 package ai.hybrid.commandcenter.androidbridge
 
 import android.system.Os
+import androidx.annotation.Keep
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
@@ -9,6 +10,7 @@ import kotlin.system.exitProcess
  * every response; the caller compares it with Shizuku.getUid() before trusting
  * the result. UID 2000 is ADB shell, UID 0 is Root.
  */
+@Keep
 class NexusPrivilegedService : INexusPrivilegedService.Stub() {
 
     override fun runFixedCommand(commandId: String?, timeoutSeconds: Long): String {
