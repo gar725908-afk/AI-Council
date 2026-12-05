@@ -38,16 +38,11 @@ import java.security.PublicKey
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.CertificateFactory
-import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLSocket
-import javax.net.ssl.X509TrustManager
 
 /** Executes the closed set of operations on this phone; implemented by the app over its real AI core. */
 interface MeshWorker {
@@ -146,9 +141,9 @@ object MeshAddresses {
 }
 
 /**
- * One phone in the private mesh: a TLS server for trusted peers and pairing,
- * a client for reaching them, and a worker for the typed operations. Every
- * status shown to the owner comes from a real handshake or a real message.
+ * One phone in the private mesh: a transport-provided secure listener/client,
+ * a worker for typed operations, and a protocol session independent of TCP.
+ * Every status shown to the owner comes from a real handshake or message.
  */
 class MeshNode(
     val identity: MeshIdentity,
@@ -161,11 +156,12 @@ class MeshNode(
     /** Fresh addresses for a peer (mDNS), tried before the stored ones. */
     private val hints: (TrustedPeer) -> List<String> = { emptyList() },
     private val omniMem: MeshOmniMemFileStore? = null,
-    private val storagePolicy: () -> MeshOmniMemPolicy = { MeshOmniMemPolicy.DISABLED }
+    private val storagePolicy: () -> MeshOmniMemPolicy = { MeshOmniMemPolicy.DISABLED },
+    private val transport: MeshTransportAdapter = TlsTcpMeshTransport(identity)
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val random = SecureRandom()
-    @Volatile private var server: SSLServerSocket? = null
+    @Volatile private var server: MeshTransportListener? = null
 
     private val _port = MutableStateFlow<Int?>(null)
     val port: StateFlow<Int?> = _port
@@ -204,11 +200,11 @@ class MeshNode(
         val invite: MeshInvite, var used: Boolean = false, var failures: Int = 0, var claimed: Boolean = false
     )
 
-    private inner class Session(val socket: SSLSocket, val address: String, val outgoing: Boolean) {
-        val peerCertificate: X509Certificate = socket.session.peerCertificates[0] as X509Certificate
+    private inner class Session(val connection: MeshTransportConnection, val address: String, val outgoing: Boolean) {
+        val peerCertificate: X509Certificate = connection.peerCertificate
         val fingerprint: String = MeshFingerprint.of(peerCertificate)
-        val input = DataInputStream(BufferedInputStream(socket.inputStream))
-        val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
+        val input = DataInputStream(BufferedInputStream(connection.inputStream))
+        val output = DataOutputStream(BufferedOutputStream(connection.outputStream))
         @Volatile var peerName = "?"
         @Volatile var peerDeviceId = "?"
         @Volatile var trusted = false
@@ -268,10 +264,10 @@ class MeshNode(
                 live.remove(fingerprint)
                 publishSessions()
             }
-            // «bye» goes out after everything already queued; the socket is closed off the caller's thread too.
+            // «bye» goes out after everything already queued; the channel closes off the caller's thread too.
             val finish = Runnable {
                 runCatching { if (reason != null) MeshProtocol.write(output, MeshProtocol.message("bye", "reason" to reason.take(200))) }
-                runCatching { socket.close() }
+                runCatching { connection.close() }
             }
             try {
                 writer.execute(finish)
@@ -283,31 +279,26 @@ class MeshNode(
 
         fun info() = SessionInfo(
             fingerprint, peerDeviceId, peerName, address, outgoing,
-            socket.session.protocol + " · " + socket.session.cipherSuite.removePrefix("TLS_"), since, rttMs, capabilities, manifest
+            connection.securityProtocol + " · " + connection.cipherSuite.removePrefix("TLS_"), since, rttMs, capabilities, manifest
         )
     }
 
     // ------------------------------------------------------------------ lifecycle
 
-    /** Opens the TLS listener; port 0 picks a free one (tests). Returns the bound port. */
+    /** Opens the configured transport listener; port 0 picks a free one (tests). */
     fun start(port: Int = MeshProtocol.DEFAULT_PORT): Int {
         server?.let { return it.localPort }
-        val context = tlsContext(AnyPeerTrustManager())
-        val socket = context.serverSocketFactory.createServerSocket() as SSLServerSocket
-        socket.reuseAddress = true
-        socket.bind(InetSocketAddress(port), 16)
-        socket.needClientAuth = true
-        harden(socket)
-        server = socket
-        _port.value = socket.localPort
+        val listener = transport.listen(port)
+        server = listener
+        _port.value = listener.localPort
         scope.launch {
-            while (isActive && !socket.isClosed) {
-                val client = runCatching { socket.accept() as SSLSocket }.getOrNull() ?: break
-                launch { handleIncoming(client) }
+            while (isActive) {
+                val pending = runCatching { listener.accept() }.getOrNull() ?: break
+                launch { handleIncoming(pending) }
             }
         }
-        audit("start", "Узел слушает порт ${socket.localPort}")
-        return socket.localPort
+        audit("start", "Узел слушает порт ${listener.localPort}")
+        return listener.localPort
     }
 
     fun stop() {
@@ -370,7 +361,7 @@ class MeshNode(
             throw error
         }
         session.pairingInvite = invite.id
-        session.socket.soTimeout = (PAIRING_TIMEOUT_MS + 10_000).toInt()
+        session.connection.readTimeoutMs = (PAIRING_TIMEOUT_MS + 10_000).toInt()
         val state = PairingState(
             invite.id, incoming = false, peerName = session.peerName, peerDeviceId = session.peerDeviceId,
             peerFingerprint = session.fingerprint,
@@ -934,19 +925,19 @@ class MeshNode(
 
     // ------------------------------------------------------------------ internals
 
-    private fun handleIncoming(socket: SSLSocket) {
-        val remote = socket.inetAddress
+    private fun handleIncoming(pending: MeshPendingConnection) {
+        val remote = pending.remoteAddress
         if (!allowPublicAddresses() && !MeshAddresses.isPrivate(remote)) {
             audit("blocked", "Отклонено подключение с публичного адреса ${remote.hostAddress}")
-            runCatching { socket.close() }
+            runCatching { pending.close() }
             return
         }
+        var connection: MeshTransportConnection? = null
         var session: Session? = null
         try {
-            socket.soTimeout = HANDSHAKE_TIMEOUT_MS
-            harden(socket)
-            socket.startHandshake()
-            val current = Session(socket, remote.hostAddress + ":" + socket.port, outgoing = false)
+            val negotiated = pending.negotiate(HANDSHAKE_TIMEOUT_MS)
+            connection = negotiated
+            val current = Session(negotiated, remote.hostAddress + ":" + negotiated.remotePort, outgoing = false)
             session = current
             val hello = MeshProtocol.read(current.input)
             if (hello.optString("t") != "hello") throw MeshProtocol.ProtocolException("Первым должно быть приветствие.")
@@ -1005,7 +996,7 @@ class MeshNode(
                 return
             }
             current.pairingInvite = inviteId
-            current.socket.soTimeout = (PAIRING_TIMEOUT_MS + 10_000).toInt()
+            current.connection.readTimeoutMs = (PAIRING_TIMEOUT_MS + 10_000).toInt()
             pendingPairings[inviteId] = current
             _pairing.value = PairingState(
                 inviteId, incoming = true, peerName = current.peerName, peerDeviceId = current.peerDeviceId,
@@ -1017,7 +1008,7 @@ class MeshNode(
             readLoop(current)
         } catch (error: Exception) {
             if (session == null) audit("tls-fail", "Рукопожатие не прошло: " + (error.message ?: error.javaClass.simpleName).take(120))
-            session?.close(error.message) ?: runCatching { socket.close() }
+            session?.close(error.message) ?: runCatching { connection?.close(); pending.close() }
         }
     }
 
@@ -1031,19 +1022,12 @@ class MeshNode(
     }
 
     private fun openTo(addresses: List<String>, pinnedFingerprint: String): Session {
-        val context = tlsContext(PinnedTrustManager(pinnedFingerprint))
         var last: Exception? = null
         for (hostPort in addresses) {
-            val target = MeshAddresses.parse(hostPort) ?: continue
+            if (MeshAddresses.parse(hostPort) == null) continue
             try {
-                val plain = java.net.Socket()
-                plain.connect(target, CONNECT_TIMEOUT_MS)
-                val socket = context.socketFactory.createSocket(plain, target.hostString, target.port, true) as SSLSocket
-                harden(socket)
-                socket.useClientMode = true
-                socket.soTimeout = HANDSHAKE_TIMEOUT_MS
-                socket.startHandshake()
-                return Session(socket, hostPort, outgoing = true)
+                val connection = transport.connect(hostPort, pinnedFingerprint, CONNECT_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS)
+                return Session(connection, hostPort, outgoing = true)
             } catch (error: Exception) {
                 last = error
             }
@@ -1083,7 +1067,7 @@ class MeshNode(
         val port = hello.optInt("port", 0)
         if (!session.outgoing && port in 1..65535) {
             // An incoming socket shows an ephemeral source port; the hello says where the peer really listens.
-            val host = session.socket.inetAddress
+            val host = session.connection.remoteAddress
             session.callback = (if (host is Inet6Address) "[" + host.hostAddress + "]" else host.hostAddress) + ":" + port
         }
     }
@@ -1121,8 +1105,7 @@ class MeshNode(
     }
 
     private fun verifyManifest(session: Session, message: JSONObject): MeshCapabilityManifest? = try {
-        val cert = session.socket.session.peerCertificates.firstOrNull() as? X509Certificate
-            ?: throw IllegalArgumentException("TLS peer не предоставил сертификат устройства.")
+        val cert = session.connection.peerCertificate
         MeshCapabilityManifest.verify(message.optJSONObject("manifest"), message.optString("manifestSig").takeIf { it.isNotBlank() }, cert, clock())
     } catch (error: Exception) {
         throw MeshProtocol.ProtocolException(error.message ?: "Capability manifest не прошёл проверку.")
@@ -1130,7 +1113,7 @@ class MeshNode(
 
     private fun establish(session: Session) {
         session.trusted = true
-        session.socket.soTimeout = IDLE_TIMEOUT_MS
+        session.connection.readTimeoutMs = IDLE_TIMEOUT_MS
         if (session.outgoing) {
             // The connecting side keeps the channel alive and asks for the peer's capability profile.
             scope.launch { heartbeat(session) }
@@ -1178,7 +1161,7 @@ class MeshNode(
     }
 
     private suspend fun heartbeat(session: Session) {
-        while (scope.isActive && !session.socket.isClosed && live[session.fingerprint] === session) {
+        while (scope.isActive && !session.connection.isClosed && live[session.fingerprint] === session) {
             delay(HEARTBEAT_MS)
             if (ping(session.fingerprint) == null && live[session.fingerprint] === session) {
                 session.close("Нет ответа на heartbeat.")
@@ -1188,7 +1171,7 @@ class MeshNode(
 
     private fun readLoop(session: Session) {
         try {
-            while (!session.socket.isClosed) {
+            while (!session.connection.isClosed) {
                 val message = MeshProtocol.read(session.input)
                 handle(session, message)
             }
@@ -1672,50 +1655,6 @@ class MeshNode(
     }
 
     private fun audit(kind: String, text: String) = trust.audit(MeshAuditEvent(clock(), kind, text))
-
-    private fun tlsContext(trustManager: X509TrustManager): SSLContext =
-        SSLContext.getInstance("TLS").apply { init(identity.keyManagers(), arrayOf(trustManager), random) }
-
-    private fun harden(socket: javax.net.ssl.SSLSocket) {
-        socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
-        socket.enabledCipherSuites = socket.supportedCipherSuites.filter(::strongSuite).toTypedArray()
-    }
-
-    private fun harden(socket: SSLServerSocket) {
-        socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
-        socket.enabledCipherSuites = socket.supportedCipherSuites.filter(::strongSuite).toTypedArray()
-    }
-
-    /** TLS 1.3 suites, or TLS 1.2 with ephemeral ECDHE + ECDSA + AEAD (forward secrecy). */
-    private fun strongSuite(suite: String): Boolean =
-        suite.startsWith("TLS_AES_") || suite.startsWith("TLS_CHACHA20_") ||
-            (suite.startsWith("TLS_ECDHE_ECDSA_WITH_") && (suite.contains("_GCM_") || suite.contains("CHACHA20")))
-
-    /** Server side: any client may complete TLS; authorisation happens by fingerprint right after. */
-    private class AnyPeerTrustManager : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-            if (chain.isNullOrEmpty()) throw CertificateException("Нет сертификата клиента.")
-        }
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) =
-            throw CertificateException("Серверная проверка здесь не используется.")
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-    }
-
-    /** Client side: the server must present exactly the key we expect. */
-    private class PinnedTrustManager(private val expected: String) : X509TrustManager {
-        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) =
-            throw CertificateException("Клиентская проверка здесь не используется.")
-        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
-            val leaf = chain?.firstOrNull() ?: throw CertificateException("Нет сертификата узла.")
-            val actual = MeshFingerprint.of(leaf)
-            if (actual != expected) {
-                throw CertificateException(
-                    "Отпечаток ключа не совпадает: ожидался ${expected.take(16)}, получен ${actual.take(16)}."
-                )
-            }
-        }
-        override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-    }
 
     companion object {
         const val CONNECT_TIMEOUT_MS = 5_000

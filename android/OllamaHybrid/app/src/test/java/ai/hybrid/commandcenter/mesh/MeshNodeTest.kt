@@ -54,6 +54,36 @@ private class FailFirstWorker(private val label: String) : MeshWorker {
     }
 }
 
+private class RecordingMeshTransport(identity: MeshIdentity) : MeshTransportAdapter {
+    private val delegate = TlsTcpMeshTransport(identity)
+    val listenCalls = java.util.concurrent.atomic.AtomicInteger()
+    val acceptCalls = java.util.concurrent.atomic.AtomicInteger()
+    val connectCalls = java.util.concurrent.atomic.AtomicInteger()
+
+    override fun listen(port: Int): MeshTransportListener {
+        listenCalls.incrementAndGet()
+        val listener = delegate.listen(port)
+        return object : MeshTransportListener {
+            override val localPort: Int get() = listener.localPort
+            override fun accept(): MeshPendingConnection {
+                acceptCalls.incrementAndGet()
+                return listener.accept()
+            }
+            override fun close() = listener.close()
+        }
+    }
+
+    override fun connect(
+        address: String,
+        expectedFingerprint: String,
+        connectTimeoutMs: Int,
+        handshakeTimeoutMs: Int
+    ): MeshTransportConnection {
+        connectCalls.incrementAndGet()
+        return delegate.connect(address, expectedFingerprint, connectTimeoutMs, handshakeTimeoutMs)
+    }
+}
+
 @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -79,6 +109,29 @@ class MeshNodeTest {
             value = read()
         }
         value
+    }
+
+    @Test fun nodeUsesInjectedTransportForListeningAcceptAndReconnect() = runBlocking {
+        val identity = SoftwareIdentity.generate("Transport Owner")
+        val transport = RecordingMeshTransport(identity)
+        val ownerTrust = InMemoryTrustStore()
+        val owner = MeshNode(
+            identity, ownerTrust, EchoWorker("Owner"), { "Transport Owner" },
+            { MeshPolicy.of(MeshProfile.PERFORMANCE).copy(consentVersion = MeshPolicy.CONSENT_VERSION) },
+            transport = transport
+        )
+        nodes += owner
+        val (joiner, _) = node("Joiner")
+        joiner.start(0)
+        pair(owner, joiner)
+        assertTrue(transport.listenCalls.get() > 0)
+        assertTrue(transport.acceptCalls.get() > 0)
+
+        owner.disconnect(joiner.identity.fingerprint)
+        await { if (owner.sessions.value.containsKey(joiner.identity.fingerprint)) null else Unit }
+        val returned = owner.runRemote(joiner.identity.fingerprint, MeshOp.RUNTIME_BENCHMARK, JSONObject())
+        assertTrue(returned.error ?: "transport adapter reconnect failed", returned.ok)
+        assertTrue("outbound dialing also stays behind the adapter", transport.connectCalls.get() > 0)
     }
 
     private fun pair(a: MeshNode, b: MeshNode): Unit = runBlocking {

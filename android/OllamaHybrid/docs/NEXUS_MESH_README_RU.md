@@ -32,6 +32,7 @@ TLS) и второй узел — отдельный процесс на маш�
 | Взаимный TLS 1.3 с закреплёнными ключами | Unit Tested | `MeshNodeTest` |
 | Отзыв доверия рвёт связь и запрещает новые задачи | Unit Tested | `revokedPhoneCanNoLongerRunTasks` |
 | Задачи: `node.status`, `inference.run`, `runtime.benchmark` | Unit Tested, Integration Tested* | `MeshNodeTest`, `MeshHostPeerE2E` |
+| Transport adapter boundary между MeshNode и secure channel | In Progress | `MeshTransportAdapter`, `MeshTransportConnection`, текущий TCP/mTLS адаптер и тест внедрения добавлены; тест нового среза ждёт CI |
 | Роли не закреплены: пригласивший телефон может давать задачи присоединившемуся | Unit Tested | `theInviterCallsTheJoinerBackOnItsListeningPort` |
 | Heartbeat (15 с), закрытие мёртвых соединений (50 с тишины) | Implemented | код `MeshNode.heartbeat` |
 | Resource Governor: 4 профиля, лимиты заряда/зарядки/Wi-Fi/нагрева/длины | Unit Tested | `resourceGovernorRejectsWithAnHonestReason` |
@@ -40,10 +41,11 @@ TLS) и второй узел — отдельный процесс на маш�
 | Обнаружение в Wi-Fi через mDNS/DNS-SD (`_nexus-mesh._tcp`) | Implemented | нужна проверка на двух телефонах |
 | Фоновая служба (foreground service) | Implemented | эмулятор* |
 | Mesh Center (экран) | Implemented | скриншот JVM-рендера, снимки эмулятора 30–33* |
-| Messenger: direct/group, подпись, recipient-specific ECDH/AES-GCM, encrypted queue | Unit Tested | `MeshNodeTest`, трёхузловые сценарии; Android validation run `47549543203` прошёл до добавления recovery |
-| OMNIMEM local vault: AES-GCM chunks, signed manifest, Android Keystore key wrapping | Unit Tested | `MeshOmniMemTest`; Android validation run `47549543203` прошёл |
-| OMNIMEM: signed capability, explicit storage-consent switch, TLS replication to one trusted node | Integration Tested* | трёхузловой тест на TLS-сокетах; Android validation run `47549543203` прошёл |
+| Messenger: direct/group, подпись, recipient-specific ECDH/AES-GCM, encrypted queue | Unit Tested | `MeshNodeTest`, трёхузловые сценарии; Android validation run `47554497497` прошёл |
+| OMNIMEM local vault: AES-GCM chunks, signed manifest, Android Keystore key wrapping | Unit Tested | `MeshOmniMemTest`; Android validation run `47554497497` прошёл |
+| OMNIMEM: signed capability, explicit storage-consent switch, TLS replication to one trusted node | Unit Tested (JVM/TLS) | трёхузловой тест; Android validation run `47554497497` прошёл |
 | OMNIMEM: восстановление отсутствующих чанков с доверенной полной реплики | Unit Tested | протокол v5 и трёхузловой TLS restore test прошли Android validation `47552495951`; приёмка на эмуляторе и телефонах не выполнена |
+| OMNIMEM: persistent retry queue after peer outage | Unit Tested (JVM/TLS) | `MeshNodeTest` останавливает реплику, проверяет сохранённый запрос и передачу после повторного соединения; Android validation `47554497497` прошёл |
 | Разные сети через Tailscale | Experimental | адреса 100.64.0.0/10 и fd7a:… приняты кодом; не проверено |
 | WebRTC / STUN / TURN | Planned | — |
 | ESS failover до 3 executor-узлов, signed Task Capsule и progress checkpoint | Unit Tested | `MeshNodeTest`, `MeshTaskCapsuleTest`; checkpoint не содержит внутренний state модели |
@@ -56,10 +58,12 @@ forward secrecy пока нет. До зелёного CI и проверки н
 срез не считается принятым.
 
 OMNIMEM хранит локальный объект зашифрованными чанками, передаёт одну проверенную
-реплику на сопряжённый узел с явным согласием владельца и может восстановить
-утраченные чанки по запросу с доверенной полной реплики. Реплика не содержит
-ключа расшифрования. Персистентная очередь повторной отправки после потери связи
-сейчас добавляется. Автоматический поиск источника восстановления, синхронизация
+реплику на сопряжённый узел с явным согласием владельца, сохраняет короткую
+персистентную очередь retry при потере связи и может восстановить утраченные
+чанки по запросу с доверенной полной реплики. Очередь хранит fingerprint и object
+ID, а не содержимое или ключи; отправка повторно требует действующую доверенную
+сессию и подписанную storage capability получателя. Реплика не содержит ключа
+расшифрования. Автоматический поиск источника восстановления, синхронизация
 удаления, retention/erasure coding и перенос ключа при потере телефона пока не
 реализованы; подробности — в
 [протоколе v5](NEXUS_MESH_PROTOCOL_RU.md#omnimem-encrypted-replica-v1-в-протоколе-v5).
