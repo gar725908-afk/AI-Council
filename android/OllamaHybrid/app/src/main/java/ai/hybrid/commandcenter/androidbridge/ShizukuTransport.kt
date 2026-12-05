@@ -1,6 +1,8 @@
 package ai.hybrid.commandcenter.androidbridge
 
 import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -45,6 +47,22 @@ object ShizukuTransport {
     }
 
     const val PERMISSION_REQUEST_CODE = 7301
+
+    const val MANAGER_PACKAGE = "moe.shizuku.privileged.api"
+    const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
+
+    /**
+     * Opens the separately installed Shizuku manager, or its official download
+     * page when it is absent. This never starts a privileged server by itself:
+     * the owner must complete Shizuku's Wireless Debugging / Root setup.
+     */
+    fun openManager(context: Context): Boolean = runCatching {
+        val intent = context.packageManager.getLaunchIntentForPackage(MANAGER_PACKAGE)
+            ?: Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD_URL))
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
     private const val MIN_SUPPORTED_API = 11
 
     /** Pure mapping of observed facts to a state, so every branch is tested. */
