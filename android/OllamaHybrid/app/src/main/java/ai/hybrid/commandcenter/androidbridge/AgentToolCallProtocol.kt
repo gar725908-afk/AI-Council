@@ -52,6 +52,17 @@ object AgentToolCallProtocol {
                 ?: error("arguments должен быть JSON-объектом.")
 
             val proposal = when (toolId) {
+                "hardware.flashlight.set" -> {
+                    val keys = mutableSetOf<String>()
+                    val iterator = arguments.keys()
+                    while (iterator.hasNext()) keys += iterator.next()
+                    require(keys == setOf("enabled")) {
+                        "hardware.flashlight.set принимает ровно один аргумент: enabled."
+                    }
+                    val enabled = arguments.opt("enabled") as? Boolean
+                        ?: error("enabled должен быть JSON boolean.")
+                    AgentToolProposal(toolId = toolId, arguments = mapOf("enabled" to enabled.toString()))
+                }
                 "device.diagnostics", "ui.read_screen" -> {
                     require(arguments.length() == 0) { "$toolId не принимает аргументы." }
                     AgentToolProposal(toolId = toolId, arguments = emptyMap())
@@ -126,6 +137,14 @@ object AgentToolCallProtocol {
             lines += "- ui.read_screen: reads visible Accessibility labels; SENSITIVE; arguments {}; requires one-shot owner approval because screen content may be private. Propose only when the owner explicitly asks to inspect the current screen."
         }
 
+        val flashlight = registry.get("hardware.flashlight.set")
+        if (flashlight?.risk == ActionRisk.REVERSIBLE &&
+            flashlight.capability == BridgeCapability.HARDWARE_CONTROL &&
+            BridgeTransport.NATIVE in flashlight.supportedTransports
+        ) {
+            lines += "- hardware.flashlight.set: turns the phone flashlight on or off; REVERSIBLE; argument {\"enabled\":true|false}; requires a one-shot owner approval."
+        }
+
         val tap = registry.get("ui.tap")
         if (tap?.risk == ActionRisk.SENSITIVE &&
             tap.capability == BridgeCapability.UI_GESTURES &&
@@ -145,6 +164,7 @@ object AgentToolCallProtocol {
             appendLine("Return exactly one $OPEN JSON object $CLOSE when proposing a call.")
             appendLine("Examples:")
             appendLine("$OPEN{\"toolId\":\"device.diagnostics\",\"arguments\":{}}$CLOSE")
+            appendLine("$OPEN{\"toolId\":\"hardware.flashlight.set\",\"arguments\":{\"enabled\":true}}$CLOSE")
             appendLine("$OPEN{\"toolId\":\"system.read_setting\",\"arguments\":{\"setting\":\"screen_brightness\"}}$CLOSE")
             appendLine("$OPEN{\"toolId\":\"ui.read_screen\",\"arguments\":{}}$CLOSE")
             appendLine("$OPEN{\"toolId\":\"ui.tap\",\"arguments\":{\"target\":\"exact visible label\"}}$CLOSE")
