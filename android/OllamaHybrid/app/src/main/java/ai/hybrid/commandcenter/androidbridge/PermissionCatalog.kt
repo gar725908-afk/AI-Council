@@ -37,6 +37,12 @@ object PermissionCatalog {
             Grant.USER_SETTING
         ),
         Entry(
+            "android.permission.CAMERA",
+            "Камера и фонарик",
+            "Управление вспышкой и работа камеры только после системного разрешения владельца.",
+            Grant.RUNTIME
+        ),
+        Entry(
             "android.permission.RECORD_AUDIO",
             "Микрофон",
             "Распознавание речи только после нажатия голосовой кнопки; постоянное фоновое прослушивание не включается.",
@@ -102,7 +108,6 @@ object PermissionCatalog {
     val notRequested: List<Pair<String, String>> = listOf(
         "Контакты" to "NEXUS не запрашивает доступ к адресной книге.",
         "Геолокация" to "NEXUS не запрашивает координаты устройства.",
-        "Камера" to "NEXUS не получает постоянный доступ к камере.",
         "SMS и журнал звонков" to "NEXUS не запрашивает доступ к сообщениям и истории вызовов."
     )
 }
