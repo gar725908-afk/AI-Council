@@ -166,6 +166,18 @@ class ShellFlowTest {
 
         """.trimIndent()
         server.enqueue(MockResponse().setBody(sse).setHeader("Content-Type", "text/event-stream"))
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """
+                        data: {"choices":[{"delta":{"content":"Инструмент device.diagnostics выполнен."}}]}
+
+                        data: [DONE]
+
+                    """.trimIndent()
+                )
+                .setHeader("Content-Type", "text/event-stream")
+        )
 
         compose.setContent { NexusApp() }
         awaitTag("composer")
@@ -185,8 +197,13 @@ class ShellFlowTest {
         assertEquals("nex", audit.initiator)
         assertEquals("SUCCESS: ${audit.detail}", "SUCCESS", audit.outcome)
         assertTrue(!audit.approvalPresent)
+        val proposalRequest = server.takeRequest()
+        assertTrue(proposalRequest.body.readUtf8().contains("<nexus_tool_call>"))
+        val synthesisRequest = server.takeRequest()
+        val synthesisBody = synthesisRequest.body.readUtf8()
+        assertTrue(synthesisBody.contains("<<<NEXUS_TOOL_RESULT_BEGIN>>>"))
+        assertTrue(synthesisBody.contains("\"status\":\"success\""))
         // The audit reaches SUCCESS before the streamed assistant confirmation is rendered.
-        // On slower CI runners that final UI update can take longer than five seconds.
         awaitText("Инструмент device.diagnostics выполнен.", timeout = 30_000)
     }
 

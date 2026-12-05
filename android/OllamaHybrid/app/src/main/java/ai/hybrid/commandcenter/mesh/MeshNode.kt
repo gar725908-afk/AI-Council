@@ -466,9 +466,9 @@ class MeshNode(
         val capabilityDenial = when {
             manifest.expiresAtMs <= clock() -> "Подписанный capability manifest узла истёк."
             "node_api" !in manifest.services -> "Узел не объявляет NEXUS Node API."
-            op !in manifest.operations -> "Удалённый узел не разрешает операцию «${op.title}»."
             op != MeshOp.NODE_STATUS && (manifest.consentRevision != MeshPolicy.CONSENT_VERSION || "compute" !in manifest.services) ->
                 "У удалённого узла нет актуального согласия владельца на вычисления."
+            op !in manifest.operations -> "Удалённый узел не разрешает операцию «${op.title}»."
             op != MeshOp.NODE_STATUS && manifest.maxConcurrent <= 0 ->
                 "Удалённый узел не выделил лимит параллельных задач."
             op == MeshOp.INFERENCE_RUN && promptLength > manifest.maxPromptChars ->

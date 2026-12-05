@@ -68,10 +68,16 @@ class MeshNodeTest {
     }
 
     private fun pair(a: MeshNode, b: MeshNode): Unit = runBlocking {
+        a.clearPairing()
+        b.clearPairing()
         val port = a.start(0)
         val invite = MeshInvite.parse(a.createInvite(listOf("127.0.0.1:$port")).toLink())
         val joining = b.join(invite)
-        val incoming = await { a.pairing.value }
+        val incoming = await {
+            a.pairing.value?.takeIf {
+                it.status == PairingState.Status.WAITING && it.incoming && it.inviteId == joining.inviteId
+            }
+        }
         assertEquals("both screens show the same code", joining.sas, incoming.sas)
         assertTrue(incoming.incoming)
         a.confirmPairing()
