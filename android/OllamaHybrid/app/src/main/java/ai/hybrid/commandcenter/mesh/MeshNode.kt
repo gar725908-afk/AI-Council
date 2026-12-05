@@ -1189,7 +1189,8 @@ class MeshNode(
                         }
                     }
                 }
-                val maxOutputChars = MeshCapabilityManifest.issue(identity, policy(), clock()).manifest.maxOutputChars
+                val maxOutputChars = if (op == MeshOp.NODE_STATUS) 64_000 else
+                    MeshCapabilityManifest.issue(identity, policy(), clock()).manifest.maxOutputChars
                 if (output.length > minOf(64_000, maxOutputChars)) throw IllegalStateException("Результат превысил разрешённый лимит узла.")
                 val proof = MeshTaskResultProof.issue(identity, capsule, output, clock())
                 session.send(MeshProtocol.message("task_result", "id" to id, "output" to output, "proof" to proof.toJson()))
