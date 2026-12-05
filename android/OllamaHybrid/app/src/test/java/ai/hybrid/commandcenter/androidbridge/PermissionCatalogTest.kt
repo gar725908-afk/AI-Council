@@ -10,6 +10,7 @@ class PermissionCatalogTest {
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
@@ -38,6 +39,7 @@ class PermissionCatalogTest {
             .map { it.permission }.toSet()
         assertEquals(
             setOf(
+                "android.permission.CAMERA",
                 "android.permission.RECORD_AUDIO",
                 "android.permission.READ_EXTERNAL_STORAGE",
                 "android.permission.POST_NOTIFICATIONS"
