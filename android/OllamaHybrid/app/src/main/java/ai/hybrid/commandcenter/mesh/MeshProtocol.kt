@@ -13,21 +13,23 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * NEXUS Mesh protocol v2. Every message is a small JSON object inside a
+ * NEXUS Mesh protocol v3. Every message is a small JSON object inside a
  * length-prefixed frame on a mutually authenticated TLS connection. The
  * schema is closed: unknown types, unknown operations and oversized fields are
  * rejected, nothing is deserialised into arbitrary objects.
  *
- * v2 changed pairing only: the six-digit code now mixes in a fresh nonce from
+ * v2 changed pairing: the six-digit code now mixes in a fresh nonce from
  * each phone, and the joining phone commits to its nonce before it sees the
  * inviter's (commit–reveal, as in Bluetooth numeric comparison and ZRTP). In v1
  * the code depended on the two keys and the invite alone, so someone holding a
  * leaked invite who saw the code could try certificates until one gave the same
  * code. In v2 the code does not exist until both nonces are out, and the nonce
  * that comes last was fixed in advance: one blind guess in a million per attempt.
+ * v3 adds signed, typed Task Capsules, attempt fencing, signed progress checkpoints,
+ * and result digests; it is wire-incompatible with Mesh v2.
  */
 object MeshProtocol {
-    const val VERSION = 2
+    const val VERSION = 3
     const val DEFAULT_PORT = 47811
     const val SERVICE_TYPE = "_nexus-mesh._tcp."
     const val MAX_FRAME = 256 * 1024
@@ -107,12 +109,41 @@ object MeshProtocol {
             "task" -> {
                 str("id", 40); str("op", 40)
                 if (MeshOp.byWire(json.optString("op")) == null) throw ProtocolException("Операция «${json.optString("op").take(30)}» не разрешена.")
-                if (json.has("params") && json.optJSONObject("params") == null) throw ProtocolException("params должен быть объектом.")
+                if (json.optJSONObject("params") == null) throw ProtocolException("Для Task Capsule нужен объект params.")
+                if (json.optJSONObject("capsule") == null || json.getJSONObject("capsule").toString().length > 40_000) {
+                    throw ProtocolException("Для задачи нужна ограниченная подписанная Task Capsule.")
+                }
             }
-            "task_accept", "task_cancel" -> str("id", 40)
-            "task_reject" -> { str("id", 40); str("reason", 300) }
-            "task_progress" -> { str("id", 40); str("note", 200) }
-            "task_result" -> { str("id", 40); str("output", 64_000) }
+            "task_accept" -> {
+                str("id", 40); str("fence", 64)
+                if ((json.opt("attempt") as? Number)?.toInt()?.let { it in 1..MeshTaskCapsule.MAX_ATTEMPTS } != true) {
+                    throw ProtocolException("Неверный номер попытки Task Capsule.")
+                }
+            }
+            "task_cancel" -> {
+                str("id", 40); str("fence", 64)
+                if ((json.opt("attempt") as? Number)?.toInt()?.let { it in 1..MeshTaskCapsule.MAX_ATTEMPTS } != true) {
+                    throw ProtocolException("Неверный номер попытки отменяемой Task Capsule.")
+                }
+            }
+            "task_reject" -> {
+                str("id", 40); str("reason", 300); str("fence", 64)
+                if ((json.opt("attempt") as? Number)?.toInt()?.let { it in 1..MeshTaskCapsule.MAX_ATTEMPTS } != true) {
+                    throw ProtocolException("Неверный номер попытки отклонённой Task Capsule.")
+                }
+            }
+            "task_progress" -> {
+                str("id", 40); str("note", 200)
+                if (json.optJSONObject("checkpoint") == null || json.getJSONObject("checkpoint").toString().length > 1_024) {
+                    throw ProtocolException("Неверная подпись checkpoint.")
+                }
+            }
+            "task_result" -> {
+                str("id", 40); str("output", 64_000)
+                if (json.optJSONObject("proof") == null || json.getJSONObject("proof").toString().length > 1_024) {
+                    throw ProtocolException("Нет подписи проверки результата Task Capsule.")
+                }
+            }
             "group_create" -> {
                 if (json.optJSONObject("group") == null || json.getJSONObject("group").toString().length > 8_192) {
                     throw ProtocolException("Неверный или слишком большой manifest группы.")

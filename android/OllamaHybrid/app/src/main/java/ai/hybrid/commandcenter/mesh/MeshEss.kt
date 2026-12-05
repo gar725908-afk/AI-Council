@@ -8,11 +8,19 @@ object MeshEss {
         op: MeshOp,
         promptChars: Int,
         nowMs: Long
-    ): SessionInfo? = sessions
+    ): SessionInfo? = rank(sessions, op, promptChars, nowMs).firstOrNull()
+
+    /** Ordered candidates let the caller fail over without bypassing the same policy checks. */
+    fun rank(
+        sessions: Collection<SessionInfo>,
+        op: MeshOp,
+        promptChars: Int,
+        nowMs: Long
+    ): List<SessionInfo> = sessions
         .asSequence()
         .filter { eligible(it, op, promptChars, nowMs) }
         .sortedWith(compareByDescending<SessionInfo> { score(it, op) }.thenBy { it.fingerprint })
-        .firstOrNull()
+        .toList()
 
     private fun eligible(session: SessionInfo, op: MeshOp, promptChars: Int, nowMs: Long): Boolean {
         val manifest = session.manifest ?: return false

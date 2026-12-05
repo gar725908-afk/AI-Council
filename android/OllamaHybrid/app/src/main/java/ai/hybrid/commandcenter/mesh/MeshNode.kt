@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.awaitAll
 import org.json.JSONObject
@@ -90,7 +91,12 @@ data class MeshTaskRecord(
     val note: String = "",
     val startedAt: Long,
     val finishedAt: Long? = null,
-    val output: String? = null
+    val output: String? = null,
+    val attempt: Int = 1,
+    val fencingToken: String = "",
+    val requestDigest: String = "",
+    val checkpointSequence: Int = 0,
+    val maxAttempts: Int = 1
 ) {
     enum class Status(val title: String) {
         SENT("Отправлена"), ACCEPTED("Принята"), RUNNING("Выполняется"), DONE("Готово"),
@@ -180,6 +186,10 @@ class MeshNode(
 
     private val live = ConcurrentHashMap<String, Session>()
     private val invites = ConcurrentHashMap<String, InviteState>()
+    /** Latest fencing generation per logical task; retained in bounded task history for replay checks. */
+    private val incomingCapsules = ConcurrentHashMap<String, MeshTaskCapsule>()
+    private val incomingJobs = ConcurrentHashMap<String, Job>()
+    private val incomingSessions = ConcurrentHashMap<String, Session>()
     private val runningIncoming = AtomicInteger(0)
     private val recentUntrusted = ArrayDeque<Long>()
 
@@ -209,6 +219,8 @@ class MeshNode(
         val pongs = ConcurrentHashMap<Long, CompletableDeferred<Long>>()
         val messageAcks = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
         val groupAcks = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+        val outgoingCapsules = ConcurrentHashMap<String, MeshTaskCapsule>()
+        val checkpointSequences = ConcurrentHashMap<String, Int>()
         val running = ConcurrentHashMap<String, Job>()
         val readyToTrust = CompletableDeferred<Unit>()
 
@@ -574,6 +586,28 @@ class MeshNode(
 
     /** Sends one typed task to a trusted phone and waits for its real result. */
     suspend fun runRemote(fingerprint: String, op: MeshOp, params: JSONObject, timeoutMs: Long = 300_000): MeshTaskOutcome {
+        return runRemoteAttempt(
+            fingerprint = fingerprint,
+            op = op,
+            params = params,
+            timeoutMs = timeoutMs,
+            taskId = MeshProtocol.randomId(),
+            attempt = 1,
+            maxAttempts = 1,
+            fencingToken = MeshProtocol.randomId() + MeshProtocol.randomId()
+        )
+    }
+
+    private suspend fun runRemoteAttempt(
+        fingerprint: String,
+        op: MeshOp,
+        params: JSONObject,
+        timeoutMs: Long,
+        taskId: String,
+        attempt: Int,
+        maxAttempts: Int,
+        fencingToken: String
+    ): MeshTaskOutcome {
         val started = clock()
         val peer = trust.trusted(fingerprint) ?: return MeshTaskOutcome(false, null, "Устройство не сопряжено или доверие отозвано.", 0)
         var session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrElse {
@@ -603,39 +637,63 @@ class MeshNode(
             else -> null
         }
         if (capabilityDenial != null) return MeshTaskOutcome(false, null, capabilityDenial, clock() - started)
-        val id = MeshProtocol.randomId()
+        val id = taskId
+        val taskTimeoutMs = timeoutMs.coerceIn(1, MeshTaskCapsule.MAX_LEASE_MS)
+        val capsule = MeshTaskCapsule.issue(
+            identity = identity,
+            id = id,
+            executorFingerprint = fingerprint,
+            op = op,
+            params = params,
+            issuedAtMs = started,
+            leaseUntilMs = started + taskTimeoutMs,
+            attempt = attempt,
+            maxAttempts = maxAttempts,
+            fencingToken = fencingToken
+        )
         val deferred = CompletableDeferred<JSONObject>()
         session.waiting[id] = deferred
-        record(MeshTaskRecord(id, true, peer.name, op, MeshTaskRecord.Status.SENT, startedAt = started))
+        session.outgoingCapsules[id] = capsule
+        record(MeshTaskRecord(
+            id, true, peer.name, op, MeshTaskRecord.Status.SENT, startedAt = started,
+            attempt = attempt, fencingToken = fencingToken, requestDigest = capsule.requestDigest(), maxAttempts = maxAttempts
+        ))
         return try {
-            session.send(MeshProtocol.message("task", "id" to id, "op" to op.wire, "params" to params))
-            val final = withTimeoutOrNull(timeoutMs) { deferred.await() }
+            session.send(MeshProtocol.message("task", "id" to id, "op" to op.wire, "params" to params, "capsule" to capsule.toJson()))
+            val final = withTimeoutOrNull(taskTimeoutMs) { deferred.await() }
             if (final == null) {
-                runCatching { session.send(MeshProtocol.message("task_cancel", "id" to id)) }
-                update(id) { it.copy(status = MeshTaskRecord.Status.FAILED, note = "Нет ответа за ${timeoutMs / 1000} с", finishedAt = clock()) }
-                MeshTaskOutcome(false, null, "Узел не ответил вовремя.", clock() - started)
+                runCatching { session.send(MeshProtocol.message("task_cancel", "id" to id, "attempt" to capsule.attempt, "fence" to capsule.fencingToken)) }
+                update(id) { it.copy(status = MeshTaskRecord.Status.FAILED, note = "Нет ответа за ${taskTimeoutMs / 1000} с", finishedAt = clock()) }
+                MeshTaskOutcome(false, null, "Узел не ответил вовремя.", clock() - started, fingerprint)
             } else if (final.optString("t") == "task_result") {
                 val output = final.optString("output")
+                val proof = MeshTaskResultProof.parse(final.getJSONObject("proof"))
+                if (!proof.verify(session.peerCertificate, capsule, output)) {
+                    update(id) { it.copy(status = MeshTaskRecord.Status.FAILED, note = "Подпись или digest результата не прошли проверку.", finishedAt = clock()) }
+                    return MeshTaskOutcome(false, null, "Подпись или digest результата не прошли проверку.", clock() - started, fingerprint)
+                }
                 val outputLimit = if (op == MeshOp.NODE_STATUS) 64_000 else manifest.maxOutputChars
                 if (output.length > outputLimit) {
                     update(id) { it.copy(status = MeshTaskRecord.Status.FAILED, note = "Результат превысил подписанный лимит узла.", finishedAt = clock()) }
-                    return MeshTaskOutcome(false, null, "Результат превысил подписанный лимит узла.", clock() - started)
+                    return MeshTaskOutcome(false, null, "Результат превысил подписанный лимит узла.", clock() - started, fingerprint)
                 }
                 update(id) { it.copy(status = MeshTaskRecord.Status.DONE, output = output.take(4_000), finishedAt = clock()) }
-                MeshTaskOutcome(true, output, null, clock() - started)
+                MeshTaskOutcome(true, output, null, clock() - started, fingerprint)
             } else {
                 val reason = final.optString("reason", "Отклонено узлом.")
-                MeshTaskOutcome(false, null, reason, clock() - started)
+                MeshTaskOutcome(false, null, reason, clock() - started, fingerprint)
             }
         } catch (cancel: CancellationException) {
-            runCatching { session.send(MeshProtocol.message("task_cancel", "id" to id)) }
+            runCatching { session.send(MeshProtocol.message("task_cancel", "id" to id, "attempt" to capsule.attempt, "fence" to capsule.fencingToken)) }
             update(id) { it.copy(status = MeshTaskRecord.Status.CANCELLED, finishedAt = clock()) }
             throw cancel
         } catch (error: Exception) {
             update(id) { it.copy(status = MeshTaskRecord.Status.FAILED, note = error.message ?: "обрыв связи", finishedAt = clock()) }
-            MeshTaskOutcome(false, null, error.message ?: "Соединение оборвалось.", clock() - started)
+            MeshTaskOutcome(false, null, error.message ?: "Соединение оборвалось.", clock() - started, fingerprint)
         } finally {
             session.waiting.remove(id)
+            session.outgoingCapsules.remove(id, capsule)
+            session.checkpointSequences.remove(id)
         }
     }
 
@@ -654,9 +712,30 @@ class MeshNode(
         withTimeoutOrNull(5_000) {
             while (live.values.any { it.manifestReceivedAtMs < refreshStarted }) delay(50)
         }
-        val selected = MeshEss.select(_sessions.value.values, op, params.optString("prompt").length, clock())
-            ?: return MeshTaskOutcome(false, null, "Нет доступного доверенного узла с нужными capabilities и ресурсами.", clock() - started)
-        return runRemote(selected.fingerprint, op, params, timeoutMs).copy(executorFingerprint = selected.fingerprint)
+        val candidates = MeshEss.rank(_sessions.value.values, op, params.optString("prompt").length, clock())
+            .take(MeshTaskCapsule.MAX_ATTEMPTS)
+        if (candidates.isEmpty()) return MeshTaskOutcome(false, null, "Нет доступного доверенного узла с нужными capabilities и ресурсами.", clock() - started)
+        val budgetMs = timeoutMs.coerceIn(1, MeshTaskCapsule.MAX_LEASE_MS)
+        val deadline = System.nanoTime() + budgetMs * 1_000_000L
+        val taskId = MeshProtocol.randomId()
+        var lastOutcome: MeshTaskOutcome? = null
+        candidates.forEachIndexed { index, candidate ->
+            val remainingMs = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtLeast(0)
+            if (remainingMs <= 0) return@forEachIndexed
+            val outcome = runRemoteAttempt(
+                fingerprint = candidate.fingerprint,
+                op = op,
+                params = params,
+                timeoutMs = remainingMs,
+                taskId = taskId,
+                attempt = index + 1,
+                maxAttempts = candidates.size,
+                fencingToken = MeshProtocol.randomId() + MeshProtocol.randomId()
+            )
+            lastOutcome = outcome
+            if (outcome.ok) return outcome
+        }
+        return lastOutcome ?: MeshTaskOutcome(false, null, "Истёк общий срок выполнения задачи.", clock() - started)
     }
 
     // ------------------------------------------------------------------ internals
@@ -953,18 +1032,54 @@ class MeshNode(
                 publishSessions()
             }
             "task" -> acceptTask(session, message)
-            "task_cancel" -> session.running.remove(id)?.cancel()
-            "task_accept" -> update(id) { it.copy(status = MeshTaskRecord.Status.ACCEPTED) }
-            "task_progress" -> update(id) { it.copy(status = MeshTaskRecord.Status.RUNNING, note = message.optString("note")) }
-            "task_result" -> session.waiting[id]?.complete(message)
-            "task_reject" -> {
-                update(id) {
-                    it.copy(
-                        status = if (message.optString("code") == "failed") MeshTaskRecord.Status.FAILED else MeshTaskRecord.Status.REJECTED,
-                        note = message.optString("reason"), finishedAt = clock()
-                    )
+            "task_cancel" -> {
+                val capsule = incomingCapsules[id]
+                if (capsule != null && capsule.attempt == message.optInt("attempt") && capsule.fencingToken == message.optString("fence")) {
+                    incomingJobs[id]?.cancel()
+                }
+            }
+            "task_accept" -> {
+                val capsule = session.outgoingCapsules[id] ?: return
+                if (capsule.attempt == message.optInt("attempt") && capsule.fencingToken == message.optString("fence")) {
+                    update(id) { it.copy(status = MeshTaskRecord.Status.ACCEPTED) }
+                }
+            }
+            "task_progress" -> {
+                val capsule = session.outgoingCapsules[id] ?: return
+                val checkpoint = MeshTaskCheckpoint.parse(message.getJSONObject("checkpoint"))
+                if (checkpoint.taskId != capsule.id || checkpoint.attempt != capsule.attempt || checkpoint.fencingToken != capsule.fencingToken) return
+                if (checkpoint.note != message.optString("note") || !checkpoint.verify(session.peerCertificate, capsule)) {
+                    throw MeshProtocol.ProtocolException("Подпись checkpoint не прошла проверку.")
+                }
+                val previous = session.checkpointSequences[id] ?: 0
+                if (checkpoint.sequence > previous) {
+                    session.checkpointSequences[id] = checkpoint.sequence
+                    update(id) {
+                        it.copy(status = MeshTaskRecord.Status.RUNNING, note = checkpoint.note, checkpointSequence = checkpoint.sequence)
+                    }
+                }
+            }
+            "task_result" -> {
+                val capsule = session.outgoingCapsules[id] ?: return
+                val output = message.getString("output")
+                val proof = MeshTaskResultProof.parse(message.getJSONObject("proof"))
+                if (proof.taskId != capsule.id || proof.attempt != capsule.attempt || proof.fencingToken != capsule.fencingToken) return
+                if (!proof.verify(session.peerCertificate, capsule, output)) {
+                    throw MeshProtocol.ProtocolException("Подпись или digest результата не прошли проверку.")
                 }
                 session.waiting[id]?.complete(message)
+            }
+            "task_reject" -> {
+                val capsule = session.outgoingCapsules[id] ?: return
+                if (capsule.attempt == message.optInt("attempt") && capsule.fencingToken == message.optString("fence")) {
+                    update(id) {
+                        it.copy(
+                            status = if (message.optString("code") == "failed") MeshTaskRecord.Status.FAILED else MeshTaskRecord.Status.REJECTED,
+                            note = message.optString("reason"), finishedAt = clock()
+                        )
+                    }
+                    session.waiting[id]?.complete(message)
+                }
             }
             "group_create" -> acceptGroup(session, message)
             "group_ack" -> session.groupAcks.remove(id)?.complete(true)
@@ -977,60 +1092,177 @@ class MeshNode(
 
     private fun acceptTask(session: Session, message: JSONObject) {
         val id = message.getString("id")
+        val capsule = try {
+            MeshTaskCapsule.parse(message.getJSONObject("capsule"))
+        } catch (error: Exception) {
+            throw MeshProtocol.ProtocolException("Task Capsule неверна: ${error.message ?: "ошибка разбора"}")
+        }
         val op = MeshOp.byWire(message.getString("op")) ?: return
         val params = message.optJSONObject("params") ?: JSONObject()
+        if (capsule.id != id || capsule.op != op || !capsule.matchesInput(op, params) ||
+            !capsule.verify(session.peerCertificate, identity.fingerprint, clock())) {
+            throw MeshProtocol.ProtocolException("Подпись, владелец, срок или входные поля Task Capsule не прошли проверку.")
+        }
         val peer = trust.trusted(session.fingerprint)
         val promptChars = params.optString("prompt").length
         val denial = when {
             peer == null -> "Устройство больше не доверенное."
             op !in peer.grants -> "У этого устройства нет разрешения на «${op.title}»."
+            capsule.requesterFingerprint != session.fingerprint -> "Task Capsule подписана не сопряжённым узлом."
             else -> (policy().evaluate(op, promptChars, worker.deviceState(runningIncoming.get())) as? MeshPolicy.Verdict.Deny)?.reason
         }
         if (denial != null) {
-            session.send(MeshProtocol.message("task_reject", "id" to id, "reason" to denial, "code" to "denied"))
-            record(MeshTaskRecord(id, false, session.peerName, op, MeshTaskRecord.Status.REJECTED, denial, clock(), clock()))
+            session.send(MeshProtocol.message(
+                "task_reject", "id" to id, "reason" to denial, "code" to "denied",
+                "attempt" to capsule.attempt, "fence" to capsule.fencingToken
+            ))
+            record(MeshTaskRecord(
+                id, false, session.peerName, op, MeshTaskRecord.Status.REJECTED, denial, clock(), clock(),
+                attempt = capsule.attempt, fencingToken = capsule.fencingToken, requestDigest = capsule.requestDigest(),
+                maxAttempts = capsule.maxAttempts
+            ))
             audit("task-denied", "${session.peerName}: ${op.wire} — $denial")
             return
         }
-        session.send(MeshProtocol.message("task_accept", "id" to id))
-        record(MeshTaskRecord(id, false, session.peerName, op, MeshTaskRecord.Status.RUNNING, startedAt = clock()))
+
+        synchronized(incomingCapsules) {
+            val latest = incomingCapsules[id]
+            val history = _tasks.value.firstOrNull { it.id == id && !it.outgoing }
+            val previousAttempt = latest?.attempt ?: history?.attempt
+            val previousFence = latest?.fencingToken ?: history?.fencingToken
+            val previousDigest = latest?.requestDigest() ?: history?.requestDigest
+            val previousMaxAttempts = latest?.maxAttempts ?: history?.maxAttempts
+            val sameRequest = previousDigest.isNullOrEmpty().not() && previousDigest == capsule.requestDigest()
+            when {
+                latest != null && capsule.attempt < latest.attempt -> {
+                    rejectTask(session, capsule, "Устаревший номер попытки.", "stale"); return
+                }
+                !sameRequest && (latest != null || history != null) -> {
+                    rejectTask(session, capsule, "ID задачи уже использован для другого запроса.", "conflict"); return
+                }
+                previousAttempt != null && capsule.attempt < previousAttempt -> {
+                    rejectTask(session, capsule, "Устаревший номер попытки.", "stale"); return
+                }
+                previousAttempt != null && capsule.attempt == previousAttempt && previousFence == capsule.fencingToken -> {
+                    if (incomingJobs[id]?.isActive == true && incomingSessions[id] === session) {
+                        session.send(MeshProtocol.message("task_accept", "id" to id, "attempt" to capsule.attempt, "fence" to capsule.fencingToken))
+                    } else if (incomingJobs[id]?.isActive == true) {
+                        rejectTask(session, capsule, "Эта попытка уже выполняется через другое соединение.", "duplicate")
+                    } else {
+                        rejectTask(session, capsule, "Эта попытка уже завершена; результат не запускается повторно.", "duplicate")
+                    }
+                    return
+                }
+                previousAttempt != null && capsule.attempt <= previousAttempt -> {
+                    rejectTask(session, capsule, "Повторная попытка не получила новый fencing token.", "stale"); return
+                }
+                previousAttempt != null && capsule.fencingToken == previousFence -> {
+                    rejectTask(session, capsule, "Повторная попытка использовала старый fencing token.", "stale"); return
+                }
+                previousAttempt != null && capsule.maxAttempts != previousMaxAttempts -> {
+                    rejectTask(session, capsule, "Лимит попыток задачи изменился.", "conflict"); return
+                }
+            }
+            incomingJobs[id]?.cancel()
+            incomingSessions[id]?.running?.remove(id)
+            incomingSessions[id] = session
+            incomingCapsules[id] = capsule
+        }
+        session.send(MeshProtocol.message("task_accept", "id" to id, "attempt" to capsule.attempt, "fence" to capsule.fencingToken))
+        record(MeshTaskRecord(
+            id, false, session.peerName, op, MeshTaskRecord.Status.RUNNING, startedAt = clock(),
+            attempt = capsule.attempt, fencingToken = capsule.fencingToken, requestDigest = capsule.requestDigest(),
+            maxAttempts = capsule.maxAttempts
+        ))
         runningIncoming.incrementAndGet()
+        val checkpoints = AtomicInteger(0)
         val job = scope.launch {
             try {
-                val output = worker.run(op, params) { note ->
-                    runCatching { session.send(MeshProtocol.message("task_progress", "id" to id, "note" to note.take(200))) }
+                val remainingLeaseMs = (capsule.leaseUntilMs - clock()).coerceAtLeast(1)
+                val output = withTimeout(remainingLeaseMs) {
+                    worker.run(op, params) { note ->
+                        runCatching {
+                            val checkpoint = MeshTaskCheckpoint.issue(identity, capsule, checkpoints.incrementAndGet(), clock(), note)
+                            session.send(MeshProtocol.message(
+                                "task_progress", "id" to id, "note" to checkpoint.note, "checkpoint" to checkpoint.toJson()
+                            ))
+                        }
+                    }
                 }
-                session.send(MeshProtocol.message("task_result", "id" to id, "output" to output.take(64_000)))
-                update(id) { it.copy(status = MeshTaskRecord.Status.DONE, output = output.take(4_000), finishedAt = clock()) }
+                val maxOutputChars = MeshCapabilityManifest.issue(identity, policy(), clock()).manifest.maxOutputChars
+                if (output.length > minOf(64_000, maxOutputChars)) throw IllegalStateException("Результат превысил разрешённый лимит узла.")
+                val proof = MeshTaskResultProof.issue(identity, capsule, output, clock())
+                session.send(MeshProtocol.message("task_result", "id" to id, "output" to output, "proof" to proof.toJson()))
+                updateCapsuleRecord(capsule) { it.copy(status = MeshTaskRecord.Status.DONE, output = output.take(4_000), finishedAt = clock()) }
             } catch (cancel: CancellationException) {
-                runCatching { session.send(MeshProtocol.message("task_reject", "id" to id, "reason" to "Задача отменена.", "code" to "cancelled")) }
-                update(id) { it.copy(status = MeshTaskRecord.Status.CANCELLED, finishedAt = clock()) }
+                runCatching { session.send(MeshProtocol.message(
+                    "task_reject", "id" to id, "reason" to "Задача отменена.", "code" to "cancelled",
+                    "attempt" to capsule.attempt, "fence" to capsule.fencingToken
+                )) }
+                updateCapsuleRecord(capsule) { it.copy(status = MeshTaskRecord.Status.CANCELLED, finishedAt = clock()) }
             } catch (error: Exception) {
                 val reason = (error.message ?: error.javaClass.simpleName).take(280)
-                runCatching { session.send(MeshProtocol.message("task_reject", "id" to id, "reason" to reason, "code" to "failed")) }
-                update(id) { it.copy(status = MeshTaskRecord.Status.FAILED, note = reason, finishedAt = clock()) }
+                runCatching { session.send(MeshProtocol.message(
+                    "task_reject", "id" to id, "reason" to reason, "code" to "failed",
+                    "attempt" to capsule.attempt, "fence" to capsule.fencingToken
+                )) }
+                updateCapsuleRecord(capsule) { it.copy(status = MeshTaskRecord.Status.FAILED, note = reason, finishedAt = clock()) }
             } finally {
                 runningIncoming.decrementAndGet()
                 session.running.remove(id)
+                synchronized(incomingCapsules) {
+                    if (incomingCapsules[id] == capsule) {
+                        incomingJobs.remove(id)
+                        incomingSessions.remove(id, session)
+                    }
+                }
             }
         }
         session.running[id] = job
+        synchronized(incomingCapsules) {
+            if (incomingCapsules[id] == capsule) incomingJobs[id] = job else job.cancel()
+        }
+    }
+
+    private fun rejectTask(session: Session, capsule: MeshTaskCapsule, reason: String, code: String) {
+        session.send(MeshProtocol.message(
+            "task_reject", "id" to capsule.id, "reason" to reason, "code" to code,
+            "attempt" to capsule.attempt, "fence" to capsule.fencingToken
+        ))
+    }
+
+    private fun updateCapsuleRecord(capsule: MeshTaskCapsule, change: (MeshTaskRecord) -> MeshTaskRecord) {
+        update(capsule.id) { task ->
+            if (!task.outgoing && task.attempt == capsule.attempt && task.fencingToken == capsule.fencingToken) change(task) else task
+        }
     }
 
     private fun record(task: MeshTaskRecord) {
         val next = _tasks.updateAndGet { list -> (listOf(task) + list.filterNot { it.id == task.id && it.outgoing == task.outgoing }).take(HISTORY_SIZE) }
         trust.saveTasks(next)
+        pruneIncomingTaskState()
+    }
+
+    private fun pruneIncomingTaskState() {
+        val retainedIds = _tasks.value.asSequence().filterNot { it.outgoing }.take(HISTORY_SIZE).map { it.id }.toSet()
+        incomingCapsules.keys.toList().filter { it !in retainedIds && incomingJobs[it]?.isActive != true }.forEach { id ->
+            incomingCapsules.remove(id)
+            incomingSessions.remove(id)
+        }
     }
 
     private fun update(id: String, change: (MeshTaskRecord) -> MeshTaskRecord) {
-        var statusChanged = false
+        var persistedStateChanged = false
         val next = _tasks.updateAndGet { list ->
             list.map { task ->
-                if (task.id != id) task else change(task).also { statusChanged = statusChanged || it.status != task.status }
+                if (task.id != id) task else change(task).also {
+                    persistedStateChanged = persistedStateChanged || it.status != task.status ||
+                        it.note != task.note || it.checkpointSequence != task.checkpointSequence ||
+                        it.attempt != task.attempt || it.fencingToken != task.fencingToken
+                }
             }
         }
-        // Progress notes arrive often; the stored history only needs status changes.
-        if (statusChanged) trust.saveTasks(next)
+        if (persistedStateChanged) trust.saveTasks(next)
     }
 
     private fun acceptGroup(session: Session, message: JSONObject) {

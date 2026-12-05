@@ -40,6 +40,17 @@ private class EchoWorker(private val label: String, private val cores: Int = 4, 
     }
 }
 
+private class FailFirstWorker(private val label: String) : MeshWorker {
+    private val calls = java.util.concurrent.atomic.AtomicInteger()
+    private val delegate = EchoWorker(label, cores = 8, ramFreeMb = 8_192)
+    override fun status(): JSONObject = delegate.status()
+    override fun deviceState(running: Int): MeshPolicy.DeviceState = delegate.deviceState(running)
+    override suspend fun run(op: MeshOp, params: JSONObject, progress: (String) -> Unit): String {
+        if (calls.getAndIncrement() == 0) throw IllegalStateException("injected first-attempt failure")
+        return delegate.run(op, params, progress)
+    }
+}
+
 @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -101,6 +112,12 @@ class MeshNodeTest {
         val outcome = b.runRemote(a.identity.fingerprint, MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "2+2"))
         assertTrue(outcome.error, outcome.ok)
         assertEquals("Телефон A ответил на: 2+2", outcome.output)
+        val senderTask = b.tasks.value.first()
+        assertEquals(1, senderTask.attempt)
+        assertEquals(1, senderTask.maxAttempts)
+        assertTrue(senderTask.fencingToken.isNotBlank())
+        assertTrue(senderTask.requestDigest.matches(Regex("[0-9a-f]{64}")))
+        assertTrue("worker sent a signed progress checkpoint", await { b.tasks.value.firstOrNull()?.takeIf { it.checkpointSequence > 0 } }.checkpointSequence > 0)
         assertEquals(MeshTaskRecord.Status.DONE, b.tasks.value.first().status)
         assertEquals(MeshTaskRecord.Status.DONE, await { a.tasks.value.firstOrNull { !it.outgoing && it.status == MeshTaskRecord.Status.DONE } }.status)
         assertNotNull("heartbeat ping measures a real round trip", b.ping(a.identity.fingerprint))
@@ -158,10 +175,35 @@ class MeshNodeTest {
         assertTrue(slow.tasks.value.none { !it.outgoing && it.op == MeshOp.INFERENCE_RUN })
     }
 
+    @Test fun essRetriesOnSecondNodeWithSameLogicalDigestAndNewFence() = runBlocking {
+        val (fast, _) = node("Fast", worker = FailFirstWorker("Fast"))
+        val (fallback, _) = node("Fallback", worker = EchoWorker("Fallback", cores = 4, ramFreeMb = 4_096))
+        val (client, _) = node("Client")
+        pair(fast, client)
+        pair(fallback, client)
+
+        val result = client.runOnBestRemote(MeshOp.INFERENCE_RUN, JSONObject().put("prompt", "retry this"))
+        assertTrue(result.error, result.ok)
+        assertEquals("Fallback ответил на: retry this", result.output)
+        assertEquals(fallback.identity.fingerprint, result.executorFingerprint)
+        val senderRecord = client.tasks.value.first()
+        val firstAttempt = await { fast.tasks.value.firstOrNull { !it.outgoing && it.status == MeshTaskRecord.Status.FAILED } }
+        val secondAttempt = await { fallback.tasks.value.firstOrNull { !it.outgoing && it.status == MeshTaskRecord.Status.DONE } }
+        assertEquals(MeshTaskRecord.Status.FAILED, firstAttempt.status)
+        assertEquals(2, senderRecord.attempt)
+        assertEquals(2, senderRecord.maxAttempts)
+        assertEquals(2, secondAttempt.attempt)
+        assertNotEquals("failover must fence the previous execution", firstAttempt.fencingToken, secondAttempt.fencingToken)
+        assertEquals("same logical request is retained across executor retries", firstAttempt.requestDigest, secondAttempt.requestDigest)
+        assertEquals(firstAttempt.requestDigest, senderRecord.requestDigest)
+    }
+
     @Test fun threePairedNodesExchangeEncryptedPersonalAndGroupMessages() = runBlocking {
         val (coordinator, _) = node("Coordinator")
         val (phone, _) = node("Phone")
         val (desktop, _) = node("Desktop")
+        phone.start(0)
+        desktop.start(0)
         pair(coordinator, phone)
         pair(coordinator, desktop)
 
@@ -303,7 +345,11 @@ class MeshNodeTest {
 
     @Test fun storedHistoryIsTrimmedAndRoundTrips() {
         val long = "я".repeat(5_000)
-        val task = MeshTaskRecord("t1", false, "Pixel", MeshOp.NODE_STATUS, MeshTaskRecord.Status.DONE, "заметка", 10, 20, long)
+        val task = MeshTaskRecord(
+            "t1", false, "Pixel", MeshOp.NODE_STATUS, MeshTaskRecord.Status.DONE, "заметка", 10, 20, long,
+            attempt = 2, fencingToken = "fence-token-00000002", requestDigest = "a".repeat(64),
+            checkpointSequence = 3, maxAttempts = 3
+        )
         val back = TaskHistoryCodec.decode(TaskHistoryCodec.encode(listOf(task))).single()
         assertEquals(TaskHistoryCodec.MAX_OUTPUT, back.output!!.length)
         assertEquals(task.copy(output = long.take(TaskHistoryCodec.MAX_OUTPUT)), back)
@@ -449,9 +495,16 @@ private class RawPeer(port: Int) : AutoCloseable {
 class MeshProtocolTest {
     @Test fun framesRoundTripAndUnknownTypesOrOpsAreRejected() {
         val bytes = ByteArrayOutputStream()
-        MeshProtocol.write(DataOutputStream(bytes), MeshProtocol.message("task", "id" to "t1", "op" to "inference.run", "params" to JSONObject().put("prompt", "x")))
+        val requester = SoftwareIdentity.generate("Requester")
+        val executor = SoftwareIdentity.generate("Executor")
+        val params = JSONObject().put("prompt", "x")
+        val capsule = MeshTaskCapsule.issue(requester, "t1", executor.fingerprint, MeshOp.INFERENCE_RUN, params, 1_000, 61_000)
+        MeshProtocol.write(DataOutputStream(bytes), MeshProtocol.message(
+            "task", "id" to "t1", "op" to "inference.run", "params" to params, "capsule" to capsule.toJson()
+        ))
         val back = MeshProtocol.read(DataInputStream(ByteArrayInputStream(bytes.toByteArray())))
         assertEquals("inference.run", back.getString("op"))
+        assertEquals(capsule.signature, back.getJSONObject("capsule").getString("signature"))
 
         fun frame(json: String): DataInputStream {
             val raw = json.toByteArray()
@@ -463,7 +516,8 @@ class MeshProtocolTest {
             """{"v":2,"t":"shell","cmd":"rm -rf /"}""",
             """{"v":2,"t":"task","id":"1","op":"shell.exec"}""",
             """{"v":1,"t":"ping"}""",
-            """{"v":3,"t":"ping"}""",
+            """{"v":4,"t":"ping"}""",
+            """{"v":3,"t":"task","id":"t1","op":"inference.run","params":{}}""",
             """{"v":2,"t":"hello","device":"x"}""",
             """{"v":2,"t":"pair_request","invite":"i","proof":"${"z".repeat(64)}","commit":"${"a".repeat(64)}"}""",
             """{"v":2,"t":"pair_request","invite":"i","proof":"${"a".repeat(64)}"}""",

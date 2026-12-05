@@ -83,6 +83,8 @@ object TaskHistoryCodec {
             array.put(
                 JSONObject().put("id", t.id).put("out", t.outgoing).put("peer", t.peerName.take(60)).put("op", t.op.wire)
                     .put("st", t.status.name).put("note", t.note.take(MAX_NOTE)).put("at", t.startedAt)
+                    .put("attempt", t.attempt).put("maxAttempts", t.maxAttempts).put("fence", t.fencingToken.take(64))
+                    .put("requestDigest", t.requestDigest.take(64)).put("checkpointSequence", t.checkpointSequence)
                     .apply { t.finishedAt?.let { put("end", it) }; t.output?.let { put("res", it.take(MAX_OUTPUT)) } }
             )
         }
@@ -98,7 +100,12 @@ object TaskHistoryCodec {
                 id = o.getString("id"), outgoing = o.optBoolean("out"), peerName = o.optString("peer"), op = op, status = status,
                 note = o.optString("note"), startedAt = o.optLong("at"),
                 finishedAt = if (o.has("end")) o.getLong("end") else null,
-                output = if (o.has("res")) o.getString("res") else null
+                output = if (o.has("res")) o.getString("res") else null,
+                attempt = o.optInt("attempt", 1).coerceIn(1, MeshTaskCapsule.MAX_ATTEMPTS),
+                fencingToken = o.optString("fence").take(64),
+                requestDigest = o.optString("requestDigest").take(64),
+                checkpointSequence = o.optInt("checkpointSequence", 0).coerceAtLeast(0),
+                maxAttempts = o.optInt("maxAttempts", 1).coerceIn(1, MeshTaskCapsule.MAX_ATTEMPTS)
             )
         }
     }.getOrDefault(emptyList())

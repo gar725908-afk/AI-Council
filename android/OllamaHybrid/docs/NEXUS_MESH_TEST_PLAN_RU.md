@@ -15,6 +15,10 @@ Android-эмуляторе в GitHub Actions (каждый push в ветку) �
 | Тест | Что доказывает |
 |---|---|
 | `twoPhonesPairOverMutualTlsAndRunARealTask` | Сопряжение → оба доверяют друг другу → канал TLS 1.3 → задача выполнена исполнителем, результат вернулся, история у обоих, ping и профиль возможностей |
+| `MeshTaskCapsuleTest.capsuleSignatureBindsTypedInputLeaseExecutorAndFence` | Подпись requester привязывает input, executor, lease, попытку и fencing token; истёкший и изменённый capsule отклоняются |
+| `MeshTaskCapsuleTest.signedProgressAndResultAreBoundToCapsuleAndOutputDigest` | Подпись executor проверяет progress note и SHA-256 результата; подмена текста или digest не проходит |
+| `MeshTaskCapsuleTest.logicalRequestDigestSurvivesExecutorRetryWhileFenceChanges` | При failover между узлами сохраняется digest логической задачи и меняется fence |
+| `essRetriesOnSecondNodeWithSameLogicalDigestAndNewFence` | Три реальных MeshNode: первый executor падает, ESS повторяет операцию на другом узле; проверяются попытка, digest, fence и результат |
 | `theInviterCallsTheJoinerBackOnItsListeningPort` | Сохраняется настоящий порт присоединившегося (из `hello`), после разрыва пригласивший сам дозванивается и даёт задачу — роли не закреплены |
 | `ownerMustConfirmOnBothPhones` | Без подтверждения на обоих телефонах устройство не становится доверенным |
 | `wrongSecretAndSwappedKeyAreRefused` | Неверный секрет и подменённый ключ отвергаются |
@@ -27,7 +31,7 @@ Android-эмуляторе в GitHub Actions (каждый push в ветку) �
 | `aCopiedInviteCannotTakeOverAPairingInProgress` | Второе устройство с той же ссылкой (и секретом) не может перехватить идущее сопряжение; исходное сопряжение завершается |
 | `simultaneousConfirmationsNeverLoseEachOther` | 12 раз подряд оба владельца нажимают «Код совпадает» одновременно — ни одно подтверждение не теряется |
 | `theCiHostFlowWorksAgainstALocalPhone` | Тот же код второго узла, что в сквозном тесте CI, против локального «телефона» |
-| `framesRoundTripAndUnknownTypesOrOpsAreRejected` | Закрытая схема: неизвестные типы/операции, чужая версия (`v` 1 и 3), не-hex `proof`/`commit`/`nonce`, лишняя длина — отказ |
+| `framesRoundTripAndUnknownTypesOrOpsAreRejected` | Закрытая схема v3: Task frame требует capsule; неизвестные типы/операции, версии v1/v2/v4, не-hex `proof`/`commit`/`nonce`, лишняя длина — отказ |
 | `proofBindsKeysAndCommitmentAndTheCodeNeedsBothNonces` | HMAC-доказательство зависит от обоих ключей и обязательства; код одинаков на обеих сторонах |
 | `v1CodesCouldBeSteeredByTryingKeysV2CodesCannot` | Демонстрация, зачем v2: для формулы v1 ключ с тем же кодом находится перебором (2,7 млн попыток, ≈3 с на одном ядре в CI-окружении); в v2 код для одного ключа разный при каждой паре чисел, а обязательство не даёт сменить число |
 | `invitesSurviveMessengersAndExpire` | Ссылка переживает переносы строк мессенджеров, истекает через 10 минут |
