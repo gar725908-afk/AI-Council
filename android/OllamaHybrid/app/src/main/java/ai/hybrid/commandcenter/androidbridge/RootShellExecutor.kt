@@ -18,7 +18,8 @@ object RootShellExecutor {
         val success: Boolean,
         val exitCode: Int?,
         val output: String,
-        val detail: String
+        val detail: String,
+        val uid: Int? = null
     )
 
     const val MAX_OUTPUT_CHARS = 32_768
@@ -57,7 +58,7 @@ object RootShellExecutor {
             when {
                 exit != 0 -> ShellOutcome(false, exit, output, "Команда завершилась с кодом $exit.")
                 output.isBlank() -> ShellOutcome(false, exit, "", "Команда не вернула вывод.")
-                else -> ShellOutcome(true, exit, output, "Выполнено за счёт Root (uid=0).")
+                else -> ShellOutcome(true, exit, output, "Выполнено за счёт Root (uid=0).", uid = 0)
             }
         } catch (error: Exception) {
             ShellOutcome(false, null, "", "Root недоступен: " + (error.message ?: error.javaClass.simpleName))
