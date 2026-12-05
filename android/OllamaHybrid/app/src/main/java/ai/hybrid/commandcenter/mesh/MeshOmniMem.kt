@@ -268,7 +268,7 @@ class MeshOmniMemFileStore(
         val eventualUsage = usedBytes() + missingFutureBytes + thisChunkDelta
         require(eventualUsage <= policy.quotaBytes) { "Квота OMNIMEM исчерпана." }
         writeChunk(manifest.chunkHashes[index], encryptedChunk)
-        writeObject(manifest, signature, wrappedKey = old?.wrappedKey, complete = allChunksPresent(manifest))
+        writeObject(manifest, old.signature, wrappedKey = old.wrappedKey, complete = allChunksPresent(manifest))
     }
 
     @Synchronized
