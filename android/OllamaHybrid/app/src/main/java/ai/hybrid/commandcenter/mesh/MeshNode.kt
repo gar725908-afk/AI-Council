@@ -114,7 +114,7 @@ data class MeshTaskOutcome(
 /** Address rules: by default the worker only talks to private networks (LAN, Tailscale/CGNAT, ULA). */
 object MeshAddresses {
     /** Unknown transport routes are not considered private; callers must opt into public/opaque routes. */
-    fun isPrivate(address: InetAddress?): Boolean = address != null && isPrivate(address)
+    fun isPrivateRoute(address: InetAddress?): Boolean = address != null && isPrivate(address)
 
     fun isPrivate(address: InetAddress): Boolean {
         if (address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress) return true
@@ -984,7 +984,7 @@ class MeshNode(
 
     private fun handleIncoming(pending: MeshPendingConnection) {
         val remote = pending.remoteAddress
-        if (!allowPublicAddresses() && !MeshAddresses.isPrivate(remote)) {
+        if (!allowPublicAddresses() && !MeshAddresses.isPrivateRoute(remote)) {
             audit("blocked", "Отклонено подключение с публичного или неизвестного маршрута ${remote?.hostAddress ?: "unknown"}")
             runCatching { pending.close() }
             return

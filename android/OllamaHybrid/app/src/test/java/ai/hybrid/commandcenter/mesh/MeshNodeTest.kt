@@ -105,7 +105,7 @@ class MeshNodeTest {
     @After fun tearDown() = nodes.forEach { it.shutdown() }
 
     @Test fun unknownTransportRouteIsNotPrivateByDefault() {
-        assertFalse(MeshAddresses.isPrivate(null as java.net.InetAddress?))
+        assertFalse(MeshAddresses.isPrivateRoute(null))
         assertTrue(MeshAddresses.isPrivate(java.net.InetAddress.getByName("192.168.10.4")))
         assertFalse(MeshAddresses.isPrivate(java.net.InetAddress.getByName("203.0.113.8")))
     }
