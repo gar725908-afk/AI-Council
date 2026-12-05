@@ -5,6 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
+private const val MAX_STORED_MESSAGES = 80
+private const val MAX_STORED_GROUPS = 32
+
 /** A phone the owner paired with. Only public data: the key fingerprint, never a secret. */
 data class TrustedPeer(
     val fingerprint: String,
@@ -14,7 +17,10 @@ data class TrustedPeer(
     val grants: Set<MeshOp>,
     val addresses: List<String> = emptyList(),
     val lastSeenAt: Long = 0L,
-    val revoked: Boolean = false
+    val revoked: Boolean = false,
+    /** Public certificate and ECDH key only; private keys are never persisted here or sent. */
+    val certificate: String? = null,
+    val messagePublicKey: String? = null
 ) {
     val active: Boolean get() = !revoked
 }
@@ -32,6 +38,10 @@ interface MeshTrustStore {
     /** Task history survives restarts; outputs are trimmed so the store stays small. */
     fun tasks(): List<MeshTaskRecord>
     fun saveTasks(tasks: List<MeshTaskRecord>)
+    fun messages(): List<MeshStoredMessage>
+    fun saveMessages(messages: List<MeshStoredMessage>)
+    fun groups(): List<MeshGroup>
+    fun saveGroups(groups: List<MeshGroup>)
 
     fun trusted(fingerprint: String): TrustedPeer? = peer(fingerprint)?.takeIf { it.active }
 
@@ -53,6 +63,12 @@ class InMemoryTrustStore : MeshTrustStore {
     @Volatile private var history: List<MeshTaskRecord> = emptyList()
     override fun tasks(): List<MeshTaskRecord> = history
     override fun saveTasks(tasks: List<MeshTaskRecord>) { history = tasks.map(TaskHistoryCodec::trim) }
+    @Volatile private var storedMessages: List<MeshStoredMessage> = emptyList()
+    override fun messages(): List<MeshStoredMessage> = storedMessages
+    override fun saveMessages(messages: List<MeshStoredMessage>) { storedMessages = messages.takeLast(MAX_STORED_MESSAGES) }
+    @Volatile private var storedGroups: List<MeshGroup> = emptyList()
+    override fun groups(): List<MeshGroup> = storedGroups
+    override fun saveGroups(groups: List<MeshGroup>) { storedGroups = groups.takeLast(MAX_STORED_GROUPS) }
 }
 
 /** JSON form of the task history (no secrets: ids, op, status, short notes and trimmed outputs). */
@@ -133,10 +149,45 @@ class AndroidTrustStore(context: Context) : MeshTrustStore {
         prefs.edit().putString("tasks", TaskHistoryCodec.encode(tasks)).apply()
     }
 
+    @Synchronized
+    override fun messages(): List<MeshStoredMessage> = runCatching {
+        val list = JSONArray(prefs.getString("messages", "[]"))
+        (0 until list.length()).mapNotNull { i ->
+            runCatching {
+                val item = list.getJSONObject(i)
+                val status = MeshMessageStatus.valueOf(item.getString("status"))
+                MeshStoredMessage(MeshMessageEnvelope.parse(item.getJSONObject("envelope")), status, item.getLong("updated"))
+            }.getOrNull()
+        }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    override fun saveMessages(messages: List<MeshStoredMessage>) {
+        val array = JSONArray()
+        messages.takeLast(MAX_STORED_MESSAGES).forEach { item ->
+            array.put(JSONObject().put("envelope", item.envelope.toJson()).put("status", item.status.name).put("updated", item.updatedAtMs))
+        }
+        prefs.edit().putString("messages", array.toString()).apply()
+    }
+
+    @Synchronized
+    override fun groups(): List<MeshGroup> = runCatching {
+        val list = JSONArray(prefs.getString("groups", "[]"))
+        (0 until list.length()).mapNotNull { i -> runCatching { MeshGroup.parse(list.getJSONObject(i)) }.getOrNull() }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    override fun saveGroups(groups: List<MeshGroup>) {
+        val array = JSONArray()
+        groups.takeLast(MAX_STORED_GROUPS).forEach { array.put(it.toJson()) }
+        prefs.edit().putString("groups", array.toString()).apply()
+    }
+
     private fun encode(peer: TrustedPeer) = JSONObject()
         .put("fp", peer.fingerprint).put("id", peer.deviceId).put("name", peer.name)
         .put("pairedAt", peer.pairedAt).put("grants", JSONArray(peer.grants.map { it.wire }))
         .put("addr", JSONArray(peer.addresses)).put("seen", peer.lastSeenAt).put("revoked", peer.revoked)
+        .put("certificate", peer.certificate).put("messageKey", peer.messagePublicKey)
 
     private fun decode(o: JSONObject) = TrustedPeer(
         fingerprint = o.getString("fp"),
@@ -147,6 +198,9 @@ class AndroidTrustStore(context: Context) : MeshTrustStore {
             ?: MeshOp.DEFAULT_GRANTS,
         addresses = o.optJSONArray("addr")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
         lastSeenAt = o.optLong("seen"),
-        revoked = o.optBoolean("revoked")
+        revoked = o.optBoolean("revoked"),
+        certificate = o.optString("certificate").takeIf { it.isNotBlank() && it != "null" },
+        messagePublicKey = o.optString("messageKey").takeIf { it.isNotBlank() && it != "null" }
     )
+
 }

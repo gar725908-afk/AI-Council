@@ -10,6 +10,11 @@ import ai.hybrid.commandcenter.mesh.MeshProfile
 import ai.hybrid.commandcenter.mesh.MeshRuntime
 import ai.hybrid.commandcenter.mesh.MeshService
 import ai.hybrid.commandcenter.mesh.MeshTaskRecord
+import ai.hybrid.commandcenter.mesh.MeshGroup
+import ai.hybrid.commandcenter.mesh.MeshMessageStatus
+import ai.hybrid.commandcenter.mesh.MeshMessengerIds
+import ai.hybrid.commandcenter.mesh.MeshMessageEnvelope
+import ai.hybrid.commandcenter.mesh.MeshStoredMessage
 import ai.hybrid.commandcenter.mesh.PairingState
 import ai.hybrid.commandcenter.mesh.TrustedPeer
 import ai.hybrid.commandcenter.ui.Cyber
@@ -25,6 +30,8 @@ import ai.hybrid.commandcenter.ui.HudTextField
 import ai.hybrid.commandcenter.ui.NexIcons
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import ai.hybrid.commandcenter.ui.HudRow
 import ai.hybrid.commandcenter.ui.NexusTypography
 import ai.hybrid.commandcenter.ui.SegmentedTabs
@@ -34,9 +41,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +66,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -76,7 +90,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,12 +107,28 @@ import java.util.Locale
 fun MeshCenterScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val node = remember { runCatching { MeshRuntime.node(context) } }
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val messengerRequester = remember { BringIntoViewRequester() }
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxSize()
+            .pointerInput(messengerRequester) {
+                var horizontalDistance = 0f
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { _, amount -> horizontalDistance += amount },
+                    onDragEnd = {
+                        if (horizontalDistance < -72f) scope.launch { messengerRequester.bringIntoView() }
+                        horizontalDistance = 0f
+                    },
+                    onDragCancel = { horizontalDistance = 0f }
+                )
+            }
+            .verticalScroll(scrollState)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         node.fold(
-            onSuccess = { MeshContent(it) },
+            onSuccess = { MeshContent(it, messengerRequester) },
             onFailure = {
                 HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Red, title = "Mesh недоступен", index = "KEY") {
                     Text(
@@ -115,7 +144,7 @@ fun MeshCenterScreen(modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MeshContent(node: MeshNode) {
+private fun MeshContent(node: MeshNode, messengerRequester: BringIntoViewRequester) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val port by node.port.collectAsState()
@@ -123,6 +152,8 @@ private fun MeshContent(node: MeshNode) {
     val sessions by node.sessions.collectAsState()
     val tasks by node.tasks.collectAsState()
     val peers by node.peers.collectAsState()
+    val messages by node.messages.collectAsState()
+    val groups by node.groups.collectAsState()
     val discovered by MeshRuntime.discovered.collectAsState()
     var name by remember { mutableStateOf(MeshRuntime.deviceName(context)) }
     var profile by remember { mutableStateOf(MeshPolicy.load(context).profile) }
@@ -278,6 +309,8 @@ private fun MeshContent(node: MeshNode) {
         )
     }
 
+    MessengerPanel(node, peers, groups, messages, Modifier.bringIntoViewRequester(messengerRequester))
+
     if (peers.any { it.active }) {
         HudSectionTitle("Neural Fabric · ESS", accent = Cyber.Cyan, trailing = "AUTO")
         HudPanel(Modifier.fillMaxWidth().testTag("mesh-ess"), accent = Cyber.Cyan, title = "Задача сети", index = "ESS") {
@@ -330,6 +363,208 @@ private fun MeshContent(node: MeshNode) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MessengerPanel(
+    node: MeshNode,
+    peers: List<TrustedPeer>,
+    groups: List<MeshGroup>,
+    messages: List<MeshStoredMessage>,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    val activePeers = peers.filter { it.active }
+    var selectedPeer by remember { mutableStateOf<String?>(activePeers.firstOrNull()?.fingerprint) }
+    var selectedGroup by remember { mutableStateOf<String?>(null) }
+    var groupName by remember { mutableStateOf("") }
+    var selectedMembers by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var draft by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var cleartext by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    val conversationId = selectedGroup?.let { id -> groups.firstOrNull { it.id == id }?.conversationId }
+        ?: selectedPeer?.let { MeshMessengerIds.direct(node.identity.fingerprint, it) }
+    val visible = messages.filter {
+        it.envelope.conversationId == conversationId && it.envelope.recipientFingerprint == node.identity.fingerprint
+    }.sortedBy { it.envelope.createdAtMs }
+
+    LaunchedEffect(conversationId, visible) {
+        cleartext = withContext(Dispatchers.IO) {
+            visible.associate { item ->
+                item.envelope.id to runCatching { node.messageText(item.envelope) }
+                    .getOrElse { "Не удалось проверить сообщение: ${it.message ?: "ошибка ключа"}" }
+            }
+        }
+    }
+
+    if (confirmClear && conversationId != null) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Удалить историю на этом телефоне?") },
+            text = { Text("Удалятся сохранённые зашифрованные сообщения этого чата. Копии на других устройствах не изменятся.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    node.clearMessageHistory(conversationId)
+                    confirmClear = false
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Отмена") } }
+        )
+    }
+
+    HudSectionTitle("NEXUS Messenger", accent = Cyber.Cyan, trailing = "E2EE")
+    HudPanel(modifier.fillMaxWidth().testTag("mesh-messenger"), accent = Cyber.Cyan, title = "Личные и групповые чаты", index = "CHAT") {
+        Text(
+            "Сообщения шифруются отдельно для каждого устройства; отправитель подписывает envelope своим ключом. Доставка идёт по сопряжённому mTLS каналу, недоступные участники получают зашифрованную очередь.",
+            style = NexusTypography.bodySmall, color = Cyber.TextFaint
+        )
+        if (activePeers.isEmpty()) {
+            Text("Сначала сопряги телефон или ПК — затем здесь появятся личные чаты и создание групп.", style = NexusTypography.bodySmall, color = Cyber.TextDim)
+        } else {
+            Text("Личные чаты", style = CyberText.Label, color = Cyber.Cyan)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                activePeers.forEach { peer ->
+                    HudButton(
+                        peer.name,
+                        {
+                            selectedPeer = peer.fingerprint
+                            selectedGroup = null
+                            status = null
+                        },
+                        style = if (selectedGroup == null && selectedPeer == peer.fingerprint) HudButtonStyle.Primary else HudButtonStyle.Secondary,
+                        accent = Cyber.Cyan,
+                        height = 38.dp
+                    )
+                }
+            }
+            if (groups.isNotEmpty()) {
+                Text("Группы", style = CyberText.Label, color = Cyber.Violet)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    groups.forEach { group ->
+                        HudButton(
+                            group.name,
+                            {
+                                selectedGroup = group.id
+                                selectedPeer = null
+                                status = null
+                            },
+                            style = if (selectedGroup == group.id) HudButtonStyle.Primary else HudButtonStyle.Secondary,
+                            accent = Cyber.Violet,
+                            height = 38.dp
+                        )
+                    }
+                }
+            }
+
+            HudDivider(accent = Cyber.Cyan)
+            HudTextField(groupName, { groupName = it.take(64) }, label = "Создать группу", placeholder = "Телефоны и ПК", accent = Cyber.Violet, testTag = "mesh-group-name")
+            Text("Участники", style = CyberText.Label, color = Cyber.TextDim)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                activePeers.forEach { peer ->
+                    val chosen = peer.fingerprint in selectedMembers
+                    HudButton(
+                        if (chosen) "✓ ${peer.name}" else peer.name,
+                        {
+                            selectedMembers = if (chosen) selectedMembers - peer.fingerprint else selectedMembers + peer.fingerprint
+                        },
+                        style = if (chosen) HudButtonStyle.Primary else HudButtonStyle.Secondary,
+                        accent = Cyber.Violet,
+                        height = 36.dp
+                    )
+                }
+            }
+            HudButton(
+                if (busy) "Создаю…" else "Создать подписанную группу",
+                {
+                    busy = true
+                    status = null
+                    scope.launch {
+                        runCatching { node.createGroup(groupName, selectedMembers) }
+                            .onSuccess { group ->
+                                selectedGroup = group.id
+                                selectedPeer = null
+                                groupName = ""
+                                selectedMembers = emptySet()
+                                status = "Группа «${group.name}» создана и отправлена участникам."
+                            }
+                            .onFailure { status = it.message ?: "Не удалось создать группу." }
+                        busy = false
+                    }
+                },
+                Modifier.fillMaxWidth().testTag("mesh-group-create"),
+                style = HudButtonStyle.Secondary,
+                accent = Cyber.Violet,
+                height = 40.dp,
+                enabled = !busy && groupName.isNotBlank() && selectedMembers.isNotEmpty()
+            )
+
+            visible.takeLast(12).forEach { item ->
+                val mine = item.envelope.senderFingerprint == node.identity.fingerprint
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    Text(if (mine) "Вы" else peers.firstOrNull { it.fingerprint == item.envelope.senderFingerprint }?.name ?: "Устройство",
+                        style = CyberText.Label, color = if (mine) Cyber.Cyan else Cyber.Violet)
+                    Column(Modifier.weight(1f)) {
+                        Text(cleartext[item.envelope.id] ?: "Проверяю подпись и расшифровываю…", style = NexusTypography.bodySmall, color = Cyber.Text)
+                        Text(
+                            when (item.status) {
+                                MeshMessageStatus.RECEIVED -> "Получено"
+                                MeshMessageStatus.LOCAL -> "На этом устройстве"
+                                MeshMessageStatus.SENT -> "Доставлено"
+                                MeshMessageStatus.QUEUED -> "В очереди до подключения"
+                            },
+                            style = CyberText.Label, color = Cyber.TextFaint
+                        )
+                    }
+                }
+            }
+            if (visible.isNotEmpty()) {
+                HudButton(
+                    "Очистить локальную историю",
+                    { confirmClear = true },
+                    Modifier.fillMaxWidth(),
+                    style = HudButtonStyle.Secondary,
+                    accent = Cyber.Red,
+                    height = 38.dp
+                )
+            }
+
+            HudTextField(draft, { draft = it.take(MeshMessageEnvelope.MAX_TEXT_CHARS) }, label = "Сообщение", placeholder = "Напиши сообщение…", accent = Cyber.Cyan, testTag = "mesh-message-input")
+            HudButton(
+                if (busy) "Отправляю…" else "Отправить",
+                {
+                    val groupId = selectedGroup
+                    val peerFingerprint = selectedPeer
+                    busy = true
+                    status = null
+                    scope.launch {
+                        val result = when {
+                            groupId != null -> node.sendGroupMessage(groupId, draft)
+                            peerFingerprint != null -> node.sendDirectMessage(peerFingerprint, draft)
+                            else -> null
+                        }
+                        status = when {
+                            result == null -> "Выбери собеседника или группу."
+                            result.error != null -> result.error
+                            result.queued > 0 -> "Доставлено ${result.delivered}; зашифрованных копий в очереди: ${result.queued}."
+                            else -> "Доставлено ${result.delivered} участникам."
+                        }
+                        if (result?.accepted == true) draft = ""
+                        busy = false
+                    }
+                },
+                Modifier.fillMaxWidth().testTag("mesh-message-send"),
+                icon = NexIcons.Send,
+                accent = Cyber.Cyan,
+                enabled = !busy && draft.isNotBlank() && conversationId != null,
+                height = 42.dp
+            )
+            status?.let { Text(it, style = NexusTypography.bodySmall, color = if (it.startsWith("Не удалось") || it.startsWith("Устройство")) Cyber.Red else Cyber.TextDim, modifier = Modifier.testTag("mesh-messenger-status")) }
+        }
+    }
+}
+
 @Composable
 private fun PairingPanel(state: PairingState, onConfirm: () -> Unit, onReject: () -> Unit, onClose: () -> Unit) {
     val accent = when (state.status) {
@@ -376,13 +611,16 @@ private fun InvitePanel(invite: MeshInvite, onClose: () -> Unit) {
     val context = LocalContext.current
     val link = remember(invite) { invite.toLink() }
     var left by remember(invite) { mutableStateOf(invite.expiresAtEpochSec - System.currentTimeMillis() / 1000) }
-    LaunchedEffect(invite) {
-        while (left > 0) {
-            // A wall-clock tick off the UI dispatcher: the countdown follows real time, and UI tests
-            // (whose clock skips delays) are not kept busy by a loop that never catches up.
-            withContext(Dispatchers.Default) { delay(1_000) }
-            left = invite.expiresAtEpochSec - System.currentTimeMillis() / 1000
+    val mainHandler = remember(invite) { Handler(Looper.getMainLooper()) }
+    DisposableEffect(invite, mainHandler) {
+        val tick = object : Runnable {
+            override fun run() {
+                left = invite.expiresAtEpochSec - System.currentTimeMillis() / 1000
+                if (left > 0) mainHandler.postDelayed(this, 1_000)
+            }
         }
+        mainHandler.postDelayed(tick, 1_000)
+        onDispose { mainHandler.removeCallbacks(tick) }
     }
     HudPanel(Modifier.fillMaxWidth().testTag("mesh-invite-panel"), accent = Cyber.Yellow, title = "Приглашение", index = if (left > 0) "${left / 60}:${"%02d".format(left % 60)}" else "ИСТЕКЛО") {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrCode(link, Modifier.size(220.dp)) }

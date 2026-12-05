@@ -156,6 +156,55 @@ class MeshNodeTest {
         assertTrue(slow.tasks.value.none { !it.outgoing && it.op == MeshOp.INFERENCE_RUN })
     }
 
+    @Test fun threePairedNodesExchangeEncryptedPersonalAndGroupMessages() = runBlocking {
+        val (coordinator, _) = node("Coordinator")
+        val (phone, _) = node("Phone")
+        val (desktop, _) = node("Desktop")
+        pair(coordinator, phone)
+        pair(coordinator, desktop)
+
+        val privateText = "Личное сообщение только для телефона"
+        val direct = coordinator.sendDirectMessage(phone.identity.fingerprint, privateText)
+        assertTrue(direct.error ?: "direct message should be accepted", direct.accepted)
+        assertEquals(1, direct.delivered)
+        val personal = await {
+            phone.messages.value.firstOrNull { it.envelope.id == direct.messageId && it.status == MeshMessageStatus.RECEIVED }
+        }
+        assertEquals(privateText, phone.messageText(personal.envelope))
+        assertFalse(coordinator.messages.value.first { it.envelope.id == direct.messageId && it.status == MeshMessageStatus.LOCAL }
+            .envelope.toJson().toString().contains(privateText))
+
+        val group = coordinator.createGroup("NEXUS test room", setOf(phone.identity.fingerprint, desktop.identity.fingerprint))
+        await { phone.groups.value.firstOrNull { it.id == group.id } }
+        await { desktop.groups.value.firstOrNull { it.id == group.id } }
+        val groupText = "Общее сообщение телефонам и ПК"
+        val sent = coordinator.sendGroupMessage(group.id, groupText)
+        assertTrue(sent.error ?: "group message should be accepted", sent.accepted)
+        assertEquals(2, sent.delivered)
+        val phoneCopy = await {
+            phone.messages.value.firstOrNull { it.envelope.id == sent.messageId && it.status == MeshMessageStatus.RECEIVED }
+        }
+        val desktopCopy = await {
+            desktop.messages.value.firstOrNull { it.envelope.id == sent.messageId && it.status == MeshMessageStatus.RECEIVED }
+        }
+        assertEquals(groupText, phone.messageText(phoneCopy.envelope))
+        assertEquals(groupText, desktop.messageText(desktopCopy.envelope))
+
+        val phonePort = phone.port.value ?: error("phone listener should remain active")
+        phone.stop()
+        coordinator.disconnect(phone.identity.fingerprint)
+        val offlineText = "Поставлено в зашифрованную очередь"
+        val queued = coordinator.sendDirectMessage(phone.identity.fingerprint, offlineText)
+        assertEquals(0, queued.delivered)
+        assertEquals(1, queued.queued)
+        phone.start(phonePort)
+        coordinator.connect(coordinator.peers.value.first { it.fingerprint == phone.identity.fingerprint })
+        val deliveredLater = await {
+            phone.messages.value.firstOrNull { it.envelope.id == queued.messageId && it.status == MeshMessageStatus.RECEIVED }
+        }
+        assertEquals(offlineText, phone.messageText(deliveredLater.envelope))
+    }
+
     @Test fun theCiHostFlowWorksAgainstALocalPhone() = runBlocking {
         // the same code the emulator E2E runs on the CI host, against a «phone» whose owner taps the button
         val (phone, _) = node("Телефон", MeshProfile.BALANCED)

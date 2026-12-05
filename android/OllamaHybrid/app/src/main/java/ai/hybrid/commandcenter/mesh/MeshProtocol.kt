@@ -35,7 +35,7 @@ object MeshProtocol {
     val TYPES = setOf(
         "hello", "pair_request", "pair_nonce", "pair_reveal", "pair_confirm", "pair_reject", "ping", "pong",
         "status_request", "status", "task", "task_accept", "task_reject", "task_progress",
-        "task_result", "task_cancel", "error", "bye"
+        "task_result", "task_cancel", "group_create", "group_ack", "chat_message", "chat_ack", "error", "bye"
     )
 
     class ProtocolException(message: String) : IOException(message)
@@ -88,6 +88,8 @@ object MeshProtocol {
         when (type) {
             "hello" -> {
                 str("device", 32); str("name", 40); str("app", 24, required = false)
+                str("messageKey", 512, required = false); str("messageKeySig", 256, required = false)
+                if (json.has("messageKey") != json.has("messageKeySig")) throw ProtocolException("Ключ Messenger должен содержать подпись.")
                 if (json.has("port") && (json.opt("port") !is Number || json.getInt("port") !in 0..65535)) {
                     throw ProtocolException("Поле «port» должно быть числом 0…65535.")
                 }
@@ -111,6 +113,18 @@ object MeshProtocol {
             "task_reject" -> { str("id", 40); str("reason", 300) }
             "task_progress" -> { str("id", 40); str("note", 200) }
             "task_result" -> { str("id", 40); str("output", 64_000) }
+            "group_create" -> {
+                if (json.optJSONObject("group") == null || json.getJSONObject("group").toString().length > 8_192) {
+                    throw ProtocolException("Неверный или слишком большой manifest группы.")
+                }
+            }
+            "group_ack", "chat_ack" -> str("id", 64)
+            "chat_message" -> {
+                str("id", 64)
+                if (json.optJSONObject("envelope") == null || json.getJSONObject("envelope").toString().length > 32_000) {
+                    throw ProtocolException("Неверный или слишком большой Messenger envelope.")
+                }
+            }
             "status" -> {
                 if (json.has("profile") && json.optJSONObject("profile") == null) throw ProtocolException("profile должен быть объектом.")
                 if (json.has("manifest") != json.has("manifestSig")) throw ProtocolException("Capability manifest должен содержать подпись.")

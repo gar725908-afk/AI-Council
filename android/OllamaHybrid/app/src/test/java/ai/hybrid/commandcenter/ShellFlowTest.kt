@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -201,8 +202,11 @@ class ShellFlowTest {
         assertTrue(proposalRequest.body.readUtf8().contains("<nexus_tool_call>"))
         val synthesisRequest = server.takeRequest()
         val synthesisBody = synthesisRequest.body.readUtf8()
-        assertTrue(synthesisBody.contains("<<<NEXUS_TOOL_RESULT_BEGIN>>>"))
-        assertTrue(synthesisBody.contains("\"status\":\"success\""))
+        val synthesisMessages = JSONObject(synthesisBody).getJSONArray("messages")
+        val toolResult = (0 until synthesisMessages.length())
+            .map { synthesisMessages.getJSONObject(it).optString("content") }
+            .first { it.contains("<<<NEXUS_TOOL_RESULT_BEGIN>>>") }
+        assertTrue(toolResult.contains("\"status\":\"success\""))
         // The audit reaches SUCCESS before the streamed assistant confirmation is rendered.
         awaitText("Инструмент device.diagnostics выполнен.", timeout = 30_000)
     }

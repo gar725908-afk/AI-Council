@@ -24,14 +24,21 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.ByteArrayInputStream
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.security.KeyFactory
+import java.security.PublicKey
 import java.security.SecureRandom
+import java.security.Signature
+import java.security.cert.CertificateFactory
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
@@ -164,6 +171,10 @@ class MeshNode(
         }
     )
     val tasks: StateFlow<List<MeshTaskRecord>> = _tasks
+    private val _messages = MutableStateFlow(trust.messages())
+    val messages: StateFlow<List<MeshStoredMessage>> = _messages
+    private val _groups = MutableStateFlow(trust.groups())
+    val groups: StateFlow<List<MeshGroup>> = _groups
     private val _peers = MutableStateFlow(trust.peers())
     val peers: StateFlow<List<TrustedPeer>> = _peers
 
@@ -178,7 +189,8 @@ class MeshNode(
     )
 
     private inner class Session(val socket: SSLSocket, val address: String, val outgoing: Boolean) {
-        val fingerprint: String = MeshFingerprint.of(socket.session.peerCertificates[0] as X509Certificate)
+        val peerCertificate: X509Certificate = socket.session.peerCertificates[0] as X509Certificate
+        val fingerprint: String = MeshFingerprint.of(peerCertificate)
         val input = DataInputStream(BufferedInputStream(socket.inputStream))
         val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
         @Volatile var peerName = "?"
@@ -190,10 +202,13 @@ class MeshNode(
         @Volatile var rttMs: Long? = null
         @Volatile var capabilities: JSONObject? = null
         @Volatile var manifest: MeshCapabilityManifest? = null
+        @Volatile var messagePublicKey: PublicKey? = null
         @Volatile var manifestReceivedAtMs: Long = 0
         val since = clock()
         val waiting = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
         val pongs = ConcurrentHashMap<Long, CompletableDeferred<Long>>()
+        val messageAcks = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+        val groupAcks = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
         val running = ConcurrentHashMap<String, Job>()
         val readyToTrust = CompletableDeferred<Unit>()
 
@@ -226,6 +241,8 @@ class MeshNode(
         fun close(reason: String? = null) {
             if (!closed.compareAndSet(false, true)) return
             waiting.values.forEach { it.completeExceptionally(java.io.IOException(reason ?: "Соединение закрыто.")) }
+            messageAcks.values.forEach { it.complete(false) }
+            groupAcks.values.forEach { it.complete(false) }
             running.values.forEach { it.cancel() }
             if (live[fingerprint] === this) {
                 live.remove(fingerprint)
@@ -380,7 +397,9 @@ class MeshNode(
             pairedAt = clock(),
             grants = MeshOp.DEFAULT_GRANTS,
             addresses = listOfNotNull(session.callback),
-            lastSeenAt = clock()
+            lastSeenAt = clock(),
+            certificate = Base64.getEncoder().encodeToString(session.peerCertificate.encoded),
+            messagePublicKey = session.messagePublicKey?.let { Base64.getEncoder().encodeToString(it.encoded) }
         )
         trust.save(peer)
         invites[inviteId]?.used = true
@@ -445,6 +464,112 @@ class MeshNode(
         session.rttMs = rtt
         publishSessions()
         return rtt
+    }
+
+    /** Creates a signed room and distributes its membership to each paired member over mTLS. */
+    suspend fun createGroup(name: String, peerFingerprints: Set<String>): MeshGroup {
+        val members = (peerFingerprints + identity.fingerprint).toSet()
+        require(members.size in 2..32) { "Выбери от одного до 31 сопряжённого участника." }
+        val memberPeers = members.filter { it != identity.fingerprint }.map { fingerprint ->
+            trust.trusted(fingerprint) ?: throw IllegalArgumentException("Участник $fingerprint не сопряжён или доверие отозвано.")
+        }
+        val sessions = memberPeers.map { peer ->
+            live[peer.fingerprint] ?: runCatching { connect(peer); live[peer.fingerprint] }.getOrNull()
+                ?: throw java.io.IOException("Участник ${peer.name} сейчас недоступен — группа не создана.")
+        }
+        require(sessions.all { it.messagePublicKey != null }) { "У участника нет проверенного ключа Messenger; переподключи узел." }
+        val group = MeshGroup.create(identity, name, members, clock())
+        saveGroup(group)
+        val acknowledgements = coroutineScope { sessions.map { session -> async { deliverGroup(session, group) } }.awaitAll() }
+        val accepted = acknowledgements.count { it }
+        audit("messenger-group", "Создана группа «${group.name}»: подтверждение от $accepted/${sessions.size} узлов")
+        if (accepted != sessions.size) throw java.io.IOException("Группа сохранена локально; подтверждение получили $accepted из ${sessions.size} участников. При повторном соединении будет отправлена снова.")
+        return group
+    }
+
+    /** Sends one direct message. An unreachable peer gets an encrypted, durable queued envelope. */
+    suspend fun sendDirectMessage(fingerprint: String, text: String): MeshMessageSendResult {
+        val peer = trust.trusted(fingerprint)
+            ?: return MeshMessageSendResult("", 0, 0, "Устройство не сопряжено или доверие отозвано.")
+        val messageId = java.util.UUID.randomUUID().toString()
+        val conversation = MeshMessengerIds.direct(identity.fingerprint, fingerprint)
+        val members = setOf(identity.fingerprint, fingerprint)
+        val messageKey = peer.messagePublicKey?.let(::decodeMessagePublicKey)
+            ?: live[fingerprint]?.messagePublicKey
+            ?: return MeshMessageSendResult(messageId, 0, 0, "Нет проверенного ключа Messenger. Переподключи устройство.")
+        return runCatching {
+            val ownCopy = MeshMessageEnvelope.seal(
+                identity, identity.fingerprint, identity.messagePublicKey(), conversation, null, members, text, clock(), messageId
+            )
+            val outbound = MeshMessageEnvelope.seal(identity, fingerprint, messageKey, conversation, null, members, text, clock(), messageId)
+            saveMessage(MeshStoredMessage(ownCopy, MeshMessageStatus.LOCAL, clock()))
+            saveMessage(MeshStoredMessage(outbound, MeshMessageStatus.QUEUED, clock()))
+            val session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrNull()
+            val delivered = session != null && deliverMessage(session, outbound)
+            MeshMessageSendResult(messageId, if (delivered) 1 else 0, if (delivered) 0 else 1)
+        }.getOrElse { MeshMessageSendResult(messageId, 0, 0, it.message ?: "Сообщение не удалось зашифровать.") }
+    }
+
+    /** Group delivery encrypts one envelope for each member. Offline members retain their own ciphertext queue. */
+    suspend fun sendGroupMessage(groupId: String, text: String): MeshMessageSendResult {
+        val group = _groups.value.firstOrNull { it.id == groupId }
+            ?: return MeshMessageSendResult("", 0, 0, "Группа не найдена на этом устройстве.")
+        if (identity.fingerprint !in group.members) return MeshMessageSendResult("", 0, 0, "Это устройство исключено из группы.")
+        val messageId = java.util.UUID.randomUUID().toString()
+        return runCatching {
+            val ownCopy = MeshMessageEnvelope.seal(
+                identity, identity.fingerprint, identity.messagePublicKey(), group.conversationId, group.id,
+                group.members, text, clock(), messageId
+            )
+            saveMessage(MeshStoredMessage(ownCopy, MeshMessageStatus.LOCAL, clock()))
+            var delivered = 0
+            var queued = 0
+            group.members.filter { it != identity.fingerprint }.forEach { fingerprint ->
+                val peer = trust.trusted(fingerprint)
+                    ?: throw IllegalStateException("Доверие к участнику $fingerprint отозвано.")
+                val messageKey = peer.messagePublicKey?.let(::decodeMessagePublicKey)
+                    ?: live[fingerprint]?.messagePublicKey
+                    ?: throw IllegalStateException("У участника ${peer.name} нет проверенного ключа Messenger.")
+                val outbound = MeshMessageEnvelope.seal(
+                    identity, fingerprint, messageKey, group.conversationId, group.id, group.members, text, clock(), messageId
+                )
+                saveMessage(MeshStoredMessage(outbound, MeshMessageStatus.QUEUED, clock()))
+                val session = live[fingerprint] ?: runCatching { connect(peer); live[fingerprint] }.getOrNull()
+                if (session != null && deliverMessage(session, outbound)) delivered++ else queued++
+            }
+            MeshMessageSendResult(messageId, delivered, queued)
+        }.getOrElse { MeshMessageSendResult(messageId, 0, 0, it.message ?: "Не удалось отправить сообщение в группу.") }
+    }
+
+    /** Decrypts a local or received envelope only after checking the sender's pinned certificate and ECDH key. */
+    fun messageText(envelope: MeshMessageEnvelope): String {
+        val senderPeer = if (envelope.senderFingerprint == identity.fingerprint) null
+        else trust.trusted(envelope.senderFingerprint) ?: throw IllegalStateException("Отправитель больше не доверенный.")
+        val certificate = senderPeer?.certificate?.let { encoded ->
+            CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(Base64.getDecoder().decode(encoded))) as X509Certificate
+        } ?: identity.certificate
+        val encodedKey = if (senderPeer == null) identity.messagePublicKey().encoded
+        else Base64.getDecoder().decode(senderPeer.messagePublicKey ?: throw IllegalStateException("У отправителя нет сохранённого ключа Messenger."))
+        val senderKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encodedKey))
+        if (envelope.groupId != null) {
+            val group = _groups.value.firstOrNull { it.id == envelope.groupId }
+                ?: throw IllegalStateException("Подписанная группа не найдена.")
+            require(envelope.conversationId == group.conversationId && envelope.members.toSet() == group.members)
+            require(envelope.senderFingerprint in group.members && identity.fingerprint in group.members)
+        } else {
+            require(envelope.members.size == 2 && envelope.senderFingerprint in envelope.members && envelope.recipientFingerprint in envelope.members)
+            require(envelope.conversationId == MeshMessengerIds.direct(envelope.members.first(), envelope.members.last()))
+        }
+        return envelope.open(identity, certificate, senderKey)
+    }
+
+    /** Removes this conversation's local encrypted envelopes from the device. */
+    @Synchronized
+    fun clearMessageHistory(conversationId: String) {
+        val next = _messages.value.filterNot { it.envelope.conversationId == conversationId }
+        _messages.value = next
+        trust.saveMessages(next)
+        audit("messenger-clear", "Локальная история удалена: ${conversationId.take(80)}")
     }
 
     /** Sends one typed task to a trusted phone and waits for its real result. */
@@ -679,6 +804,7 @@ class MeshNode(
         }
         session.peerDeviceId = claimed
         session.peerName = hello.getString("name").ifBlank { claimed }
+        session.messagePublicKey = verifyMessageKey(session, hello)
         session.manifest = verifyManifest(session, hello)
         session.manifestReceivedAtMs = clock()
         val port = hello.optInt("port", 0)
@@ -691,15 +817,34 @@ class MeshNode(
 
     private fun helloMessage(): JSONObject {
         val signed = MeshCapabilityManifest.issue(identity, policy(), clock())
+        val messageKey = identity.messagePublicKey().encoded
         return MeshProtocol.message(
             "hello",
             "device" to identity.deviceId,
             "name" to name().take(40),
             "app" to "nexus",
             "port" to (server?.localPort ?: 0),
+            "messageKey" to Base64.getEncoder().encodeToString(messageKey),
+            "messageKeySig" to Base64.getEncoder().encodeToString(identity.sign(messageKey)),
             "manifest" to signed.manifest.toJson(),
             "manifestSig" to signed.signature
         )
+    }
+
+    private fun verifyMessageKey(session: Session, message: JSONObject): PublicKey? {
+        // The Messenger extension is optional so an older Mesh peer can still use the Node API.
+        if (!message.has("messageKey") && !message.has("messageKeySig")) return null
+        require(message.has("messageKey") && message.has("messageKeySig")) { "Неполное расширение ключа Messenger." }
+        val encoded = Base64.getDecoder().decode(message.getString("messageKey"))
+        require(encoded.size in 60..256) { "Неверный размер Messenger public key." }
+        val publicKey = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encoded))
+        val signatureValid = Signature.getInstance("SHA256withECDSA").run {
+            initVerify(session.peerCertificate.publicKey)
+            update(encoded)
+            verify(Base64.getDecoder().decode(message.getString("messageKeySig")))
+        }
+        require(signatureValid) { "Ключ Messenger не подписан ключом сопряжённого узла." }
+        return publicKey
     }
 
     private fun verifyManifest(session: Session, message: JSONObject): MeshCapabilityManifest? = try {
@@ -722,10 +867,20 @@ class MeshNode(
         live.put(session.fingerprint, session)?.takeIf { it !== session }?.close("Новое соединение заменило старое.")
         trust.peer(session.fingerprint)?.let { peer ->
             val addresses = (listOfNotNull(session.callback) + peer.addresses).distinct().take(6)
-            trust.save(peer.copy(lastSeenAt = clock(), addresses = addresses, name = session.peerName))
+            trust.save(
+                peer.copy(
+                    lastSeenAt = clock(), addresses = addresses, name = session.peerName,
+                    certificate = Base64.getEncoder().encodeToString(session.peerCertificate.encoded),
+                    messagePublicKey = session.messagePublicKey?.let { Base64.getEncoder().encodeToString(it.encoded) }
+                )
+            )
             _peers.value = trust.peers()
         }
         publishSessions()
+        scope.launch {
+            flushQueuedGroups(session)
+            flushQueuedMessages(session)
+        }
     }
 
     /** One snapshot of the live sessions; synchronized so an older snapshot never overwrites a newer one. */
@@ -811,6 +966,10 @@ class MeshNode(
                 }
                 session.waiting[id]?.complete(message)
             }
+            "group_create" -> acceptGroup(session, message)
+            "group_ack" -> session.groupAcks.remove(id)?.complete(true)
+            "chat_message" -> acceptMessage(session, message)
+            "chat_ack" -> session.messageAcks.remove(id)?.complete(true)
             "error" -> session.close(message.optString("reason"))
             else -> throw MeshProtocol.ProtocolException("Неожиданное сообщение.")
         }
@@ -873,6 +1032,118 @@ class MeshNode(
         // Progress notes arrive often; the stored history only needs status changes.
         if (statusChanged) trust.saveTasks(next)
     }
+
+    private fun acceptGroup(session: Session, message: JSONObject) {
+        val group = MeshGroup.parse(message.getJSONObject("group"))
+        require(group.creatorFingerprint == session.fingerprint && group.verify(session.peerCertificate)) {
+            "Подпись или владелец группы не прошли проверку."
+        }
+        require(identity.fingerprint in group.members && session.fingerprint in group.members) {
+            "Приглашение в группу не включает этот узел или отправителя."
+        }
+        val previous = _groups.value.firstOrNull { it.id == group.id }
+        require(previous == null || (previous.creatorFingerprint == group.creatorFingerprint &&
+            (group.revision > previous.revision || group.canonical().contentEquals(previous.canonical())))) {
+            "Версия группы откатилась или сменился её владелец."
+        }
+        saveGroup(group)
+        session.send(MeshProtocol.message("group_ack", "id" to group.id))
+    }
+
+    private fun acceptMessage(session: Session, message: JSONObject) {
+        val envelope = MeshMessageEnvelope.parse(message.getJSONObject("envelope"))
+        require(envelope.id == message.optString("id")) { "ID сообщения не совпадает с envelope." }
+        require(envelope.senderFingerprint == session.fingerprint && envelope.recipientFingerprint == identity.fingerprint) {
+            "Envelope Messenger адресован другому узлу."
+        }
+        // Decrypt and authenticate before acknowledging or storing. A relay cannot inject plaintext.
+        messageText(envelope)
+        val alreadyStored = _messages.value.any {
+            it.envelope.id == envelope.id && it.envelope.recipientFingerprint == identity.fingerprint
+        }
+        if (!alreadyStored) saveMessage(MeshStoredMessage(envelope, MeshMessageStatus.RECEIVED, clock()))
+        session.send(MeshProtocol.message("chat_ack", "id" to envelope.id))
+    }
+
+    @Synchronized
+    private fun saveGroup(group: MeshGroup) {
+        val next = (_groups.value.filterNot { it.id == group.id } + group).takeLast(32)
+        _groups.value = next
+        trust.saveGroups(next)
+    }
+
+    @Synchronized
+    private fun saveMessage(message: MeshStoredMessage) {
+        val envelope = message.envelope
+        val current = _messages.value
+        val index = current.indexOfFirst {
+            it.envelope.id == envelope.id && it.envelope.recipientFingerprint == envelope.recipientFingerprint
+        }
+        val next = if (index >= 0) current.toMutableList().also { it[index] = message }
+        else (current + message).takeLast(80)
+        _messages.value = next
+        trust.saveMessages(next)
+    }
+
+    @Synchronized
+    private fun updateMessage(id: String, recipient: String, status: MeshMessageStatus) {
+        val next = _messages.value.map { item ->
+            if (item.envelope.id == id && item.envelope.recipientFingerprint == recipient) item.copy(status = status, updatedAtMs = clock()) else item
+        }
+        _messages.value = next
+        trust.saveMessages(next)
+    }
+
+    private suspend fun deliverMessage(session: Session, envelope: MeshMessageEnvelope): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        val prior = session.messageAcks.putIfAbsent(envelope.id, deferred)
+        val waiting = prior ?: deferred
+        if (prior == null) {
+            try {
+                session.send(MeshProtocol.message("chat_message", "id" to envelope.id, "envelope" to envelope.toJson()))
+            } catch (_: Exception) {
+                session.messageAcks.remove(envelope.id, deferred)
+                updateMessage(envelope.id, envelope.recipientFingerprint, MeshMessageStatus.QUEUED)
+                return false
+            }
+        }
+        val accepted = withTimeoutOrNull(8_000) { waiting.await() } == true
+        if (accepted) updateMessage(envelope.id, envelope.recipientFingerprint, MeshMessageStatus.SENT)
+        else updateMessage(envelope.id, envelope.recipientFingerprint, MeshMessageStatus.QUEUED)
+        if (prior == null) session.messageAcks.remove(envelope.id, deferred)
+        return accepted
+    }
+
+    private suspend fun deliverGroup(session: Session, group: MeshGroup): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        val prior = session.groupAcks.putIfAbsent(group.id, deferred)
+        val waiting = prior ?: deferred
+        if (prior == null) {
+            try {
+                session.send(MeshProtocol.message("group_create", "group" to group.toJson()))
+            } catch (_: Exception) {
+                session.groupAcks.remove(group.id, deferred)
+                return false
+            }
+        }
+        val accepted = withTimeoutOrNull(8_000) { waiting.await() } == true
+        if (prior == null) session.groupAcks.remove(group.id, deferred)
+        return accepted
+    }
+
+    private suspend fun flushQueuedGroups(session: Session) {
+        _groups.value.filter { it.creatorFingerprint == identity.fingerprint && session.fingerprint in it.members }
+            .forEach { deliverGroup(session, it) }
+    }
+
+    private suspend fun flushQueuedMessages(session: Session) {
+        _messages.value.filter {
+            it.status == MeshMessageStatus.QUEUED && it.envelope.recipientFingerprint == session.fingerprint
+        }.forEach { deliverMessage(session, it.envelope) }
+    }
+
+    private fun decodeMessagePublicKey(encoded: String): PublicKey =
+        KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(encoded)))
 
     /** Forget finished and failed tasks (the security log stays). */
     fun clearHistory() {

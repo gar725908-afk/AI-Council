@@ -9,14 +9,24 @@ import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.PrivateKey
+import java.security.PublicKey
 import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import java.util.Base64
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,6 +53,16 @@ interface MeshIdentity {
         initSign(privateKey())
         update(data)
         sign()
+    }
+
+    /** Public key used for recipient-specific Messenger encryption. */
+    fun messagePublicKey(): PublicKey = certificate.publicKey
+
+    /** ECDH output; private key material stays with this identity implementation. */
+    fun deriveMessageSecret(peerPublicKey: PublicKey): ByteArray = KeyAgreement.getInstance("ECDH").run {
+        init(privateKey())
+        doPhase(peerPublicKey, true)
+        generateSecret()
     }
 
     /**
@@ -85,13 +105,22 @@ object MeshFingerprint {
 }
 
 /** Production identity: the key lives in Android Keystore (hardware-backed where the phone has it). */
-class AndroidKeystoreIdentity private constructor(private val alias: String) : MeshIdentity {
+class AndroidKeystoreIdentity private constructor(private val context: Context, private val alias: String) : MeshIdentity {
     private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+    private val messageKeys = AndroidMessageKeyStore(context)
 
     override val certificate: X509Certificate
         get() = keyStore.getCertificate(alias) as X509Certificate
 
     override fun privateKey(): PrivateKey = keyStore.getKey(alias, null) as PrivateKey
+
+    override fun messagePublicKey(): PublicKey = messageKeys.keyPair().public
+
+    override fun deriveMessageSecret(peerPublicKey: PublicKey): ByteArray = KeyAgreement.getInstance("ECDH").run {
+        init(messageKeys.keyPair().private)
+        doPhase(peerPublicKey, true)
+        generateSecret()
+    }
 
     /** True when the private key is inside secure hardware (TEE/StrongBox). */
     fun hardwareBacked(): Boolean = runCatching {
@@ -111,7 +140,7 @@ class AndroidKeystoreIdentity private constructor(private val alias: String) : M
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val ALIAS = "nexus-mesh-identity-v1"
 
-        fun loadOrCreate(@Suppress("UNUSED_PARAMETER") context: Context): AndroidKeystoreIdentity {
+        fun loadOrCreate(context: Context): AndroidKeystoreIdentity {
             val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (!store.containsAlias(ALIAS)) {
                 val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE)
@@ -130,13 +159,92 @@ class AndroidKeystoreIdentity private constructor(private val alias: String) : M
                 generator.initialize(spec)
                 generator.generateKeyPair()
             }
-            return AndroidKeystoreIdentity(ALIAS)
+            return AndroidKeystoreIdentity(context.applicationContext, ALIAS)
         }
 
-        /** Forget the identity (owner's «Сбросить узел»): every peer must pair again. */
-        fun destroy() {
+        /** Forget both private identities (owner's reset): every peer must pair again. */
+        fun destroy(context: Context) {
             runCatching { KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(ALIAS) }
+            runCatching { AndroidMessageKeyStore(context.applicationContext).destroy() }
         }
+    }
+}
+
+/** ECDH private key is wrapped by a non-exportable Android Keystore AES key before persistence. */
+private class AndroidMessageKeyStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("nexus_mesh_message_keys", Context.MODE_PRIVATE)
+    @Volatile private var cached: KeyPair? = null
+
+    @Synchronized
+    fun keyPair(): KeyPair {
+        cached?.let { return it }
+        val public = prefs.getString("public", null)
+        val ivText = prefs.getString("iv", null)
+        val encryptedText = prefs.getString("private_wrapped", null)
+        if (public == null && ivText == null && encryptedText == null) return generateAndStore().also { cached = it }
+        require(public != null && ivText != null && encryptedText != null) { "Ключ Messenger повреждён — сбрось ключи NEXUS Mesh и сопряги устройства заново." }
+        val wrappingKey = wrappingKey()
+        val privateBytes = Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.DECRYPT_MODE, wrappingKey, GCMParameterSpec(128, Base64.getDecoder().decode(ivText)))
+            doFinal(Base64.getDecoder().decode(encryptedText))
+        }
+        val pair = try {
+            val factory = KeyFactory.getInstance("EC")
+            KeyPair(
+                factory.generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(public))),
+                factory.generatePrivate(PKCS8EncodedKeySpec(privateBytes))
+            )
+        } finally {
+            privateBytes.fill(0)
+        }
+        cached = pair
+        return pair
+    }
+
+    @Synchronized
+    fun destroy() {
+        cached = null
+        prefs.edit().clear().apply()
+        runCatching { KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(MESSAGE_KEY_ALIAS) }
+    }
+
+    @Synchronized
+    private fun generateAndStore(): KeyPair {
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec("secp256r1"))
+        val pair = generator.generateKeyPair()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
+        val privateBytes = pair.private.encoded
+        val wrapped = try { cipher.doFinal(privateBytes) } finally { privateBytes.fill(0) }
+        prefs.edit()
+            .putString("public", Base64.getEncoder().encodeToString(pair.public.encoded))
+            .putString("iv", Base64.getEncoder().encodeToString(cipher.iv))
+            .putString("private_wrapped", Base64.getEncoder().encodeToString(wrapped))
+            .apply()
+        return pair
+    }
+
+    private fun wrappingKey(): SecretKey {
+        val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (store.containsAlias(MESSAGE_KEY_ALIAS)) return store.getKey(MESSAGE_KEY_ALIAS, null) as SecretKey
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                MESSAGE_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    companion object {
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val MESSAGE_KEY_ALIAS = "nexus-mesh-message-wrap-v1"
     }
 }
 
