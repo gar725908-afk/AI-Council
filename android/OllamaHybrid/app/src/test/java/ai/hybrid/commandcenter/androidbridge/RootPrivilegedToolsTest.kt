@@ -93,9 +93,9 @@ class PrivilegedDiagnosticsToolTest {
     private val tool = PrivilegedDiagnosticsTool(ApplicationProvider.getApplicationContext())
 
     @Test
-    fun `tool is sensitive and root-only`() {
+    fun `tool is sensitive and only accepts verified privileged transports`() {
         assertEquals(ActionRisk.SENSITIVE, tool.risk)
-        assertEquals(setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.ROOT), tool.supportedTransports)
+        assertEquals(setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT), tool.supportedTransports)
         assertEquals(BridgeCapability.PROCESS_INSPECTION, tool.capability)
     }
 
