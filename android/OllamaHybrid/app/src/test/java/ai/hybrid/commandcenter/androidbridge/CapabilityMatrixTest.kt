@@ -15,6 +15,7 @@ class CapabilityMatrixTest {
         rootProbeAttempted: Boolean = false,
         rootConfirmed: Boolean = false,
         shizukuReady: Boolean = false,
+        shizukuUid: Int? = null,
         cameraPermissionGranted: Boolean = false,
         flashAvailable: Boolean = false
     ) = CapabilityInputs(
@@ -25,6 +26,7 @@ class CapabilityMatrixTest {
         rootProbeAttempted = rootProbeAttempted,
         rootConfirmed = rootConfirmed,
         shizukuReady = shizukuReady,
+        shizukuUid = shizukuUid,
         cameraPermissionGranted = cameraPermissionGranted,
         flashAvailable = flashAvailable
     )
@@ -118,7 +120,7 @@ class CapabilityMatrixTest {
 
     @Test
     fun `ready Shizuku exposes only the typed inspection capability`() {
-        val input = inputs(shizukuInstalled = true, shizukuReady = true)
+        val input = inputs(shizukuInstalled = true, shizukuReady = true, shizukuUid = 2000)
         val states = CapabilityMatrix.derive(input)
         val inspection = state(states, BridgeCapability.PROCESS_INSPECTION)
         assertEquals(CapabilityAvailability.AVAILABLE, inspection.availability)
@@ -129,6 +131,15 @@ class CapabilityMatrixTest {
         val snapshot = CapabilityMatrix.snapshot(input, 2L)
         assertTrue(snapshot.capabilities.contains(BridgeCapability.PROCESS_INSPECTION))
         assertFalse(snapshot.capabilities.contains(BridgeCapability.PRIVILEGED_FILESYSTEM))
+    }
+
+    @Test
+    fun `Shizuku root UID is represented as a separate privilege and transport`() {
+        val input = inputs(shizukuInstalled = true, shizukuReady = true, shizukuUid = 0)
+        val inspection = state(CapabilityMatrix.derive(input), BridgeCapability.PROCESS_INSPECTION)
+        assertEquals(BridgeTransport.SHIZUKU_ROOT, inspection.transport)
+        assertTrue(BridgePrivilege.SHIZUKU_ROOT in CapabilityMatrix.privileges(input))
+        assertFalse(BridgePrivilege.SHIZUKU_ADB in CapabilityMatrix.privileges(input))
     }
 
     @Test
