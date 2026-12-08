@@ -1,6 +1,5 @@
 package ai.hybrid.commandcenter.androidbridge
 
-import java.util.concurrent.TimeUnit
 
 data class RootProbeResult(
     val available: Boolean,
@@ -17,20 +16,24 @@ object RootAccessProbe {
     fun check(timeoutSeconds: Long = 8): RootProbeResult {
         val boundedTimeout = timeoutSeconds.coerceIn(1L, 15L)
         return try {
-            val process = ProcessBuilder("su", "-c", "id -u")
-                .redirectErrorStream(true)
-                .start()
-            val finished = process.waitFor(boundedTimeout, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
+            val execution = PrivilegedProcessRunner.run(
+                command = listOf("su", "-c", "id -u"),
+                timeoutMillis = boundedTimeout * 1_000L,
+                outputLimitChars = 4_096
+            )
+            if (execution.timedOut) {
                 return RootProbeResult(false, null, "timeout", "Root manager did not answer within ${boundedTimeout}s")
             }
-            val output = process.inputStream.bufferedReader().use { it.readText().take(4096).trim() }
+            val output = execution.output.trim()
             val uid = output.lineSequence().lastOrNull()?.trim()?.toIntOrNull()
-            val granted = process.exitValue() == 0 && uid == 0
+            val granted = execution.readerError == null && execution.exitCode == 0 && uid == 0
             RootProbeResult(
                 granted, uid, output,
-                if (granted) "Superuser identity confirmed (uid=0)" else "Root denied, unavailable, or non-root identity"
+                when {
+                    execution.readerError != null -> "Root output could not be read: ${execution.readerError}"
+                    granted -> "Superuser identity confirmed (uid=0)"
+                    else -> "Root denied, unavailable, or non-root identity"
+                }
             )
         } catch (error: Exception) {
             RootProbeResult(false, null, error.javaClass.simpleName, error.message ?: "su unavailable")

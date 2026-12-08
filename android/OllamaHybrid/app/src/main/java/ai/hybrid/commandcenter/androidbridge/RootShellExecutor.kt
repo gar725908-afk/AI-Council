@@ -43,27 +43,37 @@ object RootShellExecutor {
     fun run(command: PrivilegedCommand, timeoutSeconds: Long = 15): ShellOutcome {
         val bounded = timeoutSeconds.coerceIn(1L, 60L)
         return try {
-            val process = ProcessBuilder("su", "-c", command.shellCommand)
-                .redirectErrorStream(true)
-                .start()
-            val finished = process.waitFor(bounded, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return ShellOutcome(false, null, "", "Команда не завершилась за ${bounded} с и была остановлена.")
-            }
-            val output = process.inputStream.bufferedReader()
-                .use { it.readText() }
-                .take(MAX_OUTPUT_CHARS)
-            val exit = process.exitValue()
+            val result = PrivilegedProcessRunner.run(
+                command = listOf("su", "-c", command.shellCommand),
+                timeoutMillis = bounded * 1_000L,
+                outputLimitChars = MAX_OUTPUT_CHARS
+            )
             when {
-                exit != 0 -> ShellOutcome(false, exit, output, "Команда завершилась с кодом $exit.")
-                output.isBlank() -> ShellOutcome(false, exit, "", "Команда не вернула вывод.")
-                else -> ShellOutcome(true, exit, output, "Выполнено за счёт Root (uid=0).", uid = 0)
+                result.timedOut -> ShellOutcome(
+                    false, null, result.output,
+                    "Команда не завершилась за ${bounded} с и была остановлена."
+                )
+                result.readerError != null -> ShellOutcome(
+                    false, result.exitCode, result.output,
+                    "Не удалось полностью прочитать вывод команды: ${result.readerError}"
+                )
+                result.exitCode != 0 -> ShellOutcome(
+                    false, result.exitCode, result.output,
+                    "Команда завершилась с кодом ${result.exitCode}."
+                )
+                result.output.isBlank() -> ShellOutcome(
+                    false, result.exitCode, "", "Команда не вернула вывод."
+                )
+                else -> ShellOutcome(
+                    true, result.exitCode, result.output,
+                    "Выполнено за счёт Root (uid=0).", uid = 0
+                )
             }
         } catch (error: Exception) {
             ShellOutcome(false, null, "", "Root недоступен: " + (error.message ?: error.javaClass.simpleName))
         }
     }
+
 }
 
 /** Pure parsers over privileged output, so the UI shows structure and tests cover it. */

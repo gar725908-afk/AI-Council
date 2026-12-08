@@ -2,7 +2,6 @@ package ai.hybrid.commandcenter.androidbridge
 
 import android.system.Os
 import androidx.annotation.Keep
-import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
@@ -23,17 +22,16 @@ class NexusPrivilegedService : INexusPrivilegedService.Stub() {
             ?: return ERROR_PREFIX + "Неизвестная команда."
         val bounded = timeoutSeconds.coerceIn(1L, 60L)
         return try {
-            val process = ProcessBuilder("sh", "-c", command.shellCommand)
-                .redirectErrorStream(true)
-                .start()
-            if (!process.waitFor(bounded, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                return ERROR_PREFIX + "Команда не завершилась за $bounded с."
+            val result = PrivilegedProcessRunner.run(
+                command = listOf("sh", "-c", command.shellCommand),
+                timeoutMillis = bounded * 1_000L,
+                outputLimitChars = RootShellExecutor.MAX_OUTPUT_CHARS
+            )
+            when {
+                result.timedOut -> ERROR_PREFIX + "Команда не завершилась за $bounded с. Вывод: ${result.output.take(500)}"
+                result.readerError != null -> ERROR_PREFIX + "Ошибка чтения вывода: ${result.readerError}"
+                else -> "$uid${SEPARATOR}${result.exitCode ?: -1}${SEPARATOR}${result.output}"
             }
-            val output = process.inputStream.bufferedReader()
-                .use { it.readText() }
-                .take(RootShellExecutor.MAX_OUTPUT_CHARS)
-            "$uid${SEPARATOR}${process.exitValue()}${SEPARATOR}$output"
         } catch (error: Throwable) {
             ERROR_PREFIX + (error.message ?: error.javaClass.simpleName)
         }
