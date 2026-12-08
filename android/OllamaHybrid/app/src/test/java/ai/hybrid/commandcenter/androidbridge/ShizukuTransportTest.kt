@@ -114,14 +114,26 @@ class ShizukuTransportTest {
     }
 
     @Test
-    fun `shizuku shares the fixed command enum, never free-form shell`() {
-        // The transport takes a PrivilegedCommand, so there is no code path that
-        // accepts a shell string. Guard the enum content as well.
-        assertTrue(RootShellExecutor.PrivilegedCommand.entries.isNotEmpty())
-        RootShellExecutor.PrivilegedCommand.entries.forEach { command ->
-            assertTrue(!command.shellCommand.contains("rm "))
-            assertTrue(!command.shellCommand.contains("&&"))
-            assertTrue(!command.shellCommand.contains(";"))
+    fun `shizuku accepts arbitrary shell syntax without a fixed command allowlist`() {
+        val commands = listOf(
+            "id; getprop ro.product.model",
+            "find /data -maxdepth 2 -type f | head -n 10",
+            "echo first && echo second",
+            "pm list packages"
+        )
+        commands.forEach { command ->
+            assertEquals(null, NexusPrivilegedService.commandValidationError(command))
         }
+    }
+
+    @Test
+    fun `shizuku rejects only empty oversized or NUL-containing shell text`() {
+        assertTrue(NexusPrivilegedService.commandValidationError("  ") != null)
+        assertTrue(
+            NexusPrivilegedService.commandValidationError(
+                "x".repeat(RootShellExecutor.MAX_COMMAND_CHARS + 1)
+            ) != null
+        )
+        assertTrue(NexusPrivilegedService.commandValidationError("id\\u0000echo blocked") != null)
     }
 }
