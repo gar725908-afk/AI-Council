@@ -174,7 +174,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `oversized output is bounded`() = runBlocking {
+    fun `large tool output is preserved without a generic character cap`() = runBlocking {
         val sink = RecordingSink()
         val chatty = FakeTool(behavior = { _, transport ->
             BridgeResult(true, transport, "x".repeat(100_000), mapOf("big" to "y".repeat(100_000)))
@@ -184,8 +184,8 @@ class BridgeGatewayTest {
             snapshot(), setOf(BridgeTransport.NATIVE), "user"
         )
         val success = outcome as GatewayOutcome.Success
-        assertEquals(1_000, success.result.message.length)
-        assertEquals(1_000, success.result.data.getValue("big").length)
+        assertEquals(100_000, success.result.message.length)
+        assertEquals(100_000, success.result.data.getValue("big").length)
     }
 
     @Test
