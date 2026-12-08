@@ -191,7 +191,7 @@ object AgentToolCallProtocol {
             readScreen.capability == BridgeCapability.ACCESSIBLE_UI_TREE &&
             BridgeTransport.ACCESSIBILITY in readScreen.supportedTransports
         ) {
-            lines += "- ui.read_screen: reads visible Accessibility labels; SENSITIVE; arguments {}; requires Accessibility; $actionAuthorization."
+            lines += "- ui.read_screen: reads visible Accessibility labels; SENSITIVE; arguments {}; requires Accessibility; screen content may be private; $actionAuthorization."
         }
 
         val flashlight = registry.get("hardware.flashlight.set")
