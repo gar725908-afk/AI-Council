@@ -306,10 +306,10 @@ class NexusSmokeTest {
         compose.onNodeWithTag("send").performClick()
         compose.waitUntil(600_000) {
             count("error-panel") > 0 ||
-                (count("nex-message") >= previousMessages + 2 && count("nex-streaming") == 0)
+                (count("nex-message") >= previousMessages + 1 && count("nex-streaming") == 0)
         }
         assertTrue("the local model must answer without network access", count("error-panel") == 0)
-        assertTrue("a new user and assistant message must appear", count("nex-message") >= previousMessages + 2)
+        assertTrue("a new assistant response must appear", count("nex-message") >= previousMessages + 2)
     }
 
     /**

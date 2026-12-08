@@ -53,6 +53,7 @@ adb shell cmd connectivity airplane-mode enable
 sleep 3
 AIRPLANE_STATE=$(adb shell settings get global airplane_mode_on | tr -d '\r')
 if [ "$AIRPLANE_STATE" != "1" ]; then
+  adb shell cmd connectivity airplane-mode disable || true
   echo "Android emulator did not enter airplane mode"
   exit 1
 fi
