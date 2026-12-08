@@ -120,7 +120,7 @@ class NexusDeviceToolRuntime(
         val privileges = access.capabilities.privileges.map { it.name }.sorted()
         val capabilities = access.capabilities.capabilities.map { it.name }.sorted()
         val transports = access.transports.map { it.name }.sorted()
-        val tools = registry.all().sortedBy { it.id }.joinToString("\\n") { tool ->
+        val tools = registry.all().sortedBy { it.id }.joinToString("\n") { tool ->
             "- ${tool.id}: ${tool.risk.name}, ${tool.capability.name}, transports=${tool.supportedTransports.map { it.name }.sorted().joinToString(",")}"
         }
         return buildString {
