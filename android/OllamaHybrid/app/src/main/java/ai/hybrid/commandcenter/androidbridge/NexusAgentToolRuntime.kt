@@ -82,7 +82,11 @@ class NexusAgentToolRuntime(
         if (invalid != null) return AgentToolSubmission.Rejected(invalid)
 
         val requestId = UUID.randomUUID().toString()
-        val autonomyGrant = if (tool.risk != ActionRisk.READ_ONLY && persistentAutonomyEnabled()) {
+        val autonomyGrant = if (
+            tool.risk != ActionRisk.READ_ONLY &&
+            !tool.requiresExplicitOwnerApproval &&
+            persistentAutonomyEnabled()
+        ) {
             PersistentAutonomyGrant(requestId, tool.id, clock())
         } else null
         val request = BridgeRequest(
