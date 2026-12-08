@@ -20,8 +20,8 @@ data class AgentToolLoopResult(
 )
 
 class NexusAgentToolLoop(
-    private val proposeTool: suspend (AgentToolProposal, AgentToolOrigin) -> AgentToolSubmission,
-    private val maxToolCalls: Int = AgentToolCallProtocol.MAX_TOOL_CALLS
+    private val maxToolCalls: Int = AgentToolCallProtocol.MAX_TOOL_CALLS,
+    private val proposeTool: suspend (AgentToolProposal, AgentToolOrigin) -> AgentToolSubmission
 ) {
     init {
         require(maxToolCalls in 1..AgentToolCallProtocol.MAX_TOOL_CALLS) {
