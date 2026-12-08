@@ -167,7 +167,7 @@ object CapabilityMatrix {
         when {
             capability == BridgeCapability.PROCESS_INSPECTION && inputs.shizukuReady && inputs.shizukuUid == 0 ->
                 CapabilityState(capability, CapabilityAvailability.AVAILABLE, BridgeTransport.SHIZUKU_ROOT,
-                    "Shizuku работает с UID 0: доступны типизированные root-команды диагностики")
+                    "Shizuku работает с UID 0: доступен общий Shell через Shizuku Root")
             capability == BridgeCapability.PROCESS_INSPECTION && inputs.shizukuReady && inputs.shizukuUid == 2000 ->
                 CapabilityState(capability, CapabilityAvailability.AVAILABLE, BridgeTransport.SHIZUKU_ADB,
                     "Shizuku работает с UID 2000 (ADB Shell), это не Root")
@@ -176,7 +176,7 @@ object CapabilityMatrix {
                     capability,
                     CapabilityAvailability.AVAILABLE,
                     BridgeTransport.ROOT,
-                    "Root подтверждён: доступны типизированные команды диагностики процессов и устройства"
+                    "Root подтверждён: доступен общий Shell с Root-полномочиями"
                 )
             inputs.shizukuReady && inputs.shizukuUid == 0 -> CapabilityState(
                 capability, CapabilityAvailability.DEGRADED, BridgeTransport.SHIZUKU_ROOT,
