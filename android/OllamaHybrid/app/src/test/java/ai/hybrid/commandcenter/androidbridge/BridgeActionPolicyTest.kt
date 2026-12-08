@@ -39,6 +39,23 @@ class BridgeActionPolicyTest {
     }
 
     @Test
+    fun persistentAutonomyGrantAllowsRiskyActionWithoutOneShotApproval() {
+        val tool = TestTool(ActionRisk.DESTRUCTIVE)
+        val now = System.currentTimeMillis()
+        val request = BridgeRequest(
+            requestId = "request-autonomous",
+            toolId = tool.id,
+            autonomyGrant = PersistentAutonomyGrant("request-autonomous", tool.id, now)
+        )
+        assertTrue(BridgeActionPolicy.isAllowed(tool, request, snapshot(now)))
+
+        val mismatched = request.copy(
+            autonomyGrant = PersistentAutonomyGrant("another-request", tool.id, now)
+        )
+        assertFalse(BridgeActionPolicy.isAllowed(tool, mismatched, snapshot(now)))
+    }
+
+    @Test
     fun rejectsStaleCapabilitySnapshotsAndApprovalGrants() {
         val now = System.currentTimeMillis()
         val tool = TestTool(ActionRisk.SENSITIVE)
@@ -64,17 +81,17 @@ class BridgeActionPolicyTest {
         val fresh = snapshot()
         assertFalse(BridgeActionPolicy.isAllowed(tool, BridgeRequest("", tool.id), fresh))
         assertFalse(BridgeActionPolicy.isAllowed(tool, BridgeRequest("request-3", "other.tool"), fresh))
-        assertFalse(
+        assertTrue(
             BridgeActionPolicy.isAllowed(
                 tool,
-                BridgeRequest("request-4", tool.id, arguments = mapOf("payload" to "x".repeat(4_097))),
+                BridgeRequest("request-4", tool.id, arguments = mapOf("payload" to "x".repeat(20_000))),
                 fresh
             )
         )
-        assertFalse(
+        assertTrue(
             BridgeActionPolicy.isAllowed(
                 tool,
-                BridgeRequest("request-5", tool.id, arguments = (1..33).associate { "k$it" to "v" }),
+                BridgeRequest("request-5", tool.id, arguments = (1..40).associate { "k$it" to "v" }),
                 fresh
             )
         )

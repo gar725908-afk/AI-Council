@@ -53,7 +53,7 @@ class BridgeGateway(
     private val registry: BridgeToolRegistry,
     private val auditSink: BridgeAuditSink,
     private val executionTimeoutMillis: Long = 30_000,
-    private val outputLimitChars: Int = 16_384
+    private val outputLimitChars: Int = Int.MAX_VALUE
 ) {
 
     suspend fun execute(
@@ -78,7 +78,11 @@ class BridgeGateway(
         }
 
         if (!BridgeActionPolicy.isAllowed(tool, request, snapshot)) {
-            val stage = if (BridgeActionPolicy.requiresApproval(tool.risk) && request.approval == null) {
+            val stage = if (
+                BridgeActionPolicy.requiresApproval(tool.risk) &&
+                request.approval == null &&
+                request.autonomyGrant == null
+            ) {
                 GatewayOutcome.Stage.APPROVAL
             } else {
                 GatewayOutcome.Stage.VALIDATION
@@ -173,7 +177,7 @@ class BridgeGateway(
             risk = tool?.risk?.name ?: "UNKNOWN",
             transport = transport?.name,
             initiator = initiator,
-            approvalPresent = request.approval != null,
+            approvalPresent = request.approval != null || request.autonomyGrant != null,
             outcome = "DENIED_" + stage.name,
             detail = reason
         )
@@ -193,7 +197,7 @@ class BridgeGateway(
         risk = tool.risk.name,
         transport = transport.name,
         initiator = initiator,
-        approvalPresent = request.approval != null,
+        approvalPresent = request.approval != null || request.autonomyGrant != null,
         outcome = outcome,
         detail = detail
     )

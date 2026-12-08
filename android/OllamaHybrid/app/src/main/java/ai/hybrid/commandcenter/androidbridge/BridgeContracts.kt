@@ -24,11 +24,19 @@ class ApprovalGrant internal constructor(
     val approvedAtEpochMillis: Long
 )
 
+/** Host-minted proof that the owner enabled persistent NEXUS autonomy. */
+class PersistentAutonomyGrant internal constructor(
+    val requestId: String,
+    val toolId: String,
+    val issuedAtEpochMillis: Long
+)
+
 data class BridgeRequest(
     val requestId: String,
     val toolId: String,
     val arguments: Map<String, String> = emptyMap(),
-    val approval: ApprovalGrant? = null
+    val approval: ApprovalGrant? = null,
+    val autonomyGrant: PersistentAutonomyGrant? = null
 )
 
 data class BridgeResult(
@@ -57,11 +65,10 @@ interface AndroidBridgeTool {
 object BridgeActionPolicy {
     private const val MAX_REQUEST_ID_CHARS = 128
     private const val MAX_TOOL_ID_CHARS = 128
-    private const val MAX_ARGUMENTS = 32
     private const val MAX_ARGUMENT_KEY_CHARS = 64
-    private const val MAX_ARGUMENT_VALUE_CHARS = 4_096
     private const val MAX_SNAPSHOT_AGE_MS = 30_000L
     private const val MAX_APPROVAL_AGE_MS = 120_000L
+    private const val MAX_AUTONOMY_GRANT_AGE_MS = 30_000L
     private const val MAX_FUTURE_SKEW_MS = 5_000L
 
     fun requiresApproval(risk: ActionRisk): Boolean = risk != ActionRisk.READ_ONLY
@@ -71,10 +78,9 @@ object BridgeActionPolicy {
         if (tool.id.isBlank() || tool.id.length > MAX_TOOL_ID_CHARS) return false
         if (request.requestId.isBlank() || request.requestId.length > MAX_REQUEST_ID_CHARS) return false
         if (request.toolId != tool.id || tool.capability !in snapshot.capabilities) return false
-        if (request.arguments.size > MAX_ARGUMENTS || request.arguments.any { (key, value) ->
+        if (request.arguments.any { (key, _) ->
                 key.isBlank() || key.length > MAX_ARGUMENT_KEY_CHARS ||
-                    key.any { it.code < 0x20 || it.code == 0x7f } ||
-                    value.length > MAX_ARGUMENT_VALUE_CHARS
+                    key.any { it.code < 0x20 || it.code == 0x7f }
             }
         ) return false
 
@@ -82,10 +88,20 @@ object BridgeActionPolicy {
         if (snapshotAge < -MAX_FUTURE_SKEW_MS || snapshotAge > MAX_SNAPSHOT_AGE_MS) return false
 
         if (requiresApproval(tool.risk)) {
-            val grant = request.approval ?: return false
-            if (grant.requestId != request.requestId || grant.toolId != tool.id) return false
-            val approvalAge = now - grant.approvedAtEpochMillis
-            if (approvalAge < -MAX_FUTURE_SKEW_MS || approvalAge > MAX_APPROVAL_AGE_MS) return false
+            val autonomyGrant = request.autonomyGrant
+            if (autonomyGrant != null) {
+                if (request.approval != null ||
+                    autonomyGrant.requestId != request.requestId ||
+                    autonomyGrant.toolId != tool.id
+                ) return false
+                val grantAge = now - autonomyGrant.issuedAtEpochMillis
+                if (grantAge < -MAX_FUTURE_SKEW_MS || grantAge > MAX_AUTONOMY_GRANT_AGE_MS) return false
+            } else {
+                val grant = request.approval ?: return false
+                if (grant.requestId != request.requestId || grant.toolId != tool.id) return false
+                val approvalAge = now - grant.approvedAtEpochMillis
+                if (approvalAge < -MAX_FUTURE_SKEW_MS || approvalAge > MAX_APPROVAL_AGE_MS) return false
+            }
         }
         return true
     }

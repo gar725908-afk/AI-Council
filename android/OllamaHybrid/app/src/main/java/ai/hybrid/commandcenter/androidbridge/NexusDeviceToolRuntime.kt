@@ -1,6 +1,7 @@
 package ai.hybrid.commandcenter.androidbridge
 
 import android.content.Context
+import android.os.Build
 import ai.hybrid.commandcenter.nexus.MissionJournal
 
 /** A fresh, host-derived capability and transport snapshot for one tool operation. */
@@ -27,6 +28,7 @@ class NexusDeviceToolRuntime(
     private val appContext = context.applicationContext
 
     val inspector: DeviceInspector = DeviceInspector(appContext)
+    val autonomyStore: NexusAutonomyStore = NexusAutonomyStore(appContext)
 
     val registry: BridgeToolRegistry = BridgeToolRegistry().apply {
         register(DeviceDiagnosticsTool(inspector))
@@ -47,7 +49,11 @@ class NexusDeviceToolRuntime(
     )
 
     /** Host-owned, model-agnostic proposal/approval facade shared by NEX, Voice and Council. */
-    val agentRuntime: NexusAgentToolRuntime = NexusAgentToolRuntime(registry, gateway)
+    val agentRuntime: NexusAgentToolRuntime = NexusAgentToolRuntime(
+        registry = registry,
+        gateway = gateway,
+        persistentAutonomyEnabled = { autonomyStore.isEnabled() }
+    )
 
     // Root is never probed implicitly. Device Core writes this only after the owner
     // explicitly presses "Проверить Root"; the result is shared across all agent surfaces.
@@ -98,6 +104,34 @@ class NexusDeviceToolRuntime(
     ): AgentToolSubmission {
         val access = currentAccessState()
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
+    }
+
+    /**
+     * Live device context injected into the model. Contains only non-sensitive
+     * device identity and the current host capability/transport/tool registry.
+     */
+    fun deviceAwarenessContext(): String {
+        val access = currentAccessState()
+        val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+            .ifBlank { "Android device" }
+        val privileges = access.capabilities.privileges.map { it.name }.sorted()
+        val capabilities = access.capabilities.capabilities.map { it.name }.sorted()
+        val transports = access.transports.map { it.name }.sorted()
+        val tools = registry.all().sortedBy { it.id }.joinToString("\\n") { tool ->
+            "- ${tool.id}: ${tool.risk.name}, ${tool.capability.name}, transports=${tool.supportedTransports.map { it.name }.sorted().joinToString(",")}"
+        }
+        return buildString {
+            appendLine("EXECUTION HOST: Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; ${deviceName}.")
+            appendLine("PRIVILEGES: ${privileges.joinToString(", ").ifBlank { "STANDARD" }}.")
+            appendLine("CAPABILITIES: ${capabilities.joinToString(", ").ifBlank { "none" }}.")
+            appendLine("TRANSPORTS: ${transports.joinToString(", ").ifBlank { "none" }}.")
+            appendLine("PERSISTENT OWNER TRUST: ${if (autonomyStore.isEnabled()) "ENABLED" else "DISABLED"}.")
+            appendLine("REGISTERED TOOLS:")
+            append(tools.ifBlank { "none" })
+        }
     }
 
     /** Approval always uses a fresh capability snapshot, never the one from proposal time. */

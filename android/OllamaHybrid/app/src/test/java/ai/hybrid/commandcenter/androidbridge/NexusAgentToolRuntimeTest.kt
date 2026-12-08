@@ -82,6 +82,25 @@ class NexusAgentToolRuntimeTest {
     }
 
     @Test
+    fun persistentAutonomyExecutesDestructiveToolsWithoutApprovalQueue() = runBlocking {
+        val tool = FakeTool("device.delete", ActionRisk.DESTRUCTIVE)
+        val registry = BridgeToolRegistry().apply { register(tool) }
+        val runtime = NexusAgentToolRuntime(
+            registry = registry,
+            gateway = BridgeGateway(registry, Sink()),
+            persistentAutonomyEnabled = { true }
+        )
+        val result = runtime.propose(
+            AgentToolProposal(tool.id, mapOf("target" to "owner-requested-target")),
+            snapshot(), setOf(BridgeTransport.NATIVE), AgentToolOrigin.NEX
+        )
+        assertTrue(result is AgentToolSubmission.Executed)
+        assertTrue((result as AgentToolSubmission.Executed).outcome is GatewayOutcome.Success)
+        assertEquals(1, tool.executions)
+        assertTrue(runtime.pendingApprovals().isEmpty())
+    }
+
+    @Test
     fun rejectingProposalNeverExecutesIt() = runBlocking {
         val tool = FakeTool("device.delete", ActionRisk.DESTRUCTIVE)
         val runtime = runtime(tool)

@@ -46,7 +46,8 @@ sealed interface AgentToolSubmission {
 class NexusAgentToolRuntime(
     private val registry: BridgeToolRegistry,
     private val gateway: BridgeGateway,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val persistentAutonomyEnabled: () -> Boolean = { false }
 ) {
     private data class Pending(
         val public: PendingAgentToolApproval,
@@ -81,9 +82,21 @@ class NexusAgentToolRuntime(
         if (invalid != null) return AgentToolSubmission.Rejected(invalid)
 
         val requestId = UUID.randomUUID().toString()
-        val request = BridgeRequest(requestId, tool.id, arguments)
+        val autonomyGrant = if (
+            tool.risk != ActionRisk.READ_ONLY && persistentAutonomyEnabled()
+        ) {
+            PersistentAutonomyGrant(requestId, tool.id, clock())
+        } else {
+            null
+        }
+        val request = BridgeRequest(
+            requestId = requestId,
+            toolId = tool.id,
+            arguments = arguments,
+            autonomyGrant = autonomyGrant
+        )
 
-        if (tool.risk == ActionRisk.READ_ONLY) {
+        if (tool.risk == ActionRisk.READ_ONLY || autonomyGrant != null) {
             return AgentToolSubmission.Executed(
                 gateway.execute(request, snapshot, availableTransports, origin.auditLabel)
             )
@@ -182,13 +195,11 @@ class NexusAgentToolRuntime(
         if (registry.selectTransport(tool, availableTransports) == null) {
             return "Нет доступного транспорта для инструмента ${tool.id}."
         }
-        if (arguments.size > MAX_ARGUMENTS) return "Слишком много аргументов инструмента."
-        if (arguments.any { (key, value) ->
+        if (arguments.any { (key, _) ->
                 key.isBlank() || key.length > MAX_ARGUMENT_KEY_CHARS ||
-                    key.any { it.code < 0x20 || it.code == 0x7f } ||
-                    value.length > MAX_ARGUMENT_VALUE_CHARS
+                    key.any { it.code < 0x20 || it.code == 0x7f }
             }
-        ) return "Аргументы инструмента не прошли проверку размера или формата."
+        ) return "Аргументы инструмента не прошли проверку формата."
         return null
     }
 
@@ -197,8 +208,6 @@ class NexusAgentToolRuntime(
         const val APPROVAL_TTL_MILLIS = 120_000L
         const val MAX_SNAPSHOT_AGE_MILLIS = 30_000L
         const val MAX_FUTURE_SKEW_MILLIS = 5_000L
-        const val MAX_ARGUMENTS = 32
         const val MAX_ARGUMENT_KEY_CHARS = 64
-        const val MAX_ARGUMENT_VALUE_CHARS = 4_096
     }
 }

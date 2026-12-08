@@ -59,6 +59,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -110,6 +111,9 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
 
     var diagnostics by remember { mutableStateOf<DeviceDiagnostics?>(null) }
+    var persistentAutonomyEnabled by remember(deviceRuntime) {
+        mutableStateOf(deviceRuntime.autonomyStore.isEnabled())
+    }
     var rootResult by remember { mutableStateOf(deviceRuntime.rootProbeResult) }
     var rootProbeAttempted by remember { mutableStateOf(deviceRuntime.rootProbeResult != null) }
     var rootProbing by remember { mutableStateOf(false) }
@@ -250,6 +254,46 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
                     ) { Text("Обновить", fontSize = 12.sp) }
                 }
+            }
+        }
+
+        item {
+            SectionCard(title = "Автономная работа ИИ", accent = Violet) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Постоянное доверие владельца",
+                            color = PrimaryText,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Один раз разрешает NEXUS самостоятельно запускать все зарегистрированные инструменты, включая действия с повышенным риском, без повторных подтверждений внутри приложения.",
+                            color = SecondaryText,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = persistentAutonomyEnabled,
+                        onCheckedChange = { enabled ->
+                            deviceRuntime.autonomyStore.setEnabled(enabled)
+                            persistentAutonomyEnabled = enabled
+                        }
+                    )
+                }
+                Text(
+                    if (persistentAutonomyEnabled) {
+                        "Режим включён. NEXUS больше не спрашивает подтверждение каждого действия. Системные разрешения Android, Root/Shizuku и отдельные системные диалоги по-прежнему контролируются Android."
+                    } else {
+                        "Режим выключен. Для действий с повышенным риском Mission Console будет запрашивать подтверждение."
+                    },
+                    color = if (persistentAutonomyEnabled) SignalGreen else SecondaryText,
+                    fontSize = 11.sp
+                )
             }
         }
 

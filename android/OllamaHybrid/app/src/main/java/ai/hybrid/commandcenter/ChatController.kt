@@ -623,9 +623,16 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     credentialVault.get(AndroidCredentialVault.providerKeyId(providerKind.name))
                 }
                 if (council) {
-                    val toolInstructions = AgentToolCallProtocol.systemInstruction(
-                        (appContext as NexusApplication).deviceToolRuntime.registry
-                    )
+                    val toolInstructions = run {
+                        val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
+                        AgentToolCallProtocol.systemInstruction(
+                            registry = deviceRuntime.registry,
+                            persistentAutonomyEnabled = deviceRuntime.autonomyStore.isEnabled(),
+                            deviceAwarenessContext = withContext(Dispatchers.IO) {
+                                deviceRuntime.deviceAwarenessContext()
+                            }
+                        )
+                    }
                     val goal = withContext(Dispatchers.IO) {
                         buildCouncilConversationContext(
                             chatState.second,
@@ -709,9 +716,16 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
                         ).filter { it.isNotBlank() }.joinToString("\n\n")
                     }
-                    val toolInstructions = AgentToolCallProtocol.systemInstruction(
-                        (appContext as NexusApplication).deviceToolRuntime.registry
-                    )
+                    val toolInstructions = run {
+                        val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
+                        AgentToolCallProtocol.systemInstruction(
+                            registry = deviceRuntime.registry,
+                            persistentAutonomyEnabled = deviceRuntime.autonomyStore.isEnabled(),
+                            deviceAwarenessContext = withContext(Dispatchers.IO) {
+                                deviceRuntime.deviceAwarenessContext()
+                            }
+                        )
+                    }
                     val history = buildProviderConversationMessages(
                         chatState.second, instructions, userName, toolInstructions
                     )

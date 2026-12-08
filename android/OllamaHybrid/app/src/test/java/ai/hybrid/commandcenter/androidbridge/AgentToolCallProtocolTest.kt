@@ -41,6 +41,51 @@ class AgentToolCallProtocolTest {
             ActionRisk.SENSITIVE, setOf(BridgeTransport.ACCESSIBILITY)))
         register(TestTool("root.diagnostics", BridgeCapability.PROCESS_INSPECTION,
             ActionRisk.SENSITIVE, setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT)))
+        register(TestTool("ui.capture_screen", BridgeCapability.SCREEN_CAPTURE,
+            ActionRisk.SENSITIVE, setOf(BridgeTransport.NATIVE)))
+        register(TestTool("system.open_screen", BridgeCapability.SYSTEM_SETTINGS,
+            ActionRisk.SENSITIVE, setOf(BridgeTransport.NATIVE)))
+        register(TestTool("github.read_file", BridgeCapability.REMOTE_CONNECTOR,
+            ActionRisk.READ_ONLY, setOf(BridgeTransport.NATIVE)))
+        register(TestTool("github.propose_fix", BridgeCapability.REMOTE_CONNECTOR,
+            ActionRisk.SENSITIVE, setOf(BridgeTransport.NATIVE)))
+    }
+
+    @Test
+    fun acceptsToolCallAfterMoreThanSixteenThousandCharacters() {
+        val prefix = "контекст ".repeat(2_500)
+        val parsed = AgentToolCallProtocol.parse(
+            prefix + """<nexus_tool_call>{"toolId":"device.diagnostics","arguments":{}}</nexus_tool_call>"""
+        )
+        assertTrue(parsed is AgentToolParseResult.Call)
+        assertTrue((parsed as AgentToolParseResult.Call).visibleText.startsWith("контекст"))
+    }
+
+    @Test
+    fun parsesAllAdditionalRegisteredToolsAndLargeFixPayload() {
+        val largeContent = "x".repeat(20_000)
+        val calls = listOf(
+            """<nexus_tool_call>{"toolId":"ui.capture_screen","arguments":{}}</nexus_tool_call>""",
+            """<nexus_tool_call>{"toolId":"system.open_screen","arguments":{"screen":"wifi"}}</nexus_tool_call>""",
+            """<nexus_tool_call>{"toolId":"github.read_file","arguments":{"path":"README.md"}}</nexus_tool_call>""",
+            """<nexus_tool_call>{"toolId":"github.propose_fix","arguments":{"path":"README.md","content":"$largeContent","sha":"abc123","title":"Update","body":"Tests"}}</nexus_tool_call>"""
+        )
+        calls.forEach { assertTrue(AgentToolCallProtocol.parse(it) is AgentToolParseResult.Call) }
+        val proposal = (AgentToolCallProtocol.parse(calls.last()) as AgentToolParseResult.Call).proposal
+        assertEquals(20_000, proposal.arguments["content"]?.length)
+    }
+
+    @Test
+    fun persistentAutonomyAndLiveDeviceContextAreIncludedInSystemInstructions() {
+        val prompt = AgentToolCallProtocol.systemInstruction(
+            registry(),
+            persistentAutonomyEnabled = true,
+            deviceAwarenessContext = "EXECUTION HOST: Android test device"
+        )
+        assertTrue(prompt.contains("PERSISTENT TRUST IS ENABLED"))
+        assertTrue(prompt.contains("do not ask for per-action NEXUS approval"))
+        assertTrue(prompt.contains("EXECUTION HOST: Android test device"))
+        assertTrue(!prompt.contains("requires one-shot owner approval"))
     }
 
     @Test
@@ -191,6 +236,10 @@ class AgentToolCallProtocolTest {
         assertTrue(prompt.contains("ui.tap"))
         assertTrue(prompt.contains("root.diagnostics"))
         assertTrue(prompt.contains("process_list"))
+        assertTrue(prompt.contains("ui.capture_screen"))
+        assertTrue(prompt.contains("system.open_screen"))
+        assertTrue(prompt.contains("github.read_file"))
+        assertTrue(prompt.contains("github.propose_fix"))
         assertTrue(prompt.contains("one-shot owner approval"))
         assertTrue(prompt.contains("as many sequential tool calls as the owner's task requires"))
         assertTrue(!prompt.contains("MAX_TOOL_CALLS"))

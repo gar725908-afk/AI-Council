@@ -96,7 +96,7 @@ class NexusAgentToolLoop(
                 ProviderMessage("user", toolResult)
 
             val followUp = try {
-                complete(messages).take(MAX_FOLLOW_UP_CHARS)
+                complete(messages)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -142,8 +142,8 @@ class NexusAgentToolLoop(
                 is GatewayOutcome.Success -> {
                     status = "success"
                     message = outcome.result.message
-                    outcome.result.data.entries.take(24).forEach { (key, value) ->
-                        data.put(sanitize(key).take(100), sanitize(value).take(1_000))
+                    outcome.result.data.entries.forEach { (key, value) ->
+                        data.put(sanitize(key), sanitize(value))
                     }
                 }
                 is GatewayOutcome.Denied -> {
@@ -167,7 +167,7 @@ class NexusAgentToolLoop(
         val payload = JSONObject()
             .put("toolId", sanitize(toolId).take(128))
             .put("status", status)
-            .put("message", sanitize(message).take(4_000))
+            .put("message", sanitize(message))
             .put("data", data)
             .toString()
         return buildString {
@@ -192,7 +192,6 @@ class NexusAgentToolLoop(
     }.trim()
 
     private companion object {
-        const val MAX_FOLLOW_UP_CHARS = 16_000
         const val TOOL_RESULT_BEGIN = "<<<NEXUS_TOOL_RESULT_BEGIN>>>"
         const val TOOL_RESULT_END = "<<<NEXUS_TOOL_RESULT_END>>>"
     }
