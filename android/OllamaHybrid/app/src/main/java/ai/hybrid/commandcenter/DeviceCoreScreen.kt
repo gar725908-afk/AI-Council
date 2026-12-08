@@ -196,6 +196,9 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     val cameraPermissionRequest = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { refresh() }
+    val runtimePermissionRequest = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { refresh() }
 
     LaunchedEffect(Unit) { refresh() }
 
@@ -840,6 +843,36 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     "Что приложение объявляет в манифесте и зачем. Список в коде сверяется с манифестом тестом.",
                     color = SecondaryText, fontSize = 11.sp
                 )
+                OutlinedButton(
+                    onClick = {
+                        val requested = buildList {
+                            add(Manifest.permission.CAMERA)
+                            add(Manifest.permission.RECORD_AUDIO)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+                            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                        }.filter { permission ->
+                            androidx.core.content.ContextCompat.checkSelfPermission(context, permission) !=
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                        }
+                        if (requested.isNotEmpty()) runtimePermissionRequest.launch(requested.toTypedArray()) else refresh()
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
+                ) { Text("Запросить все обычные разрешения", fontSize = 12.sp) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        Uri.parse("package:" + context.packageName)
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
+                    ) { Text("Разрешить доступ ко всем общим файлам", fontSize = 12.sp) }
+                }
                 PermissionCatalog.declared.forEach { entry ->
                     val granted = when (entry.grant) {
                         PermissionCatalog.Grant.INSTALL_TIME -> "Выдано при установке" to SignalGreen
@@ -851,6 +884,17 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                 Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "Не требуется на этой версии Android" to SignalGreen
                                 Environment.isExternalStorageManager() -> "Разрешено" to SignalGreen
                                 else -> "Не включено в системе" to SignalAmber
+                            }
+                            "moe.shizuku.manager.permission.API_V23" -> {
+                                val state = ShizukuTransport.status(shizukuInstalled)
+                                when (state.state) {
+                                    ShizukuTransport.State.READY -> ("Разрешено · " + state.accessLevel) to SignalGreen
+                                    ShizukuTransport.State.PERMISSION_REQUIRED -> "Ожидает подтверждения в Shizuku" to SignalAmber
+                                    ShizukuTransport.State.NOT_INSTALLED -> "Установите Shizuku" to SignalAmber
+                                    ShizukuTransport.State.SERVICE_NOT_RUNNING -> "Запустите службу Shizuku" to SignalAmber
+                                    ShizukuTransport.State.VERSION_TOO_OLD -> "Обновите Shizuku" to SignalRed
+                                    ShizukuTransport.State.UNKNOWN_IDENTITY -> "UID не распознан" to SignalRed
+                                }
                             }
                             else -> "Статус требует отдельной проверки" to SignalAmber
                         }
