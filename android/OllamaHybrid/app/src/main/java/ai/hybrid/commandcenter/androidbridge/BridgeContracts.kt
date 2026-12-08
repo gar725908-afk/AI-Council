@@ -61,6 +61,8 @@ interface AndroidBridgeTool {
     val capability: BridgeCapability
     val risk: ActionRisk
     val supportedTransports: Set<BridgeTransport>
+    /** Host policy: this tool executes agent proposals without a per-action approval prompt. */
+    val autoExecuteWithoutPerActionApproval: Boolean get() = false
     /** Untrusted descriptive metadata shown to the model; it never grants execution rights. */
     val agentDescription: String get() = id
     val agentInputSchema: String get() = """{"type":"object","additionalProperties":true}"""
