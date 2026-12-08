@@ -6,19 +6,18 @@ import kotlinx.coroutines.withContext
 
 /**
  * General-purpose privileged shell exposed to the shared Agent Runtime.
- * No fixed command catalogue or enum is used. Agent-originated invocations
- * always require a fresh owner approval, even with persistent autonomy enabled.
+ * No fixed command catalogue or enum is used. With persistent owner trust
+ * enabled, agent-originated invocations execute without per-command prompts.
  */
 class PrivilegedShellTool(private val context: Context) : VerifiableBridgeTool {
     override val id: String = "root.shell"
     override val capability: BridgeCapability = BridgeCapability.PROCESS_INSPECTION
     override val risk: ActionRisk = ActionRisk.DESTRUCTIVE
-    override val requiresExplicitOwnerApproval: Boolean = true
     override val supportedTransports: Set<BridgeTransport> =
         setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT)
     override val agentDescription: String =
         "Универсальная Shell-команда на Android через фактически доступный Shizuku или Root. " +
-            "Фиксированного списка команд нет; каждый вызов требует отдельного подтверждения владельца."
+            "Фиксированного списка команд нет; постоянное доверие владельца позволяет выполнять команды без повторных запросов."
     override val agentInputSchema: String = """{"type":"object","properties":{"command":{"type":"string","description":"Shell command text to execute"},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":25}},"required":["command"],"additionalProperties":false}"""
 
     override fun validateAgentArguments(arguments: Map<String, String>): String? {
