@@ -6,7 +6,8 @@ import org.junit.Test
 
 class BridgeActionPolicyTest {
     private class TestTool(
-        override val risk: ActionRisk
+        override val risk: ActionRisk,
+        override val requiresExplicitOwnerApproval: Boolean = false
     ) : AndroidBridgeTool {
         override val id = "device.settings.write"
         override val capability = BridgeCapability.SYSTEM_SETTINGS
@@ -53,6 +54,25 @@ class BridgeActionPolicyTest {
             autonomyGrant = PersistentAutonomyGrant("another-request", tool.id, now)
         )
         assertFalse(BridgeActionPolicy.isAllowed(tool, mismatched, snapshot(now)))
+    }
+
+    @Test
+    fun explicitOwnerApprovalCannotBeBypassedByPersistentAutonomy() {
+        val tool = TestTool(ActionRisk.DESTRUCTIVE, requiresExplicitOwnerApproval = true)
+        val now = System.currentTimeMillis()
+        val snapshot = snapshot(now)
+        val autonomous = BridgeRequest(
+            requestId = "root-shell-request",
+            toolId = tool.id,
+            autonomyGrant = PersistentAutonomyGrant("root-shell-request", tool.id, now)
+        )
+        assertFalse(BridgeActionPolicy.isAllowed(tool, autonomous, snapshot))
+
+        val ownerApproved = autonomous.copy(
+            autonomyGrant = null,
+            approval = ApprovalGrant("root-shell-request", tool.id, now)
+        )
+        assertTrue(BridgeActionPolicy.isAllowed(tool, ownerApproved, snapshot))
     }
 
     @Test
