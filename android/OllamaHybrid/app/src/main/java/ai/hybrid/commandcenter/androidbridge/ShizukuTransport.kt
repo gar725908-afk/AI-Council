@@ -47,7 +47,7 @@ object ShizukuTransport {
     const val MANAGER_PACKAGE = "moe.shizuku.privileged.api"
     const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
     private const val MIN_SUPPORTED_API = 11
-    private const val SERVICE_VERSION = 2
+    private const val SERVICE_VERSION = 3
     private const val BIND_TIMEOUT_SECONDS = 12L
 
     fun openManager(context: Context): Boolean = runCatching {
@@ -113,20 +113,26 @@ object ShizukuTransport {
     }
 
     /**
-     * Executes only a fixed command. The UserService independently reports its
-     * actual Linux UID; it must match the server UID observed in this app process.
+     * Executes arbitrary shell text using the UID granted by Shizuku.
+     * The UserService reports its actual UID; it must match Shizuku.getUid().
      */
     fun run(
         context: Context,
-        command: RootShellExecutor.PrivilegedCommand,
+        commandLine: String,
         timeoutSeconds: Long = 15
     ): RootShellExecutor.ShellOutcome {
+        val normalized = commandLine.trim()
+        if (normalized.isEmpty() || normalized.length > RootShellExecutor.MAX_COMMAND_CHARS ||
+            normalized.any { it.code == 0 }
+        ) {
+            return RootShellExecutor.ShellOutcome(false, null, "", "Недопустимая Shell-команда.")
+        }
         val current = status(appInstalled = true)
         if (!current.usable || current.serverUid == null) {
             return RootShellExecutor.ShellOutcome(false, null, "", current.detail)
         }
         val expectedUid = current.serverUid
-        val bounded = timeoutSeconds.coerceIn(1L, 60L)
+        val bounded = timeoutSeconds.coerceIn(1L, RootShellExecutor.MAX_TIMEOUT_SECONDS)
         val args = Shizuku.UserServiceArgs(
             ComponentName(context.packageName, NexusPrivilegedService::class.java.name)
         )
@@ -159,8 +165,8 @@ object ShizukuTransport {
             }
             val remote = service
                 ?: return RootShellExecutor.ShellOutcome(false, null, "", bindError.orEmpty())
-            val outcome = NexusPrivilegedService.parseReply(remote.runFixedCommand(command.id, bounded))
-            if (outcome.success && outcome.uid != expectedUid) {
+            val outcome = NexusPrivilegedService.parseReply(remote.runCommand(normalized, bounded))
+            if ((outcome.uid == 0 || outcome.uid == 2000) && outcome.uid != expectedUid) {
                 RootShellExecutor.ShellOutcome(false, outcome.exitCode, outcome.output,
                     "UID UserService (${outcome.uid}) не совпадает с UID Shizuku (${expectedUid}); результат отклонён.",
                     outcome.uid)
