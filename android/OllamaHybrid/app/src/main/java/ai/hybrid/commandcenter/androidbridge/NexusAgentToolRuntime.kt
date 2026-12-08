@@ -41,7 +41,7 @@ sealed interface AgentToolSubmission {
  * Models can only propose a registered tool and bounded string arguments. They
  * cannot create BridgeRequest IDs, ApprovalGrant values, select transports or
  * bypass the BridgeGateway. Read-only calls run immediately after preflight;
- * every other risk class is held in an in-memory, one-shot approval queue.
+ * other actions use the owner's persistent trust setting or one-shot approval.
  */
 class NexusAgentToolRuntime(
     private val registry: BridgeToolRegistry,
@@ -84,7 +84,6 @@ class NexusAgentToolRuntime(
         val requestId = UUID.randomUUID().toString()
         val autonomyGrant = if (
             tool.risk != ActionRisk.READ_ONLY &&
-            !tool.requiresExplicitOwnerApproval &&
             persistentAutonomyEnabled()
         ) {
             PersistentAutonomyGrant(requestId, tool.id, clock())
