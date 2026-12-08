@@ -18,10 +18,7 @@ class NexusPrivilegedService : INexusPrivilegedService.Stub() {
             return ERROR_PREFIX + "Неподдерживаемый UID UserService: $uid."
         }
         val command = commandLine?.trim().orEmpty()
-        if (command.isEmpty()) return ERROR_PREFIX + "Shell-команда не может быть пустой."
-        if (command.length > RootShellExecutor.MAX_COMMAND_CHARS || command.any { it.code == 0 }) {
-            return ERROR_PREFIX + "Shell-команда превышает допустимую длину или содержит NUL."
-        }
+        commandValidationError(command)?.let { return ERROR_PREFIX + it }
         val bounded = timeoutSeconds.coerceIn(1L, RootShellExecutor.MAX_TIMEOUT_SECONDS)
         return try {
             val result = PrivilegedProcessRunner.run(
@@ -49,6 +46,20 @@ class NexusPrivilegedService : INexusPrivilegedService.Stub() {
         const val ERROR_PREFIX = "ERR|"
         const val UID_ROOT = 0
         const val UID_SHELL = 2000
+
+        /**
+         * Validates only structural safety constraints; this deliberately does not
+         * maintain a command allowlist, so arbitrary shell syntax remains supported.
+         */
+        fun commandValidationError(commandLine: String?): String? {
+            val command = commandLine?.trim().orEmpty()
+            return when {
+                command.isEmpty() -> "Shell-команда не может быть пустой."
+                command.length > RootShellExecutor.MAX_COMMAND_CHARS || command.any { it.code == 0 } ->
+                    "Shell-команда превышает допустимую длину или содержит NUL."
+                else -> null
+            }
+        }
 
         /** Parses UID, exit code and output from the UserService wire format. */
         fun parseReply(reply: String?): RootShellExecutor.ShellOutcome {
