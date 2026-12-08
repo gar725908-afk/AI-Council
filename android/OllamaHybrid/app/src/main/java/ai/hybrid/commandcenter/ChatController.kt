@@ -553,7 +553,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         complete: suspend (List<ProviderMessage>) -> String
     ): String? {
         val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
-        val loop = NexusAgentToolLoop { proposal, callOrigin ->
+        val loop = NexusAgentToolLoop(registry = deviceRuntime.registry) { proposal, callOrigin ->
             // DeviceToolRuntime supplies a fresh permission/capability snapshot
             // and live transport set for every proposal.
             withContext(Dispatchers.IO) { deviceRuntime.propose(proposal, callOrigin) }
@@ -625,6 +625,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 if (council) {
                     val toolInstructions = run {
                         val runtime = (appContext as NexusApplication).deviceToolRuntime
+                        withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
                         val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
                             registry = runtime.registry,
@@ -717,6 +718,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     }
                     val toolInstructions = run {
                         val runtime = (appContext as NexusApplication).deviceToolRuntime
+                        withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
                         val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
                             registry = runtime.registry,

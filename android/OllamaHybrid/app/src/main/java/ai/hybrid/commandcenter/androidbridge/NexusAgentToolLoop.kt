@@ -22,8 +22,10 @@ data class AgentToolLoopResult(
 )
 
 class NexusAgentToolLoop(
+    private val registry: BridgeToolRegistry? = null,
     private val proposeTool: suspend (AgentToolProposal, AgentToolOrigin) -> AgentToolSubmission
 ) {
+    private fun parse(text: String): AgentToolParseResult = AgentToolCallProtocol.parse(text, registry)
 
     suspend fun resolve(
         initialResponse: String,
@@ -31,7 +33,7 @@ class NexusAgentToolLoop(
         origin: AgentToolOrigin,
         complete: suspend (List<ProviderMessage>) -> String
     ): AgentToolLoopResult {
-        var parsed = when (val first = AgentToolCallProtocol.parse(initialResponse)) {
+        var parsed = when (val first = parse(initialResponse)) {
             AgentToolParseResult.None -> return AgentToolLoopResult(
                 handled = false,
                 answer = initialResponse,
@@ -110,7 +112,7 @@ class NexusAgentToolLoop(
                 )
             }
 
-            when (val next = AgentToolCallProtocol.parse(followUp)) {
+            when (val next = parse(followUp)) {
                 AgentToolParseResult.None -> return AgentToolLoopResult(
                     handled = true,
                     answer = followUp.trim().ifBlank {

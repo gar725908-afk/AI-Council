@@ -182,6 +182,8 @@ class NexusAgentToolRuntime(
         if (snapshotAge < -MAX_FUTURE_SKEW_MILLIS || snapshotAge > MAX_SNAPSHOT_AGE_MILLIS) {
             return "Снимок разрешений устарел. Обновите состояние Device Core."
         }
+        tool.validateAgentArguments(arguments)?.let { return it }
+        if (arguments.values.any { it.length > 512_000 }) return "Содержимое аргументов превышает допустимый размер."
         if (tool.capability !in snapshot.capabilities) {
             return "Нет подтверждённого доступа к возможности ${tool.capability.name}."
         }

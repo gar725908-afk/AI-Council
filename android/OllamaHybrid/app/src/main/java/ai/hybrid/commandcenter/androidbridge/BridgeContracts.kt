@@ -1,5 +1,7 @@
 package ai.hybrid.commandcenter.androidbridge
 
+import org.json.JSONObject
+
 enum class BridgePrivilege { STANDARD, SHIZUKU_ADB, SHIZUKU_ROOT, DIRECT_ROOT }
 
 enum class BridgeTransport(val priority: Int) {
@@ -59,6 +61,33 @@ interface AndroidBridgeTool {
     val capability: BridgeCapability
     val risk: ActionRisk
     val supportedTransports: Set<BridgeTransport>
+    /** Untrusted descriptive metadata shown to the model; it never grants execution rights. */
+    val agentDescription: String get() = id
+    val agentInputSchema: String get() = """{"type":"object","additionalProperties":true}"""
+
+    /** Convert a model JSON object into host-owned arguments. Complex values remain JSON strings. */
+    fun parseAgentArguments(arguments: JSONObject): Map<String, String> = buildMap {
+        require(arguments.length() <= 64) { "Слишком много аргументов инструмента." }
+        val iterator = arguments.keys()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            require(key.isNotBlank() && key.length <= 64 &&
+                key.none { it.code < 0x20 || it.code == 0x7f }) { "Недопустимое имя аргумента." }
+            val value = arguments.get(key)
+            require(value !== JSONObject.NULL) { "Аргумент $key не может быть null." }
+            put(key, value.toString())
+        }
+    }
+
+    /** Tool-specific validation runs before the shared policy gateway. */
+    fun validateAgentArguments(arguments: Map<String, String>): String? {
+        if (arguments.size > 64 || arguments.any { (key, value) ->
+                key.isBlank() || key.length > 64 ||
+                    key.any { it.code < 0x20 || it.code == 0x7f } || value.length > 512_000
+            }) return "Аргументы инструмента превышают допустимые границы."
+        return null
+    }
+
     suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult
 }
 
@@ -122,6 +151,29 @@ class BridgeToolRegistry {
 
     @Synchronized
     fun all(): List<AndroidBridgeTool> = tools.values.toList()
+
+    /** Atomically replace one dynamic tool namespace (for example one MCP server). */
+    @Synchronized
+    fun replacePrefix(prefix: String, replacements: List<AndroidBridgeTool>) {
+        require(prefix.isNotBlank()) { "Tool namespace prefix is required." }
+        val staged = linkedMapOf<String, AndroidBridgeTool>()
+        tools.values.filterNot { it.id.startsWith(prefix) }.forEach { staged[it.id] = it }
+        replacements.forEach { tool ->
+            require(tool.id.matches(Regex("[A-Za-z0-9._:-]{1,128}"))) {
+                "Tool id must be 1 to 128 safe identifier characters."
+            }
+            require(tool.id.startsWith(prefix)) { "Replacement tool is outside the requested namespace." }
+            require(tool.supportedTransports.isNotEmpty()) { "A bridge tool must declare at least one supported transport." }
+            require(staged.putIfAbsent(tool.id, tool) == null) { "Duplicate bridge tool: ${tool.id}" }
+        }
+        tools.clear()
+        tools.putAll(staged)
+    }
+
+    @Synchronized
+    fun removeTools(ids: Set<String>) {
+        ids.forEach { tools.remove(it) }
+    }
 
     @Synchronized
     fun selectTransport(tool: AndroidBridgeTool, available: Set<BridgeTransport>): BridgeTransport? =
