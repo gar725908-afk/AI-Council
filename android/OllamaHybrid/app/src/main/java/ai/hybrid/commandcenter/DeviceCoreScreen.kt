@@ -178,8 +178,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     var uiOutcome by remember { mutableStateOf<String?>(null) }
     var uiRunning by remember { mutableStateOf(false) }
     var privilegedCommandLine by remember { mutableStateOf("id -a") }
-    var privilegedArmed by remember { mutableStateOf(false) }
-    var privilegedRequestId by remember { mutableStateOf("") }
     var privilegedOutcome by remember { mutableStateOf<String?>(null) }
     var privilegedRunning by remember { mutableStateOf(false) }
 
@@ -764,7 +762,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     else -> null
                 }
                 Text(
-                    "Универсальный Shell без фиксированного списка команд. Команда выполняется с фактическими полномочиями Shizuku или Root. Перед запуском показывается точная команда; выполнение проходит через общий Gateway и попадает в аудит.",
+                    "Универсальный Shell без фиксированного списка команд. Команда выполняется сразу через общий Agent Runtime с фактическими полномочиями Shizuku или Root. Повторных подтверждений нет, результат виден здесь и записывается в аудит.",
                     color = SecondaryText, fontSize = 11.sp
                 )
                 if (privilegedTransport == null) {
@@ -786,7 +784,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         value = privilegedCommandLine,
                         onValueChange = {
                             privilegedCommandLine = it.take(RootShellExecutor.MAX_COMMAND_CHARS)
-                            privilegedArmed = false
                             privilegedOutcome = null
                         },
                         label = { Text("Shell-команда") },
@@ -798,75 +795,50 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         "${privilegedCommandLine.length}/${RootShellExecutor.MAX_COMMAND_CHARS} символов · тайм-аут до 25 секунд · вывод до 32 КБ",
                         color = SecondaryText, fontSize = 10.sp
                     )
-                    if (privilegedArmed) {
-                        Text(
-                            "Подтвердите точную команду:\n${privilegedCommandLine.trim()}",
-                            color = SignalAmber, fontSize = 11.sp
-                        )
-                    }
                     OutlinedButton(
                         onClick = {
                             if (privilegedRunning) return@OutlinedButton
                             val commandLine = privilegedCommandLine.trim()
                             if (commandLine.isBlank()) {
                                 privilegedOutcome = "Введите Shell-команду."
-                                privilegedArmed = false
                                 return@OutlinedButton
                             }
-                            if (!privilegedArmed) {
-                                privilegedArmed = true
-                                privilegedRequestId = UUID.randomUUID().toString()
-                                privilegedOutcome = "Проверьте точную команду выше и нажмите подтверждение ещё раз."
-                                return@OutlinedButton
-                            }
-                            privilegedArmed = false
                             privilegedRunning = true
-                            val requestId = privilegedRequestId
                             scope.launch {
                                 val journal = (context.applicationContext as NexusApplication).missionJournal
-                                val outcome = withContext(Dispatchers.IO) {
-                                    val inputs = inspector.capabilityInputs(
-                                        rootProbeAttempted = rootProbeAttempted,
-                                        rootConfirmed = rootConfirmed
-                                    )
-                                    deviceRuntime.gateway.execute(
-                                        request = BridgeRequest(
-                                            requestId = requestId,
-                                            toolId = "root.shell",
-                                            arguments = mapOf("command" to commandLine, "timeoutSeconds" to "25"),
-                                            approval = ApprovalGrant(
-                                                requestId, "root.shell", System.currentTimeMillis()
-                                            )
+                                val submission = withContext(Dispatchers.IO) {
+                                    deviceRuntime.propose(
+                                        AgentToolProposal(
+                                            "root.shell",
+                                            mapOf("command" to commandLine, "timeoutSeconds" to "25")
                                         ),
-                                        snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
-                                        availableTransports = setOf(privilegedTransport),
-                                        initiator = "user"
+                                        AgentToolOrigin.USER_INTERFACE
                                     )
                                 }
-                                privilegedOutcome = when (outcome) {
-                                    is GatewayOutcome.Success -> {
-                                        val uid = outcome.result.data["uid"] ?: "?"
-                                        val exit = outcome.result.data["exit_code"] ?: "?"
-                                        "UID $uid · exit $exit\n" + outcome.result.message.take(4_000)
+                                privilegedOutcome = when (submission) {
+                                    is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
+                                        is GatewayOutcome.Success -> {
+                                            val uid = outcome.result.data["uid"] ?: "?"
+                                            val exit = outcome.result.data["exit_code"] ?: "?"
+                                            "UID $uid · exit $exit\n" + outcome.result.message.take(4_000)
+                                        }
+                                        is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
+                                        is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
                                     }
-                                    is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
-                                    is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
+                                    is AgentToolSubmission.AwaitingApproval ->
+                                        "Постоянное доверие владельца отключено. Включите его в разделе «Автономная работа ИИ»."
+                                    is AgentToolSubmission.Rejected ->
+                                        "Команда не запущена: " + submission.reason
                                 }
                                 auditTrail = withContext(Dispatchers.IO) { journal.getRecentToolAudit(5) }
                                 privilegedRunning = false
                             }
                         },
                         enabled = !privilegedRunning,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = if (privilegedArmed) SignalRed else Violet
-                        )
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
                     ) {
                         Text(
-                            when {
-                                privilegedRunning -> "Выполняется…"
-                                privilegedArmed -> "Подтвердить выполнение команды"
-                                else -> "Проверить и выполнить Shell"
-                            },
+                            if (privilegedRunning) "Выполняется…" else "Выполнить Shell",
                             fontSize = 12.sp
                         )
                     }
