@@ -60,7 +60,7 @@ class NexusAgentToolRuntimeE2ETest {
         """<nexus_tool_call>{"toolId":"$toolId","arguments":$arguments}</nexus_tool_call>"""
 
     @Test
-    fun boundedReadOnlySequenceExecutesThroughGatewayAndAuditsEachAction() = runBlocking {
+    fun multiStepReadOnlySequenceExecutesThroughGatewayAndAuditsEachAction() = runBlocking {
         val diagnostics = RecordingTool(
             "device.diagnostics",
             BridgeCapability.DEVICE_DIAGNOSTICS,
@@ -123,7 +123,12 @@ class NexusAgentToolRuntimeE2ETest {
         val runtime = NexusAgentToolRuntime(registry, BridgeGateway(registry, audit))
         var modelFollowUps = 0
         val loop = NexusAgentToolLoop { proposal, origin ->
-            runtime.propose(proposal, origin)
+            runtime.propose(
+                proposal,
+                snapshot(),
+                setOf(BridgeTransport.NATIVE, BridgeTransport.ACCESSIBILITY),
+                origin
+            )
         }
 
         val result = loop.resolve(
