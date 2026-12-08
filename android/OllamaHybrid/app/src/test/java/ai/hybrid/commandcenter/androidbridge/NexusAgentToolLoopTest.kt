@@ -134,29 +134,30 @@ class NexusAgentToolLoopTest {
     }
 
     @Test
-    fun proposalBeyondConfiguredBudgetIsNeverExecuted() = runBlocking {
+    fun sequentialCallsContinueBeyondThreeUntilTheModelReturnsAFinalAnswer() = runBlocking {
         var proposals = 0
         val followUps = mutableListOf(
             call("system.read_setting", """{"setting":"screen_brightness"}"""),
-            call("device.diagnostics")
+            call("system.read_setting", """{"setting":"screen_brightness"}"""),
+            call("device.diagnostics"),
+            call("system.read_setting", """{"setting":"screen_brightness"}"""),
+            call("device.diagnostics"),
+            "Все пять проверок выполнены; результат готов."
         )
-        val loop = NexusAgentToolLoop(
-            proposeTool = { _, _ ->
-                proposals++
-                success()
-            },
-            maxToolCalls = 2
-        )
+        val loop = NexusAgentToolLoop { _, _ ->
+            proposals++
+            success()
+        }
         val result = loop.resolve(
             call(),
-            listOf(ProviderMessage("user", "Проверь устройство.")),
+            listOf(ProviderMessage("user", "Проверь устройство и нужные параметры.")),
             AgentToolOrigin.NEX
         ) { followUps.removeAt(0) }
 
-        assertEquals(2, proposals)
-        assertEquals(2, result.toolCalls)
-        assertTrue(result.answer.contains("лимит", ignoreCase = true))
-        assertTrue(result.answer.contains("не выполнялось", ignoreCase = true))
+        assertEquals(5, proposals)
+        assertEquals(5, result.toolCalls)
+        assertEquals("Все пять проверок выполнены; результат готов.", result.answer)
+        assertNull(result.awaitingApproval)
     }
 
     @Test

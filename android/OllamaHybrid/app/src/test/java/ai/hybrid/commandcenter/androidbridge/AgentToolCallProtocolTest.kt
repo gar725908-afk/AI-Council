@@ -163,7 +163,9 @@ class AgentToolCallProtocolTest {
         assertTrue(prompt.contains("system.read_setting"))
         assertTrue(prompt.contains("ui.tap"))
         assertTrue(prompt.contains("one-shot owner approval"))
-        assertTrue(prompt.contains("up to 3 tool calls"))
+        assertTrue(prompt.contains("as many sequential tool calls as the owner's task requires"))
+        assertTrue(!prompt.contains("MAX_TOOL_CALLS"))
+        assertTrue(!prompt.contains("Never exceed 3"))
         assertTrue(prompt.contains("one call per model response"))
         assertTrue(prompt.contains("never continue the mission"))
 

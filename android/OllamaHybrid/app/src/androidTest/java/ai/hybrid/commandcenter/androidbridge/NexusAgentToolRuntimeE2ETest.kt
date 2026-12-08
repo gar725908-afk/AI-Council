@@ -84,7 +84,12 @@ class NexusAgentToolRuntimeE2ETest {
             "Диагностика и проверка яркости завершены."
         )
         val loop = NexusAgentToolLoop { proposal, origin ->
-            runtime.propose(proposal, origin)
+            runtime.propose(
+                proposal,
+                snapshot(),
+                setOf(BridgeTransport.NATIVE, BridgeTransport.ACCESSIBILITY),
+                origin
+            )
         }
 
         val result = loop.resolve(

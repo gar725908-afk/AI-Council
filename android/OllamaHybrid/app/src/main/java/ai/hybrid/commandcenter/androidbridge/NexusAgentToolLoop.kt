@@ -5,11 +5,13 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /**
- * Provider-neutral bounded agent loop for text-streaming model gateways.
+ * Provider-neutral agent loop for text-streaming model gateways.
  *
- * One model response may contain one typed proposal. Read-only results and
- * policy denials can be returned to the model for another decision, but the
- * total number of executed/proposed tools per user request is strictly capped.
+ * One model response may contain one typed proposal. Results are returned to
+ * the model for the next decision until it provides a final answer or the
+ * owner cancels the mission. There is deliberately no arbitrary per-request
+ * tool-count cap; every individual action still passes the live Gateway policy,
+ * timeout, capability, transport, audit and owner-approval checks.
  * Any action awaiting owner approval terminates the loop immediately.
  */
 data class AgentToolLoopResult(
@@ -20,14 +22,8 @@ data class AgentToolLoopResult(
 )
 
 class NexusAgentToolLoop(
-    private val maxToolCalls: Int = AgentToolCallProtocol.MAX_TOOL_CALLS,
     private val proposeTool: suspend (AgentToolProposal, AgentToolOrigin) -> AgentToolSubmission
 ) {
-    init {
-        require(maxToolCalls in 1..AgentToolCallProtocol.MAX_TOOL_CALLS) {
-            "maxToolCalls must be between 1 and ${AgentToolCallProtocol.MAX_TOOL_CALLS}."
-        }
-    }
 
     suspend fun resolve(
         initialResponse: String,
@@ -56,17 +52,6 @@ class NexusAgentToolLoop(
         var toolCalls = 0
 
         while (true) {
-            if (toolCalls >= maxToolCalls) {
-                return AgentToolLoopResult(
-                    handled = true,
-                    answer = appendNotice(
-                        parsed.visibleText,
-                        "Достигнут лимит: не более $maxToolCalls вызовов инструментов на один запрос. Следующее действие не выполнялось."
-                    ),
-                    toolCalls = toolCalls
-                )
-            }
-
             // Count attempted proposals too: malformed/denied/failed actions must not
             // allow the model to evade the per-request budget.
             toolCalls++
@@ -143,19 +128,7 @@ class NexusAgentToolLoop(
                     toolCalls = toolCalls
                 )
 
-                is AgentToolParseResult.Call -> {
-                    if (toolCalls >= maxToolCalls) {
-                        return AgentToolLoopResult(
-                            handled = true,
-                            answer = appendNotice(
-                                next.visibleText,
-                                "Достигнут лимит: не более $maxToolCalls вызовов инструментов на один запрос. Следующее действие не выполнялось."
-                            ),
-                            toolCalls = toolCalls
-                        )
-                    }
-                    parsed = next
-                }
+                is AgentToolParseResult.Call -> parsed = next
             }
         }
     }
