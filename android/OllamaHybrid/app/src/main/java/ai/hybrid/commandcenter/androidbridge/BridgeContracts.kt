@@ -61,8 +61,6 @@ interface AndroidBridgeTool {
     val capability: BridgeCapability
     val risk: ActionRisk
     val supportedTransports: Set<BridgeTransport>
-    /** Force a fresh owner approval even when persistent autonomy is enabled. */
-    val requiresExplicitOwnerApproval: Boolean get() = false
     /** Untrusted descriptive metadata shown to the model; it never grants execution rights. */
     val agentDescription: String get() = id
     val agentInputSchema: String get() = """{"type":"object","additionalProperties":true}"""
@@ -119,7 +117,6 @@ object BridgeActionPolicy {
 
         if (requiresApproval(tool.risk)) {
             val autonomy = request.autonomyGrant
-            if (tool.requiresExplicitOwnerApproval && autonomy != null) return false
             if (autonomy != null) {
                 if (request.approval != null || autonomy.requestId != request.requestId || autonomy.toolId != tool.id) return false
                 val age = now - autonomy.issuedAtEpochMillis
