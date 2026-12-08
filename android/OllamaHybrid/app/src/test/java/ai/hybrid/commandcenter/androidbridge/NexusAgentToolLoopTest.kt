@@ -138,7 +138,6 @@ class NexusAgentToolLoopTest {
         var proposals = 0
         val followUps = mutableListOf(
             call("system.read_setting", """{"setting":"screen_brightness"}"""),
-            call("system.read_setting", """{"setting":"screen_brightness"}"""),
             call("device.diagnostics"),
             call("system.read_setting", """{"setting":"screen_brightness"}"""),
             call("device.diagnostics"),

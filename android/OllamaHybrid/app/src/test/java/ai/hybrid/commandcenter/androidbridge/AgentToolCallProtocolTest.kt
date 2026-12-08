@@ -196,7 +196,7 @@ class AgentToolCallProtocolTest {
         assertTrue(!prompt.contains("MAX_TOOL_CALLS"))
         assertTrue(!prompt.contains("Never exceed 3"))
         assertTrue(prompt.contains("one call per model response"))
-        assertTrue(prompt.contains("never continue the mission"))
+        assertTrue(prompt.contains("do not continue the mission"))
 
         val unsafe = BridgeToolRegistry().apply {
             register(TestTool("ui.tap", BridgeCapability.UI_GESTURES,
