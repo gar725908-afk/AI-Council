@@ -39,11 +39,38 @@ class AgentToolCallProtocolTest {
             ActionRisk.READ_ONLY, setOf(BridgeTransport.NATIVE)))
         register(TestTool("ui.tap", BridgeCapability.UI_GESTURES,
             ActionRisk.SENSITIVE, setOf(BridgeTransport.ACCESSIBILITY)))
+        register(TestTool("root.diagnostics", BridgeCapability.PROCESS_INSPECTION,
+            ActionRisk.SENSITIVE, setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT)))
     }
 
     @Test
     fun ordinaryAssistantTextHasNoToolCall() {
         assertTrue(AgentToolCallProtocol.parse("Обычный ответ NEX.") is AgentToolParseResult.None)
+    }
+
+    @Test
+    fun parsesOnlyFixedRootDiagnosticCommandIds() {
+        val valid = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"root.diagnostics","arguments":{"command":"process_list"}}</nexus_tool_call>"""
+        )
+        val unknown = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"root.diagnostics","arguments":{"command":"rm -rf /"}}</nexus_tool_call>"""
+        )
+        val extra = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"root.diagnostics","arguments":{"command":"process_list","shell":"id"}}</nexus_tool_call>"""
+        )
+        val nonString = AgentToolCallProtocol.parse(
+            """<nexus_tool_call>{"toolId":"root.diagnostics","arguments":{"command":42}}</nexus_tool_call>"""
+        )
+
+        assertTrue(valid is AgentToolParseResult.Call)
+        assertEquals(
+            mapOf("command" to "process_list"),
+            (valid as AgentToolParseResult.Call).proposal.arguments
+        )
+        assertTrue(unknown is AgentToolParseResult.Invalid)
+        assertTrue(extra is AgentToolParseResult.Invalid)
+        assertTrue(nonString is AgentToolParseResult.Invalid)
     }
 
     @Test
@@ -162,6 +189,8 @@ class AgentToolCallProtocolTest {
         assertTrue(prompt.contains("private"))
         assertTrue(prompt.contains("system.read_setting"))
         assertTrue(prompt.contains("ui.tap"))
+        assertTrue(prompt.contains("root.diagnostics"))
+        assertTrue(prompt.contains("process_list"))
         assertTrue(prompt.contains("one-shot owner approval"))
         assertTrue(prompt.contains("as many sequential tool calls as the owner's task requires"))
         assertTrue(!prompt.contains("MAX_TOOL_CALLS"))
@@ -176,6 +205,14 @@ class AgentToolCallProtocolTest {
         val unavailable = AgentToolCallProtocol.systemInstruction(unsafe)
         assertTrue(unavailable.contains("недоступны"))
         assertTrue(!unavailable.contains("ui.tap"))
+
+        val unsafeRoot = BridgeToolRegistry().apply {
+            register(TestTool("root.diagnostics", BridgeCapability.PROCESS_INSPECTION,
+                ActionRisk.READ_ONLY, setOf(BridgeTransport.NATIVE)))
+        }
+        val unsafeRootPrompt = AgentToolCallProtocol.systemInstruction(unsafeRoot)
+        assertTrue(unsafeRootPrompt.contains("недоступны"))
+        assertTrue(!unsafeRootPrompt.contains("root.diagnostics"))
     }
 
     @Test

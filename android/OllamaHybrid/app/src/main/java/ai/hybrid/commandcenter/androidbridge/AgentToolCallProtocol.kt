@@ -81,6 +81,19 @@ object AgentToolCallProtocol {
                     }
                     AgentToolProposal(toolId = toolId, arguments = mapOf("setting" to setting))
                 }
+                "root.diagnostics" -> {
+                    val keys = mutableSetOf<String>()
+                    val iterator = arguments.keys()
+                    while (iterator.hasNext()) keys += iterator.next()
+                    require(keys == setOf("command")) {
+                        "root.diagnostics принимает ровно один аргумент: command."
+                    }
+                    val commandId = arguments.opt("command") as? String
+                        ?: error("command должен быть строковым идентификатором.")
+                    val command = RootShellExecutor.PrivilegedCommand.byId(commandId)
+                        ?: error("Неизвестный идентификатор привилегированной команды.")
+                    AgentToolProposal(toolId = toolId, arguments = mapOf("command" to command.id))
+                }
                 "ui.tap" -> {
                     val keys = mutableSetOf<String>()
                     val iterator = arguments.keys()
@@ -153,6 +166,20 @@ object AgentToolCallProtocol {
             lines += "- ui.tap: taps one visible Accessibility element by its accessible label; SENSITIVE; arguments {\"target\":\"visible label\"}. Requires Accessibility and a one-shot owner approval in Mission Console before the gesture."
         }
 
+        val privileged = registry.get("root.diagnostics")
+        if (privileged?.risk == ActionRisk.SENSITIVE &&
+            privileged.capability == BridgeCapability.PROCESS_INSPECTION &&
+            privileged.supportedTransports.any {
+                it == BridgeTransport.SHIZUKU_ADB ||
+                    it == BridgeTransport.SHIZUKU_ROOT ||
+                    it == BridgeTransport.ROOT
+            }
+        ) {
+            val commandIds = RootShellExecutor.PrivilegedCommand.entries.joinToString(", ") { it.id }
+            lines += "- root.diagnostics: runs one fixed process/device diagnostic command; SENSITIVE; argument {\\\"command\\\":\\\"command_id\\\"}; allowed IDs: " +
+                commandIds + "; requires one-shot owner approval through Mission Console."
+        }
+
         if (lines.isEmpty()) {
             return "Android-инструменты сейчас недоступны. Не заявляй, что выполнял действия с устройством."
         }
@@ -168,6 +195,8 @@ object AgentToolCallProtocol {
             appendLine("$OPEN{\"toolId\":\"system.read_setting\",\"arguments\":{\"setting\":\"screen_brightness\"}}$CLOSE")
             appendLine("$OPEN{\"toolId\":\"ui.read_screen\",\"arguments\":{}}$CLOSE")
             appendLine("$OPEN{\"toolId\":\"ui.tap\",\"arguments\":{\"target\":\"exact visible label\"}}$CLOSE")
+            appendLine("$OPEN{\"toolId\":\"root.diagnostics\",\"arguments\":{\"command\":\"process_list\"}}$CLOSE")
+            appendLine("Only propose root.diagnostics when the owner explicitly asks for privileged device diagnostics; the owner must approve the exact command.")
             appendLine("Only propose ui.tap when the owner explicitly requested this interaction and the target label is known.")
             appendLine("Only propose ui.read_screen when the owner explicitly asked to inspect the current screen; it will wait for owner approval.")
             appendLine("The host validates device capability, current transport and policy. A proposal is not permission or evidence of execution.")
