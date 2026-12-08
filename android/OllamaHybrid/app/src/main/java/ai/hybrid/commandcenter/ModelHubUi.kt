@@ -434,7 +434,11 @@ private fun CatalogModelCard(
         when {
             isActive -> HudChip("Активна · NEX думает на ней", Cyber.Green)
             busy -> {
-                HudProgress(progress, accent = accent)
+                HudProgress(
+                    progress,
+                    modifier = Modifier.fillMaxWidth().testTag("download-busy-" + model.id),
+                    accent = accent
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HudLabel(progressLine, color = accent, modifier = Modifier.weight(1f))
                     HudButton("Отмена", onCancel, style = HudButtonStyle.Ghost, height = 36.dp)

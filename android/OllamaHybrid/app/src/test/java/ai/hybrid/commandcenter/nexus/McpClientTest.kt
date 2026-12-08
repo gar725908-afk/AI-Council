@@ -62,7 +62,8 @@ class McpProtocolTest {
         val rw = McpBridgeTool(server, McpTool("write", "", "{}", false), client)
         assertEquals(ActionRisk.READ_ONLY, ro.risk)
         assertEquals(ActionRisk.SENSITIVE, rw.risk)
-        assertEquals("mcp.files.read", ro.id)
+        assertEquals(McpBridgeTool.toolId("files", "read"), ro.id)
+        assertTrue(McpBridgeTool.toolId("files", "read") != McpBridgeTool.toolId("files!", "read"))
     }
 
     @Test

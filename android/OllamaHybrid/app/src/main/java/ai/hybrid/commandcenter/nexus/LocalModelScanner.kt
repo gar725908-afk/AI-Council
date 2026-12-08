@@ -64,7 +64,7 @@ data class FoundModelFile(
 object LocalModelScanner {
     private val EXTENSIONS = listOf(".gguf", ".litertlm")
     private const val MIN_SIZE_BYTES = 32L * 1024 * 1024
-    private val SKIP_TOP_LEVEL = setOf("android", "dcim")
+    private val USER_MODEL_DIRECTORIES = listOf("Download", "Documents", "Models", "models")
     private val SPLIT = Regex("^(.*)-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE)
 
     /** Folder that never needs a permission: Android/data/<app>/files/models (reachable over USB from a PC). */
@@ -73,13 +73,21 @@ object LocalModelScanner {
 
     fun roots(context: Context): List<File> {
         val roots = LinkedHashSet<File>()
+        // The app-specific models folder is visible without broad storage access
+        // and is the documented USB-copy destination.
         appModelsDir(context)?.let { roots += it }
         if (StorageAccess.hasFullRead(context)) {
-            runCatching { Environment.getExternalStorageDirectory() }.getOrNull()?.let { roots += it }
-            // Removable cards: /storage/XXXX-XXXX derived from the app's per-volume folders.
+            fun addUserModelFolders(volumeRoot: File) {
+                USER_MODEL_DIRECTORIES.forEach { name -> roots += File(volumeRoot, name) }
+            }
+            runCatching { Environment.getExternalStorageDirectory() }
+                .getOrNull()
+                ?.let(::addUserModelFolders)
+
+            // Removable cards: inspect the same user-facing folders on each volume.
             context.getExternalFilesDirs(null).drop(1).filterNotNull().forEach { dir ->
                 val volume = dir.absolutePath.substringBefore("/Android/data/")
-                if (volume != dir.absolutePath) roots += File(volume)
+                if (volume != dir.absolutePath) addUserModelFolders(File(volume))
             }
         }
         return roots.filter { it.isDirectory && it.canRead() }
@@ -103,7 +111,6 @@ object LocalModelScanner {
                     val name = child.name
                     if (name.startsWith(".")) continue
                     if (child.isDirectory) {
-                        if (depth == 0 && name.lowercase(Locale.ROOT) in SKIP_TOP_LEVEL) continue
                         if (depth + 1 <= maxDepth) queue.add(child to depth + 1)
                     } else if (EXTENSIONS.any { name.endsWith(it, ignoreCase = true) } && child.length() >= MIN_SIZE_BYTES) {
                         result += child

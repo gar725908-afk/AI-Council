@@ -90,14 +90,18 @@ class ShizukuTransportTest {
     }
 
     @Test
-    fun `non zero exit or empty output is never reported as success`() {
+    fun `non zero exit fails while a silent zero exit is still success`() {
         val failed = NexusPrivilegedService.parseReply("2000|1|permission denied")
         assertTrue(!failed.success)
         assertEquals(1, failed.exitCode)
 
-        val empty = NexusPrivilegedService.parseReply("2000|0|")
-        assertTrue(!empty.success)
-        assertTrue(empty.detail.contains("не вернула вывод"))
+        // Commands such as mkdir, touch and setprop can succeed without stdout.
+        // The structured shell exit code, not output length, determines success.
+        val silent = NexusPrivilegedService.parseReply("2000|0|")
+        assertTrue(silent.success)
+        assertEquals(0, silent.exitCode)
+        assertEquals(2000, silent.uid)
+        assertEquals("", silent.output)
     }
 
     @Test

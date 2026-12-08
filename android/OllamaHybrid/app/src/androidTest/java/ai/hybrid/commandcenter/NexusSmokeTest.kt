@@ -2,6 +2,7 @@ package ai.hybrid.commandcenter
 
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -155,7 +156,18 @@ class NexusSmokeTest {
         awaitTag("path-phone")
         compose.onNodeWithTag("path-phone").performClick()
         awaitTag("download-qwen3-0.6b")
-        compose.onNodeWithTag("download-qwen3-0.6b").performScrollTo().performClick()
+        val downloadButton = compose.onNodeWithTag("download-qwen3-0.6b")
+        downloadButton.assertHasClickAction()
+        downloadButton.performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            count("download-busy-qwen3-0.6b") > 0 ||
+                count("setup-done") > 0 ||
+                count("setup-error") > 0
+        }
+        assertTrue(
+            "Qwen download tap must enter a visible busy state or finish with a result",
+            count("download-busy-qwen3-0.6b") > 0 || count("setup-done") > 0 || count("setup-error") > 0
+        )
         Thread.sleep(6_000)
         shot("14_phone_downloading", idle = false)
         compose.waitUntil(1_200_000) {
