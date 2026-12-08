@@ -62,47 +62,45 @@ class RootOutputParserTest {
         assertNull(info["NotANumber"])
     }
 
-    @Test
-    fun `privileged commands are addressable only by their fixed ids`() {
-        assertEquals(
-            RootShellExecutor.PrivilegedCommand.PROCESS_LIST,
-            RootShellExecutor.PrivilegedCommand.byId("process_list")
-        )
-        assertNull(RootShellExecutor.PrivilegedCommand.byId("rm -rf /"))
-        assertNull(RootShellExecutor.PrivilegedCommand.byId(""))
-    }
 
-    @Test
-    fun `no privileged command is destructive or takes free-form input`() {
-        val forbidden = listOf("rm ", "dd ", "mkfs", "reboot", "setprop", "mount", "chmod", "chown", "$", "`")
-        RootShellExecutor.PrivilegedCommand.entries.forEach { command ->
-            forbidden.forEach { token ->
-                assertTrue(
-                    "Команда ${command.id} содержит опасный фрагмент $token",
-                    !command.shellCommand.contains(token)
-                )
-            }
-        }
-    }
 }
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35])
-class PrivilegedDiagnosticsToolTest {
+class PrivilegedShellToolTest {
 
-    private val tool = PrivilegedDiagnosticsTool(ApplicationProvider.getApplicationContext())
+    private val tool = PrivilegedShellTool(ApplicationProvider.getApplicationContext())
 
     @Test
-    fun `tool is sensitive and only accepts verified privileged transports`() {
-        assertEquals(ActionRisk.SENSITIVE, tool.risk)
-        assertEquals(setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT), tool.supportedTransports)
+    fun `tool exposes general shell and enforces explicit owner approval`() {
+        assertEquals(ActionRisk.DESTRUCTIVE, tool.risk)
+        assertTrue(tool.requiresExplicitOwnerApproval)
+        assertEquals(
+            setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT),
+            tool.supportedTransports
+        )
         assertEquals(BridgeCapability.PROCESS_INSPECTION, tool.capability)
     }
 
     @Test
-    fun `non root transport is refused before any shell runs`() = runBlocking {
+    fun `arbitrary shell commands are accepted without a fixed allowlist`() {
+        assertNull(tool.validateAgentArguments(mapOf("command" to "id; getprop ro.product.model")))
+        assertNull(tool.validateAgentArguments(mapOf("command" to "find /data -maxdepth 2 -type f", "timeoutSeconds" to "25")))
+        assertNull(tool.validateAgentArguments(mapOf("command" to "echo unrestricted-shell")))
+    }
+
+    @Test
+    fun `empty oversized invalid timeout or extra arguments are rejected`() {
+        assertTrue(tool.validateAgentArguments(mapOf("command" to "  ")) != null)
+        assertTrue(tool.validateAgentArguments(mapOf("command" to "x".repeat(RootShellExecutor.MAX_COMMAND_CHARS + 1))) != null)
+        assertTrue(tool.validateAgentArguments(mapOf("command" to "id", "timeoutSeconds" to "60")) != null)
+        assertTrue(tool.validateAgentArguments(mapOf("command" to "id", "extra" to "value")) != null)
+    }
+
+    @Test
+    fun `non privileged transport is refused before a shell is started`() = runBlocking {
         val result = tool.execute(
-            BridgeRequest("r1", tool.id, mapOf("command" to "process_list")),
+            BridgeRequest("r1", tool.id, mapOf("command" to "id")),
             BridgeTransport.NATIVE
         )
         assertTrue(!result.success)
@@ -110,48 +108,29 @@ class PrivilegedDiagnosticsToolTest {
     }
 
     @Test
-    fun `arbitrary command text is refused, never executed`() = runBlocking {
-        val result = tool.execute(
-            BridgeRequest("r1", tool.id, mapOf("command" to "rm -rf /data")),
-            BridgeTransport.ROOT
+    fun `verification accepts exact arbitrary command with successful exit and actual uid`() = runBlocking {
+        val command = "id; echo NEXUS"
+        val request = BridgeRequest("r1", tool.id, mapOf("command" to command))
+        val result = BridgeResult(
+            true, BridgeTransport.ROOT, "uid=0(root)",
+            mapOf("command_line" to command, "exit_code" to "0", "uid" to "0")
         )
-        assertTrue(!result.success)
-        assertEquals("E_UNKNOWN_COMMAND", result.errorCode)
-        assertTrue(result.message.contains("process_list"))
+        assertEquals(VerifiableBridgeTool.Verification.Passed, tool.verify(request, result))
     }
 
     @Test
-    fun `missing command argument is refused`() = runBlocking {
-        val result = tool.execute(BridgeRequest("r1", tool.id), BridgeTransport.ROOT)
-        assertTrue(!result.success)
-        assertEquals("E_UNKNOWN_COMMAND", result.errorCode)
-    }
+    fun `verification rejects a different command nonzero exit and unknown uid`() = runBlocking {
+        val request = BridgeRequest("r1", tool.id, mapOf("command" to "id"))
+        val mismatch = BridgeResult(true, BridgeTransport.ROOT, "ok",
+            mapOf("command_line" to "whoami", "exit_code" to "0", "uid" to "0"))
+        assertTrue(tool.verify(request, mismatch) is VerifiableBridgeTool.Verification.Failed)
 
-    @Test
-    fun `verification rejects a mismatched or empty result`() = runBlocking {
-        val request = BridgeRequest("r1", tool.id, mapOf("command" to "process_list"))
-        val mismatched = BridgeResult(
-            true, BridgeTransport.ROOT, "output",
-            mapOf("command" to "battery_detail", "exit_code" to "0")
-        )
-        assertTrue(tool.verify(request, mismatched) is VerifiableBridgeTool.Verification.Failed)
-
-        val empty = BridgeResult(
-            true, BridgeTransport.ROOT, "",
-            mapOf("command" to "process_list", "exit_code" to "0")
-        )
-        assertTrue(tool.verify(request, empty) is VerifiableBridgeTool.Verification.Failed)
-
-        val nonZero = BridgeResult(
-            true, BridgeTransport.ROOT, "output",
-            mapOf("command" to "process_list", "exit_code" to "1")
-        )
+        val nonZero = BridgeResult(true, BridgeTransport.ROOT, "error",
+            mapOf("command_line" to "id", "exit_code" to "1", "uid" to "0"))
         assertTrue(tool.verify(request, nonZero) is VerifiableBridgeTool.Verification.Failed)
 
-        val good = BridgeResult(
-            true, BridgeTransport.ROOT, "PID USER RSS NAME\n1 root 100 init",
-            mapOf("command" to "process_list", "exit_code" to "0")
-        )
-        assertEquals(VerifiableBridgeTool.Verification.Passed, tool.verify(request, good))
+        val unknownUid = BridgeResult(true, BridgeTransport.ROOT, "ok",
+            mapOf("command_line" to "id", "exit_code" to "0", "uid" to "unknown"))
+        assertTrue(tool.verify(request, unknownUid) is VerifiableBridgeTool.Verification.Failed)
     }
 }
