@@ -72,8 +72,9 @@ class PrivilegedShellToolTest {
     private val tool = PrivilegedShellTool(ApplicationProvider.getApplicationContext())
 
     @Test
-    fun `tool exposes general shell and enforces explicit owner approval`() {
+    fun `tool exposes general shell without per-command approval`() {
         assertEquals(ActionRisk.DESTRUCTIVE, tool.risk)
+        assertTrue(tool.autoExecuteWithoutPerActionApproval)
         assertEquals(
             setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT),
             tool.supportedTransports
