@@ -53,7 +53,7 @@ class BridgeGateway(
     private val registry: BridgeToolRegistry,
     private val auditSink: BridgeAuditSink,
     private val executionTimeoutMillis: Long = 30_000,
-    private val outputLimitChars: Int = 16_384
+    private val outputLimitChars: Int = Int.MAX_VALUE
 ) {
 
     suspend fun execute(
@@ -126,9 +126,9 @@ class BridgeGateway(
         }
 
         val bounded = result.copy(
-            message = result.message.take(outputLimitChars),
+            message = result.message,
             data = result.data.entries.associate { (key, value) ->
-                key.take(128) to value.take(outputLimitChars)
+                key to value
             }
         )
 
