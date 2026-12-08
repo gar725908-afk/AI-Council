@@ -84,7 +84,7 @@ class NexusAgentToolRuntime(
         val requestId = UUID.randomUUID().toString()
         val autonomyGrant = if (
             tool.risk != ActionRisk.READ_ONLY &&
-            persistentAutonomyEnabled()
+            (persistentAutonomyEnabled() || tool.autoExecuteWithoutPerActionApproval)
         ) {
             PersistentAutonomyGrant(requestId, tool.id, clock())
         } else null
