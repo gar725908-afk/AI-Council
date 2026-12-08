@@ -34,6 +34,10 @@ adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
 adb shell ls -la /sdcard/Download | tee "$OUT/download-dir.txt"
 adb logcat -c || true
 
+echo "== bounded agent tool runtime on Android emulator"
+adb shell am instrument -w -e class "$PKG.androidbridge.NexusAgentToolRuntimeE2ETest" \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/agent-runtime.txt"
+
 echo "== instrumentation"
 adb shell am instrument -w \
   -e class "$PKG.NexusSmokeTest" \
@@ -116,6 +120,10 @@ adb logcat -d > "$OUT/logcat.txt" || true
 grep -E "FATAL EXCEPTION" -A 25 "$OUT/logcat.txt" > "$OUT/crashes.txt" || true
 grep -E "JNI DETECTED ERROR|Late-enabling -Xcheck:jni" "$OUT/logcat.txt" | head -20 > "$OUT/checkjni.txt" || true
 
+if grep -q "FAILURES!!!" "$OUT/agent-runtime.txt" || ! grep -q "^OK (" "$OUT/agent-runtime.txt"; then
+  echo "Agent tool runtime emulator journey failed — see agent-runtime.txt and logcat.txt"
+  exit 1
+fi
 if grep -q "FAILURES!!!" "$OUT/instrument.txt" || ! grep -q "^OK (" "$OUT/instrument.txt"; then
   echo "Instrumentation failed — see instrument.txt and logcat.txt"
   exit 1

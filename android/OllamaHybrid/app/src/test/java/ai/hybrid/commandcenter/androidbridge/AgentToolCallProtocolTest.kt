@@ -163,6 +163,9 @@ class AgentToolCallProtocolTest {
         assertTrue(prompt.contains("system.read_setting"))
         assertTrue(prompt.contains("ui.tap"))
         assertTrue(prompt.contains("one-shot owner approval"))
+        assertTrue(prompt.contains("up to 3 tool calls"))
+        assertTrue(prompt.contains("one call per model response"))
+        assertTrue(prompt.contains("never continue the mission"))
 
         val unsafe = BridgeToolRegistry().apply {
             register(TestTool("ui.tap", BridgeCapability.UI_GESTURES,

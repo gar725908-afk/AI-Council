@@ -5,11 +5,12 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /**
- * Provider-neutral, one-action agent loop for text-streaming model gateways.
+ * Provider-neutral bounded agent loop for text-streaming model gateways.
  *
- * The model proposes at most one action. A read-only result is returned to the
- * model once for synthesis. Sensitive actions stop at the owner-approval gate;
- * they are never executed or fed back to the model before approval.
+ * One model response may contain one typed proposal. Read-only results and
+ * policy denials can be returned to the model for another decision, but the
+ * total number of executed/proposed tools per user request is strictly capped.
+ * Any action awaiting owner approval terminates the loop immediately.
  */
 data class AgentToolLoopResult(
     val handled: Boolean,
@@ -19,114 +20,143 @@ data class AgentToolLoopResult(
 )
 
 class NexusAgentToolLoop(
-    private val proposeTool: suspend (AgentToolProposal, AgentToolOrigin) -> AgentToolSubmission
+    private val proposeTool: suspend (AgentToolProposal, AgentToolOrigin) -> AgentToolSubmission,
+    private val maxToolCalls: Int = AgentToolCallProtocol.MAX_TOOL_CALLS
 ) {
+    init {
+        require(maxToolCalls in 1..AgentToolCallProtocol.MAX_TOOL_CALLS) {
+            "maxToolCalls must be between 1 and ${AgentToolCallProtocol.MAX_TOOL_CALLS}."
+        }
+    }
+
     suspend fun resolve(
         initialResponse: String,
         contextMessages: List<ProviderMessage>,
         origin: AgentToolOrigin,
         complete: suspend (List<ProviderMessage>) -> String
     ): AgentToolLoopResult {
-        return when (val parsed = AgentToolCallProtocol.parse(initialResponse)) {
-            AgentToolParseResult.None -> AgentToolLoopResult(
+        var parsed = when (val first = AgentToolCallProtocol.parse(initialResponse)) {
+            AgentToolParseResult.None -> return AgentToolLoopResult(
                 handled = false,
                 answer = initialResponse,
                 toolCalls = 0
             )
-            is AgentToolParseResult.Invalid -> AgentToolLoopResult(
+            is AgentToolParseResult.Invalid -> return AgentToolLoopResult(
                 handled = true,
-                answer = appendNotice(parsed.visibleText, "Предложение инструмента отклонено и не выполнялось: ${parsed.reason}"),
+                answer = appendNotice(
+                    first.visibleText,
+                    "Предложение инструмента отклонено и не выполнялось: ${first.reason}"
+                ),
                 toolCalls = 0
             )
-            is AgentToolParseResult.Call -> executeSingleProposal(parsed, contextMessages, origin, complete)
-        }
-    }
-
-    private suspend fun executeSingleProposal(
-        parsed: AgentToolParseResult.Call,
-        contextMessages: List<ProviderMessage>,
-        origin: AgentToolOrigin,
-        complete: suspend (List<ProviderMessage>) -> String
-    ): AgentToolLoopResult {
-        val submission = try {
-            proposeTool(parsed.proposal, origin)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            return AgentToolLoopResult(
-                handled = true,
-                answer = appendNotice(
-                    parsed.visibleText,
-                    "Инструмент не выполнен: ${error.message ?: error::class.java.simpleName}"
-                ),
-                toolCalls = 1
-            )
+            is AgentToolParseResult.Call -> first
         }
 
-        if (submission is AgentToolSubmission.AwaitingApproval) {
-            return AgentToolLoopResult(
-                handled = true,
-                answer = buildString {
-                    parsed.visibleText.trim().takeIf(String::isNotBlank)?.let {
-                        appendLine(it)
-                        appendLine()
+        var messages = contextMessages
+        var toolCalls = 0
+
+        while (true) {
+            if (toolCalls >= maxToolCalls) {
+                return AgentToolLoopResult(
+                    handled = true,
+                    answer = appendNotice(
+                        parsed.visibleText,
+                        "Достигнут лимит: не более $maxToolCalls вызовов инструментов на один запрос. Следующее действие не выполнялось."
+                    ),
+                    toolCalls = toolCalls
+                )
+            }
+
+            // Count attempted proposals too: malformed/denied/failed actions must not
+            // allow the model to evade the per-request budget.
+            toolCalls++
+            val submission = try {
+                proposeTool(parsed.proposal, origin)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return AgentToolLoopResult(
+                    handled = true,
+                    answer = appendNotice(
+                        parsed.visibleText,
+                        "Инструмент не выполнен: ${error.message ?: error::class.java.simpleName}"
+                    ),
+                    toolCalls = toolCalls
+                )
+            }
+
+            if (submission is AgentToolSubmission.AwaitingApproval) {
+                return AgentToolLoopResult(
+                    handled = true,
+                    answer = buildString {
+                        parsed.visibleText.trim().takeIf(String::isNotBlank)?.let {
+                            appendLine(it)
+                            appendLine()
+                        }
+                        appendLine("Действие не запускалось. Требуется отдельное подтверждение владельца в Mission Console.")
+                        appendLine("Инструмент: ${submission.pending.toolId}")
+                        append("Риск: ${submission.pending.risk.name}")
+                    }.trim(),
+                    toolCalls = toolCalls,
+                    awaitingApproval = submission.pending
+                )
+            }
+
+            val toolResult = encodeToolResult(parsed.proposal.toolId, submission)
+            val assistantContext = parsed.visibleText.trim().ifBlank {
+                "Я запросил инструмент NEXUS для получения данных."
+            }
+            messages = messages +
+                ProviderMessage("assistant", assistantContext) +
+                ProviderMessage("user", toolResult)
+
+            val followUp = try {
+                complete(messages).take(MAX_FOLLOW_UP_CHARS)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return AgentToolLoopResult(
+                    handled = true,
+                    answer = appendNotice(
+                        parsed.visibleText,
+                        "Результат инструмента получен, но завершающий ответ модели не удалось получить: ${error.message ?: error::class.java.simpleName}"
+                    ),
+                    toolCalls = toolCalls
+                )
+            }
+
+            when (val next = AgentToolCallProtocol.parse(followUp)) {
+                AgentToolParseResult.None -> return AgentToolLoopResult(
+                    handled = true,
+                    answer = followUp.trim().ifBlank {
+                        appendNotice(parsed.visibleText, "Инструмент обработан, но модель не вернула итоговый текст.")
+                    },
+                    toolCalls = toolCalls
+                )
+
+                is AgentToolParseResult.Invalid -> return AgentToolLoopResult(
+                    handled = true,
+                    answer = appendNotice(
+                        next.visibleText,
+                        "Следующее предложение инструмента отклонено и не выполнялось: ${next.reason}"
+                    ),
+                    toolCalls = toolCalls
+                )
+
+                is AgentToolParseResult.Call -> {
+                    if (toolCalls >= maxToolCalls) {
+                        return AgentToolLoopResult(
+                            handled = true,
+                            answer = appendNotice(
+                                next.visibleText,
+                                "Достигнут лимит: не более $maxToolCalls вызовов инструментов на один запрос. Следующее действие не выполнялось."
+                            ),
+                            toolCalls = toolCalls
+                        )
                     }
-                    appendLine("Действие не запускалось. Требуется отдельное подтверждение владельца в Mission Console.")
-                    appendLine("Инструмент: ${submission.pending.toolId}")
-                    append("Риск: ${submission.pending.risk.name}")
-                }.trim(),
-                toolCalls = 1,
-                awaitingApproval = submission.pending
-            )
-        }
-
-        val toolResult = encodeToolResult(parsed.proposal.toolId, submission)
-        val assistantContext = parsed.visibleText.trim().ifBlank {
-            "Я запросил один инструмент NEXUS для получения данных."
-        }
-        val nextMessages = contextMessages +
-            ProviderMessage("assistant", assistantContext) +
-            ProviderMessage("user", toolResult)
-
-        val followUp = try {
-            complete(nextMessages).take(MAX_FOLLOW_UP_CHARS)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            return AgentToolLoopResult(
-                handled = true,
-                answer = appendNotice(
-                    parsed.visibleText,
-                    "Результат инструмента получен, но завершающий ответ модели не удалось получить: ${error.message ?: error::class.java.simpleName}"
-                ),
-                toolCalls = 1
-            )
-        }
-
-        return when (val second = AgentToolCallProtocol.parse(followUp)) {
-            AgentToolParseResult.None -> AgentToolLoopResult(
-                handled = true,
-                answer = followUp.trim().ifBlank {
-                    appendNotice(parsed.visibleText, "Инструмент обработан, но модель не вернула итоговый текст.")
-                },
-                toolCalls = 1
-            )
-            is AgentToolParseResult.Invalid -> AgentToolLoopResult(
-                handled = true,
-                answer = appendNotice(
-                    second.visibleText,
-                    "Дополнительное предложение инструмента не выполнялось: ${second.reason}. Лимит — один вызов на запрос."
-                ),
-                toolCalls = 1
-            )
-            is AgentToolParseResult.Call -> AgentToolLoopResult(
-                handled = true,
-                answer = appendNotice(
-                    second.visibleText,
-                    "Модель предложила ещё один инструмент, но он не выполнялся. Лимит — один вызов на запрос."
-                ),
-                toolCalls = 1
-            )
+                    parsed = next
+                }
+            }
         }
     }
 

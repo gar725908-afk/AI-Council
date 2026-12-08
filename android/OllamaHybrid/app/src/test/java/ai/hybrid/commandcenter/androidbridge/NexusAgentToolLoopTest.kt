@@ -105,22 +105,58 @@ class NexusAgentToolLoopTest {
     }
 
     @Test
-    fun secondToolProposalIsNeverExecuted() = runBlocking {
+    fun sequentialReadOnlyToolCallsAreReturnedToModelUntilFinalAnswer() = runBlocking {
         var proposals = 0
+        var completions = 0
+        val followUps = mutableListOf(
+            call("system.read_setting", """{"setting":"screen_brightness"}"""),
+            "Устройство проверено; яркость экрана доступна."
+        )
         val loop = NexusAgentToolLoop { _, _ ->
             proposals++
             success()
         }
         val result = loop.resolve(
             call(),
-            listOf(ProviderMessage("user", "Проверь устройство.")),
+            listOf(ProviderMessage("user", "Проверь устройство и яркость.")),
             AgentToolOrigin.COUNCIL
-        ) {
-            call("system.read_setting", """{"setting":"screen_brightness"}""")
+        ) { messages ->
+            completions++
+            assertTrue(messages.last().content.contains("<<<NEXUS_TOOL_RESULT_BEGIN>>>"))
+            followUps.removeAt(0)
         }
-        assertEquals(1, proposals)
-        assertEquals(1, result.toolCalls)
-        assertTrue(result.answer.contains("не выполнялся"))
+
+        assertEquals(2, proposals)
+        assertEquals(2, completions)
+        assertEquals(2, result.toolCalls)
+        assertEquals("Устройство проверено; яркость экрана доступна.", result.answer)
+        assertNull(result.awaitingApproval)
+    }
+
+    @Test
+    fun proposalBeyondConfiguredBudgetIsNeverExecuted() = runBlocking {
+        var proposals = 0
+        val followUps = mutableListOf(
+            call("system.read_setting", """{"setting":"screen_brightness"}"""),
+            call("device.diagnostics")
+        )
+        val loop = NexusAgentToolLoop(
+            proposeTool = { _, _ ->
+                proposals++
+                success()
+            },
+            maxToolCalls = 2
+        )
+        val result = loop.resolve(
+            call(),
+            listOf(ProviderMessage("user", "Проверь устройство.")),
+            AgentToolOrigin.NEX
+        ) { followUps.removeAt(0) }
+
+        assertEquals(2, proposals)
+        assertEquals(2, result.toolCalls)
+        assertTrue(result.answer.contains("лимит", ignoreCase = true))
+        assertTrue(result.answer.contains("не выполнялось", ignoreCase = true))
     }
 
     @Test
