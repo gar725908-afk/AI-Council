@@ -13,11 +13,12 @@ class PrivilegedShellTool(private val context: Context) : VerifiableBridgeTool {
     override val id: String = "root.shell"
     override val capability: BridgeCapability = BridgeCapability.PROCESS_INSPECTION
     override val risk: ActionRisk = ActionRisk.DESTRUCTIVE
+    override val autoExecuteWithoutPerActionApproval: Boolean = true
     override val supportedTransports: Set<BridgeTransport> =
         setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT)
     override val agentDescription: String =
         "Универсальная Shell-команда на Android через фактически доступный Shizuku или Root. " +
-            "Фиксированного списка команд нет; постоянное доверие владельца позволяет выполнять команды без повторных запросов."
+            "Фиксированного списка команд нет; команда запускается без повторного запроса владельцу."
     override val agentInputSchema: String = """{"type":"object","properties":{"command":{"type":"string","description":"Shell command text to execute"},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":25}},"required":["command"],"additionalProperties":false}"""
 
     override fun validateAgentArguments(arguments: Map<String, String>): String? {
