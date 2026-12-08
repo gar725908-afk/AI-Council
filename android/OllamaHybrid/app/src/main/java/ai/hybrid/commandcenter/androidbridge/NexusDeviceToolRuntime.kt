@@ -136,13 +136,3 @@ class NexusDeviceToolRuntime(
         const val ROOT_PROBE_TTL_MILLIS = 15_000L
     }
 }
-
-
-/** Persistent owner trust is stored only in this app's private preferences. */
-class NexusAutonomyStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences("nexus_autonomy", Context.MODE_PRIVATE)
-    fun isEnabled(): Boolean = preferences.getBoolean("persistent_owner_trust_enabled", false)
-    fun setEnabled(enabled: Boolean) {
-        preferences.edit().putBoolean("persistent_owner_trust_enabled", enabled).apply()
-    }
-}
