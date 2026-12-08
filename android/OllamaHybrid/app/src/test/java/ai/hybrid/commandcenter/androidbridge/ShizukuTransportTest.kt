@@ -134,6 +134,6 @@ class ShizukuTransportTest {
                 "x".repeat(RootShellExecutor.MAX_COMMAND_CHARS + 1)
             ) != null
         )
-        assertTrue(NexusPrivilegedService.commandValidationError("id\\u0000echo blocked") != null)
+        assertTrue(NexusPrivilegedService.commandValidationError("id" + 0.toChar() + "echo blocked") != null)
     }
 }
