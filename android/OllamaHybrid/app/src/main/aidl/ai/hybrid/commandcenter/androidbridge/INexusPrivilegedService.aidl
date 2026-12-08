@@ -1,13 +1,10 @@
-// NEXUS privileged service: runs inside the Shizuku process (ADB privileges).
-// Only fixed command ids cross this boundary — never shell text.
+// NEXUS Shizuku UserService: executes owner-approved shell text using the
+// actual UID granted by the active Shizuku server (ADB Shell or Root).
 package ai.hybrid.commandcenter.androidbridge;
 
 interface INexusPrivilegedService {
-    /**
-     * Executes one command addressed by its fixed id.
-     * Returns "exit|output"; an unknown id returns an error without running anything.
-     */
-    String runFixedCommand(String commandId, long timeoutSeconds) = 1;
+    /** Execute arbitrary shell command text using the UserService's actual UID. */
+    String runCommand(String commandLine, long timeoutSeconds) = 1;
 
     void destroy() = 16777114;
 }
