@@ -70,6 +70,11 @@ class ReadSystemSettingTool(private val context: Context) : VerifiableBridgeTool
     override val capability: BridgeCapability = BridgeCapability.SYSTEM_SETTINGS
     override val risk: ActionRisk = ActionRisk.READ_ONLY
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
+    override val agentDescription: String = "Читает одну публичную системную настройку Android."
+    override val agentInputSchema: String = """{"type":"object","properties":{"setting":{"type":"string","description":"One of: ${SystemSettingsCatalog.Readable.entries.joinToString(",") { it.id }}"}},"required":["setting"],"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.keys == setOf("setting") && SystemSettingsCatalog.Readable.byId(arguments["setting"].orEmpty()) != null) null
+        else "system.read_setting ожидает setting из публичного каталога Android."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val requested = request.arguments["setting"].orEmpty()
@@ -113,6 +118,11 @@ class OpenSettingsScreenTool(private val context: Context) : AndroidBridgeTool {
     /** Opening a screen changes what the user sees, so it needs approval. */
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
+    override val agentDescription: String = "Открывает экран системных настроек Android, чтобы владелец сам изменил параметр."
+    override val agentInputSchema: String = """{"type":"object","properties":{"screen":{"type":"string","description":"One of: ${SystemSettingsCatalog.Screen.entries.joinToString(",") { it.id }}"}},"required":["screen"],"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.keys == setOf("screen") && SystemSettingsCatalog.Screen.byId(arguments["screen"].orEmpty()) != null) null
+        else "system.open_screen ожидает screen из каталога Android."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val requested = request.arguments["screen"].orEmpty()

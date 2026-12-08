@@ -159,6 +159,10 @@ class ScreenCaptureTool(private val context: Context) : VerifiableBridgeTool {
     override val capability: BridgeCapability = BridgeCapability.SCREEN_CAPTURE
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
+    override val agentDescription: String = "Захватывает один кадр экрана после системного согласия MediaProjection."
+    override val agentInputSchema: String = """{"type":"object","properties":{},"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.isEmpty()) null else "ui.capture_screen не принимает аргументы."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         if (!ScreenCaptureGrant.hasGrant()) {

@@ -52,6 +52,11 @@ class GitHubReadFileTool(private val context: Context) : VerifiableBridgeTool {
     override val capability: BridgeCapability = BridgeCapability.REMOTE_CONNECTOR
     override val risk: ActionRisk = ActionRisk.READ_ONLY
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
+    override val agentDescription: String = "Читает файл из репозитория GitHub, настроенного владельцем."
+    override val agentInputSchema: String = """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.keys == setOf("path") && GitHubPaths.isSafe(arguments["path"].orEmpty())) null
+        else "github.read_file ожидает безопасный repository path."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val repo = GitHubSettings.load(context)
@@ -85,6 +90,17 @@ class GitHubProposeFixTool(private val context: Context) : VerifiableBridgeTool 
     /** Always requires a one-shot user approval. */
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
+    override val agentDescription: String = "Готовит предложение изменения в отдельной ветке GitHub и открывает pull request; не меняет защищённую ветку напрямую."
+    override val agentInputSchema: String = """{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"sha":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["path","content","sha"],"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? {
+        val required = setOf("path", "content", "sha")
+        val allowed = required + setOf("title", "body")
+        return if (arguments.keys.containsAll(required) && arguments.keys.all { it in allowed } &&
+            GitHubPaths.isSafe(arguments["path"].orEmpty()) &&
+            arguments["content"].orEmpty().isNotBlank() &&
+            arguments["sha"].orEmpty().isNotBlank()) null
+        else "github.propose_fix ожидает path, непустые content/sha и необязательные title/body."
+    }
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val repo = GitHubSettings.load(context)

@@ -1,13 +1,9 @@
 package ai.hybrid.commandcenter
 
-import ai.hybrid.commandcenter.androidbridge.ActionRisk
-import ai.hybrid.commandcenter.androidbridge.ApprovalGrant
-import ai.hybrid.commandcenter.androidbridge.BridgeGateway
-import ai.hybrid.commandcenter.androidbridge.BridgeRequest
-import ai.hybrid.commandcenter.androidbridge.BridgeToolRegistry
-import ai.hybrid.commandcenter.androidbridge.BridgeTransport
-import ai.hybrid.commandcenter.androidbridge.CapabilityMatrix
-import ai.hybrid.commandcenter.androidbridge.DeviceInspector
+import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
+import ai.hybrid.commandcenter.androidbridge.AgentToolProposal
+import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
+import ai.hybrid.commandcenter.androidbridge.PendingAgentToolApproval
 import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
 import ai.hybrid.commandcenter.androidbridge.McpBridgeTool
 import ai.hybrid.commandcenter.nexus.McpClient
@@ -81,8 +77,7 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
     var tools by remember { mutableStateOf<List<McpBridgeTool>>(emptyList()) }
     var loadingTools by remember { mutableStateOf(false) }
     var argsByTool by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var armedToolId by remember { mutableStateOf<String?>(null) }
-    var armedRequestId by remember { mutableStateOf("") }
+    var pendingApproval by remember { mutableStateOf<PendingAgentToolApproval?>(null) }
     var lastOutcome by remember { mutableStateOf<String?>(null) }
 
     fun setStatus(text: String, error: Boolean) {
@@ -105,8 +100,11 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
             val result = client.listTools(server)
             result.fold(
                 onSuccess = { list ->
-                    tools = list.map { McpBridgeTool(server, it, client) }
-                    setStatus("Сервер «${server.name}» отвечает: инструментов ${list.size}.", false)
+                    val discoveredTools = list.map { McpBridgeTool(server, it, client) }
+                    (context.applicationContext as NexusApplication).deviceToolRuntime
+                        .replaceMcpTools(server, discoveredTools)
+                    tools = discoveredTools
+                    setStatus("Сервер «${server.name}» отвечает: инструментов ${list.size}. Добавлены в общий Agent Runtime.", false)
                 },
                 onFailure = { setStatus("«${server.name}»: " + (it.message ?: "ошибка"), true) }
             )
@@ -114,34 +112,55 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
         }
     }
 
-    fun run(tool: McpBridgeTool, approval: ApprovalGrant?, requestId: String) {
-        lastOutcome = "Выполняется через Gateway…"
+    fun run(tool: McpBridgeTool) {
+        lastOutcome = "Передаю вызов в общий NEXUS Agent Runtime…"
         scope.launch {
-            val journal = (context.applicationContext as NexusApplication).missionJournal
-            val outcome = withContext(Dispatchers.IO) {
-                val inspector = DeviceInspector(context.applicationContext)
-                val snapshot = CapabilityMatrix.snapshot(
-                    inspector.capabilityInputs(rootProbeAttempted = false, rootConfirmed = false),
-                    System.currentTimeMillis()
-                )
-                val registry = BridgeToolRegistry().apply { tools.forEach(::register) }
-                BridgeGateway(registry, { entry -> journal.recordToolAudit(entry) }).execute(
-                    request = BridgeRequest(
-                        requestId = requestId,
-                        toolId = tool.id,
-                        arguments = parseArgs(argsByTool[tool.id].orEmpty()),
-                        approval = approval
-                    ),
-                    snapshot = snapshot,
-                    availableTransports = setOf(BridgeTransport.NATIVE),
-                    initiator = "user"
+            val runtime = (context.applicationContext as NexusApplication).deviceToolRuntime
+            val submission = withContext(Dispatchers.IO) {
+                runtime.propose(
+                    AgentToolProposal(tool.id, parseArgs(argsByTool[tool.id].orEmpty())),
+                    AgentToolOrigin.USER_INTERFACE
                 )
             }
-            lastOutcome = when (outcome) {
-                is GatewayOutcome.Success -> "✓ " + outcome.result.message.take(1_500)
-                is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
-                is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
+            when (submission) {
+                is AgentToolSubmission.Executed -> lastOutcome = when (val outcome = submission.outcome) {
+                    is GatewayOutcome.Success -> "✓ " + outcome.result.message.take(1_500)
+                    is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
+                    is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
+                }
+                is AgentToolSubmission.AwaitingApproval -> {
+                    pendingApproval = submission.pending
+                    lastOutcome = "Запрос ожидает подтверждения владельца в этом экране."
+                }
+                is AgentToolSubmission.Rejected -> lastOutcome = "Вызов отклонён: " + submission.reason
             }
+        }
+    }
+
+    fun approvePending(item: PendingAgentToolApproval) {
+        lastOutcome = "Повторно проверяю разрешения и запускаю подтверждённое действие…"
+        scope.launch {
+            val runtime = (context.applicationContext as NexusApplication).deviceToolRuntime
+            val submission = withContext(Dispatchers.IO) { runtime.approve(item.approvalId) }
+            pendingApproval = null
+            lastOutcome = when (submission) {
+                is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
+                    is GatewayOutcome.Success -> "✓ " + outcome.result.message.take(1_500)
+                    is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
+                    is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
+                }
+                is AgentToolSubmission.AwaitingApproval -> "Действие всё ещё ожидает подтверждения."
+                is AgentToolSubmission.Rejected -> "Не выполнено: " + submission.reason
+            }
+        }
+    }
+
+    fun rejectPending(item: PendingAgentToolApproval) {
+        scope.launch {
+            val runtime = (context.applicationContext as NexusApplication).deviceToolRuntime
+            withContext(Dispatchers.IO) { runtime.reject(item.approvalId) }
+            pendingApproval = null
+            lastOutcome = "Действие отменено. Отказ записан в аудит."
         }
     }
 
@@ -196,6 +215,7 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
                         OutlinedButton(
                             onClick = {
                                 store.remove(server.name)
+                                (context.applicationContext as NexusApplication).deviceToolRuntime.removeMcpTools(server.name)
                                 if (activeServer == server) { activeServer = null; tools = emptyList() }
                                 refresh()
                             },
@@ -217,7 +237,6 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
             items(tools.size) { index ->
                 val tool = tools[index]
                 val sensitive = tool.risk != ActionRisk.READ_ONLY
-                val armed = armedToolId == tool.id
                 Surface(color = SurfaceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -231,26 +250,35 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
                         OutlinedTextField(
                             value = argsByTool[tool.id].orEmpty(),
                             onValueChange = { argsByTool = argsByTool + (tool.id to it.take(4_000)) },
-                            label = { Text("Аргументы: JSON {\"ключ\":\"значение\"} или ключ=значение;…") },
+                            label = { Text("Аргументы JSON") },
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 1
                         )
                         OutlinedButton(
-                            onClick = {
-                                if (!sensitive) {
-                                    run(tool, null, UUID.randomUUID().toString())
-                                } else if (!armed) {
-                                    armedToolId = tool.id
-                                    armedRequestId = UUID.randomUUID().toString()
-                                    lastOutcome = "Нажмите ещё раз, чтобы подтвердить именно этот вызов (одноразовое одобрение, 5 минут)."
-                                } else {
-                                    val grant = ApprovalGrant(armedRequestId, tool.id, System.currentTimeMillis())
-                                    armedToolId = null
-                                    run(tool, grant, armedRequestId)
+                            onClick = { run(tool) },
+                            enabled = pendingApproval == null,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
+                        ) { Text("Вызвать через NEXUS Runtime", fontSize = 11.sp) }
+                    }
+                }
+            }
+            val pending = pendingApproval
+            if (pending != null) {
+                item {
+                    Surface(color = SurfaceDeep, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Подтверждение действия", color = SignalAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Инструмент: ${pending.toolId} · риск: ${pending.risk.name}", color = PrimaryText, fontSize = 11.sp)
+                            Text("Аргументы: " + pending.arguments.entries.joinToString("; ") { it.key + "=" + it.value.take(500) }, color = SecondaryText, fontSize = 10.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { approvePending(pending) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalGreen)) {
+                                    Text("Подтвердить", fontSize = 11.sp)
                                 }
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (armed) SignalRed else Violet)
-                        ) { Text(if (armed) "Подтвердить выполнение" else "Выполнить через Gateway", fontSize = 11.sp) }
+                                OutlinedButton(onClick = { rejectPending(pending) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRed)) {
+                                    Text("Отклонить", fontSize = 11.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }

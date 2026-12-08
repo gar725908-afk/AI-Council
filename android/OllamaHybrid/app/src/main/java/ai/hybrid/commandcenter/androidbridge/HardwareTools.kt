@@ -23,6 +23,11 @@ class FlashlightTool(private val context: Context) : VerifiableBridgeTool {
     override val capability: BridgeCapability = BridgeCapability.HARDWARE_CONTROL
     override val risk: ActionRisk = ActionRisk.REVERSIBLE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
+    override val agentDescription: String = "Включает или выключает фонарик телефона и проверяет фактическое состояние Android."
+    override val agentInputSchema: String = """{"type":"object","properties":{"enabled":{"type":"boolean"}},"required":["enabled"],"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.keys == setOf("enabled") && arguments["enabled"] in setOf("true", "false")) null
+        else "hardware.flashlight.set ожидает ровно enabled=true или enabled=false."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult =
         withContext(Dispatchers.IO) {

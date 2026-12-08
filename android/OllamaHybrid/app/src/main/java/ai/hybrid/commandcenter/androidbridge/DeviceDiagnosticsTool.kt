@@ -9,6 +9,10 @@ class DeviceDiagnosticsTool(private val inspector: DeviceInspector) : Verifiable
     override val capability: BridgeCapability = BridgeCapability.DEVICE_DIAGNOSTICS
     override val risk: ActionRisk = ActionRisk.READ_ONLY
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
+    override val agentDescription: String = "Измеряет состояние батареи, памяти, накопителя, температуры и сети телефона."
+    override val agentInputSchema: String = """{"type":"object","properties":{},"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.isEmpty()) null else "device.diagnostics не принимает аргументы."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val diagnostics = inspector.diagnostics()

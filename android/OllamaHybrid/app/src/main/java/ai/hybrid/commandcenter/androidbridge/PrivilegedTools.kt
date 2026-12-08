@@ -15,6 +15,11 @@ class PrivilegedDiagnosticsTool(private val context: Context) : VerifiableBridge
     override val capability: BridgeCapability = BridgeCapability.PROCESS_INSPECTION
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT)
+    override val agentDescription: String = "Запускает одну фиксированную диагностическую команду через доступный Shizuku или Root transport."
+    override val agentInputSchema: String = """{"type":"object","properties":{"command":{"type":"string","description":"One of: ${RootShellExecutor.PrivilegedCommand.entries.joinToString(",") { it.id }}"}},"required":["command"],"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.keys == setOf("command") && RootShellExecutor.PrivilegedCommand.byId(arguments["command"].orEmpty()) != null) null
+        else "root.diagnostics принимает только command ID из фиксированного каталога."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         if (transport !in supportedTransports) {

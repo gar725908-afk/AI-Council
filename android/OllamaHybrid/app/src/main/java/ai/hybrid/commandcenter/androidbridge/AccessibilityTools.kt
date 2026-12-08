@@ -13,6 +13,10 @@ class ReadScreenTool : VerifiableBridgeTool {
     override val capability: BridgeCapability = BridgeCapability.ACCESSIBLE_UI_TREE
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.ACCESSIBILITY)
+    override val agentDescription: String = "Читает видимые подписи Accessibility-дерева активного окна."
+    override val agentInputSchema: String = """{"type":"object","properties":{},"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? =
+        if (arguments.isEmpty()) null else "ui.read_screen не принимает аргументы."
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val service = NexusAccessibilityService.current()
@@ -46,6 +50,15 @@ class TapElementTool : VerifiableBridgeTool {
     override val capability: BridgeCapability = BridgeCapability.UI_GESTURES
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.ACCESSIBILITY)
+    override val agentDescription: String = "Нажимает на один видимый элемент по его точной Accessibility-подписи."
+    override val agentInputSchema: String = """{"type":"object","properties":{"target":{"type":"string","minLength":1,"maxLength":200}},"required":["target"],"additionalProperties":false}"""
+    override fun validateAgentArguments(arguments: Map<String, String>): String? {
+        val target = arguments["target"]
+        return if (arguments.keys == setOf("target") && !target.isNullOrBlank() &&
+            target == target.trim() && target.length <= 200 &&
+            target.none { it.code < 0x20 || it.code == 0x7f }) null
+        else "ui.tap ожидает одну подпись target длиной 1–200 символов."
+    }
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val target = request.arguments["target"].orEmpty().trim()
