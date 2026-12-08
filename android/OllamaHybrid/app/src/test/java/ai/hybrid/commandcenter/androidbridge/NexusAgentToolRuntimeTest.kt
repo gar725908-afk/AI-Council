@@ -14,7 +14,8 @@ class NexusAgentToolRuntimeTest {
 
     private class FakeTool(
         override val id: String,
-        override val risk: ActionRisk
+        override val risk: ActionRisk,
+        override val autoExecuteWithoutPerActionApproval: Boolean = false
     ) : AndroidBridgeTool {
         override val capability = BridgeCapability.DEVICE_DIAGNOSTICS
         override val supportedTransports = setOf(BridgeTransport.NATIVE)
@@ -79,6 +80,29 @@ class NexusAgentToolRuntimeTest {
         )
         assertTrue(replay is AgentToolSubmission.Rejected)
         assertEquals(1, tool.executions)
+    }
+
+    @Test
+    fun toolConfiguredForAutonomousExecutionRunsWithoutGlobalAutonomyOrApprovalQueue() = runBlocking {
+        val tool = FakeTool(
+            "root.shell",
+            ActionRisk.DESTRUCTIVE,
+            autoExecuteWithoutPerActionApproval = true
+        )
+        val registry = BridgeToolRegistry().apply { register(tool) }
+        val runtime = NexusAgentToolRuntime(
+            registry = registry,
+            gateway = BridgeGateway(registry, Sink()),
+            persistentAutonomyEnabled = { false }
+        )
+        val result = runtime.propose(
+            AgentToolProposal(tool.id, mapOf("command" to "id -a")),
+            snapshot(), setOf(BridgeTransport.NATIVE), AgentToolOrigin.NEX
+        )
+        assertTrue(result is AgentToolSubmission.Executed)
+        assertTrue((result as AgentToolSubmission.Executed).outcome is GatewayOutcome.Success)
+        assertEquals(1, tool.executions)
+        assertTrue(runtime.pendingApprovals().isEmpty())
     }
 
     @Test
