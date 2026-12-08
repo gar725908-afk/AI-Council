@@ -12,7 +12,7 @@ class NexusAutonomyStore(context: Context) {
         Context.MODE_PRIVATE
     )
 
-    fun isEnabled(): Boolean = preferences.getBoolean(KEY_ENABLED, false)
+    fun isEnabled(): Boolean = preferences.getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(enabled: Boolean) {
         preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
