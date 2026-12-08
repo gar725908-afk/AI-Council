@@ -259,7 +259,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Постоянное доверие владельца", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Один раз разрешает NEXUS запускать зарегистрированные инструменты без повторных подтверждений внутри приложения.", color = SecondaryText, fontSize = 12.sp)
+                        Text("Разрешает остальным изменяющим инструментам работать без повторных запросов. Универсальный Shell работает автономно.", color = SecondaryText, fontSize = 12.sp)
                     }
                     Switch(checked = persistentAutonomyEnabled, onCheckedChange = { enabled ->
                         deviceRuntime.autonomyStore.setEnabled(enabled)
@@ -267,8 +267,8 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     })
                 }
                 Text(
-                    if (persistentAutonomyEnabled) "Включено. NEXUS не спрашивает подтверждение каждого действия. Разрешения Android, Root/Shizuku и отдельные системные диалоги контролирует Android."
-                    else "Выключено. Действия с повышенным риском ожидают подтверждения в Mission Console.",
+                    if (persistentAutonomyEnabled) "Включено для остальных инструментов. Универсальный Shell уже работает без подтверждения каждой команды."
+                    else "Выключено для остальных инструментов. Универсальный Shell продолжает работать автономно через подключённый Root/Shizuku.",
                     color = if (persistentAutonomyEnabled) SignalGreen else SecondaryText, fontSize = 11.sp
                 )
             }
