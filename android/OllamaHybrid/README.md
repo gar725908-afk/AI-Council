@@ -4,6 +4,7 @@
 
 ## Документы
 - [Матрица реализации](docs/NEXUS_IMPLEMENTATION_MATRIX_RU.md) — **источник правды**: требование → код → статус → тесты, журнал срезов и честный список того, что не сделано.
+- [Проверка на физическом телефоне](docs/NEXUS_PHONE_TEST_GUIDE_RU.md) — установка APK, первый запуск локальной модели, автономная проверка без сети и тест Android Bridge.
 - [Ответ на технический аудит](docs/NEXUS_AUDIT_RESPONSE_RU.md) — каждое замечание проверено по коду: что подтвердилось и исправлено (сопряжение LINK и Mesh, JNI-обёртка llama.cpp, фоновая служба), что неприменимо и почему.
 - [NEXUS Mesh](docs/NEXUS_MESH_README_RU.md) — закрытая сеть своих телефонов: сопряжение, защищённый канал, задачи; [протокол](docs/NEXUS_MESH_PROTOCOL_RU.md), [безопасность](docs/NEXUS_MESH_SECURITY_MODEL_RU.md), [архитектура](docs/NEXUS_MESH_ARCHITECTURE_RU.md), [тесты](docs/NEXUS_MESH_TEST_PLAN_RU.md).
 - [Исследование Android AI](docs/research/README_RU.md) — 24 проекта, 66 моделей, движки, агенты, интеграция, дорожная карта, лицензии.

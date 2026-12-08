@@ -309,7 +309,8 @@ class NexusSmokeTest {
                 (count("nex-message") >= previousMessages + 1 && count("nex-streaming") == 0)
         }
         assertTrue("the local model must answer without network access", count("error-panel") == 0)
-        assertTrue("a new assistant response must appear", count("nex-message") >= previousMessages + 2)
+        // nex-message tags belong only to assistant transmissions; user-message has its own tag.
+        assertTrue("a new assistant response must appear", count("nex-message") >= previousMessages + 1)
     }
 
     /**

@@ -353,8 +353,10 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                 }
                 if (shizukuStatus.state == ShizukuTransport.State.SERVICE_NOT_RUNNING) {
                     Text(
-                        "На Android 11+ запустите службу в Shizuku через «Беспроводную отладку». " +
-                            "После перезагрузки телефона запуск может потребоваться повторить. " +
+                        "Запустите Shizuku на этом телефоне: если есть Root — выберите запуск через Root; " +
+                            "если Root нет — запустите службу через ADB (Беспроводная отладка Android 11+ " +
+                            "или USB-ADB с компьютера). Wi-Fi не нужен для работы NEXUS после запуска: " +
+                            "связь идёт локально через Binder. После перезагрузки запуск может потребоваться повторить. " +
                             "Вернитесь в NEXUS и нажмите «Обновить».",
                         color = SecondaryText,
                         fontSize = 11.sp
