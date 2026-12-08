@@ -68,7 +68,6 @@ object BridgeActionPolicy {
     private const val MAX_ARGUMENT_KEY_CHARS = 64
     private const val MAX_SNAPSHOT_AGE_MS = 30_000L
     private const val MAX_APPROVAL_AGE_MS = 120_000L
-    private const val MAX_AUTONOMY_GRANT_AGE_MS = 30_000L
     private const val MAX_FUTURE_SKEW_MS = 5_000L
 
     fun requiresApproval(risk: ActionRisk): Boolean = risk != ActionRisk.READ_ONLY
@@ -88,14 +87,11 @@ object BridgeActionPolicy {
         if (snapshotAge < -MAX_FUTURE_SKEW_MS || snapshotAge > MAX_SNAPSHOT_AGE_MS) return false
 
         if (requiresApproval(tool.risk)) {
-            val autonomyGrant = request.autonomyGrant
-            if (autonomyGrant != null) {
-                if (request.approval != null ||
-                    autonomyGrant.requestId != request.requestId ||
-                    autonomyGrant.toolId != tool.id
-                ) return false
-                val grantAge = now - autonomyGrant.issuedAtEpochMillis
-                if (grantAge < -MAX_FUTURE_SKEW_MS || grantAge > MAX_AUTONOMY_GRANT_AGE_MS) return false
+            val autonomy = request.autonomyGrant
+            if (autonomy != null) {
+                if (request.approval != null || autonomy.requestId != request.requestId || autonomy.toolId != tool.id) return false
+                val age = now - autonomy.issuedAtEpochMillis
+                if (age < -MAX_FUTURE_SKEW_MS || age > 30_000L) return false
             } else {
                 val grant = request.approval ?: return false
                 if (grant.requestId != request.requestId || grant.toolId != tool.id) return false

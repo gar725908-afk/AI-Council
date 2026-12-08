@@ -53,7 +53,7 @@ class BridgeGateway(
     private val registry: BridgeToolRegistry,
     private val auditSink: BridgeAuditSink,
     private val executionTimeoutMillis: Long = 30_000,
-    private val outputLimitChars: Int = Int.MAX_VALUE
+    private val outputLimitChars: Int = 16_384
 ) {
 
     suspend fun execute(

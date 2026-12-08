@@ -50,8 +50,7 @@ class NexusDeviceToolRuntime(
 
     /** Host-owned, model-agnostic proposal/approval facade shared by NEX, Voice and Council. */
     val agentRuntime: NexusAgentToolRuntime = NexusAgentToolRuntime(
-        registry = registry,
-        gateway = gateway,
+        registry = registry, gateway = gateway,
         persistentAutonomyEnabled = { autonomyStore.isEnabled() }
     )
 
@@ -98,40 +97,31 @@ class NexusDeviceToolRuntime(
         )
     }
 
+    /** Live non-secret Android identity, capabilities, transports and registry for the active model. */
+    fun deviceAwarenessContext(): String {
+        val access = currentAccessState()
+        val device = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }
+            .distinct().joinToString(" ").ifBlank { "Android device" }
+        val tools = registry.all().sortedBy { it.id }.joinToString("\\n") { tool ->
+            "- ${tool.id}: risk=${tool.risk.name}; capability=${tool.capability.name}; transports=${tool.supportedTransports.map { it.name }.sorted().joinToString(",")}"
+        }
+        return buildString {
+            appendLine("EXECUTION HOST: Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; device=${device}.")
+            appendLine("PRIVILEGES: ${access.capabilities.privileges.map { it.name }.sorted().joinToString(", ").ifBlank { "STANDARD" }}.")
+            appendLine("CAPABILITIES: ${access.capabilities.capabilities.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
+            appendLine("TRANSPORTS: ${access.transports.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
+            appendLine("PERSISTENT OWNER TRUST: ${if (autonomyStore.isEnabled()) "ENABLED" else "DISABLED"}.")
+            appendLine("REGISTERED TOOLS:")
+            append(tools.ifBlank { "none" })
+        }
+    }
+
     suspend fun propose(
         proposal: AgentToolProposal,
         origin: AgentToolOrigin
     ): AgentToolSubmission {
         val access = currentAccessState()
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
-    }
-
-    /**
-     * Live device context injected into the model. Contains only non-sensitive
-     * device identity and the current host capability/transport/tool registry.
-     */
-    fun deviceAwarenessContext(): String {
-        val access = currentAccessState()
-        val deviceName = listOf(Build.MANUFACTURER, Build.MODEL)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .joinToString(" ")
-            .ifBlank { "Android device" }
-        val privileges = access.capabilities.privileges.map { it.name }.sorted()
-        val capabilities = access.capabilities.capabilities.map { it.name }.sorted()
-        val transports = access.transports.map { it.name }.sorted()
-        val tools = registry.all().sortedBy { it.id }.joinToString("\n") { tool ->
-            "- ${tool.id}: ${tool.risk.name}, ${tool.capability.name}, transports=${tool.supportedTransports.map { it.name }.sorted().joinToString(",")}"
-        }
-        return buildString {
-            appendLine("EXECUTION HOST: Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; ${deviceName}.")
-            appendLine("PRIVILEGES: ${privileges.joinToString(", ").ifBlank { "STANDARD" }}.")
-            appendLine("CAPABILITIES: ${capabilities.joinToString(", ").ifBlank { "none" }}.")
-            appendLine("TRANSPORTS: ${transports.joinToString(", ").ifBlank { "none" }}.")
-            appendLine("PERSISTENT OWNER TRUST: ${if (autonomyStore.isEnabled()) "ENABLED" else "DISABLED"}.")
-            appendLine("REGISTERED TOOLS:")
-            append(tools.ifBlank { "none" })
-        }
     }
 
     /** Approval always uses a fresh capability snapshot, never the one from proposal time. */
@@ -144,5 +134,15 @@ class NexusDeviceToolRuntime(
 
     private companion object {
         const val ROOT_PROBE_TTL_MILLIS = 15_000L
+    }
+}
+
+
+/** Persistent owner trust is stored only in this app's private preferences. */
+class NexusAutonomyStore(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences("nexus_autonomy", Context.MODE_PRIVATE)
+    fun isEnabled(): Boolean = preferences.getBoolean("persistent_owner_trust_enabled", false)
+    fun setEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean("persistent_owner_trust_enabled", enabled).apply()
     }
 }

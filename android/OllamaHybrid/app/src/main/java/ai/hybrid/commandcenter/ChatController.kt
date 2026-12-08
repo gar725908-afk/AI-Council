@@ -624,13 +624,12 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 }
                 if (council) {
                     val toolInstructions = run {
-                        val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
+                        val runtime = (appContext as NexusApplication).deviceToolRuntime
+                        val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
-                            registry = deviceRuntime.registry,
-                            persistentAutonomyEnabled = deviceRuntime.autonomyStore.isEnabled(),
-                            deviceAwarenessContext = withContext(Dispatchers.IO) {
-                                deviceRuntime.deviceAwarenessContext()
-                            }
+                            registry = runtime.registry,
+                            persistentAutonomyEnabled = runtime.autonomyStore.isEnabled(),
+                            deviceAwarenessContext = liveContext
                         )
                     }
                     val goal = withContext(Dispatchers.IO) {
@@ -717,13 +716,12 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         ).filter { it.isNotBlank() }.joinToString("\n\n")
                     }
                     val toolInstructions = run {
-                        val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
+                        val runtime = (appContext as NexusApplication).deviceToolRuntime
+                        val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
-                            registry = deviceRuntime.registry,
-                            persistentAutonomyEnabled = deviceRuntime.autonomyStore.isEnabled(),
-                            deviceAwarenessContext = withContext(Dispatchers.IO) {
-                                deviceRuntime.deviceAwarenessContext()
-                            }
+                            registry = runtime.registry,
+                            persistentAutonomyEnabled = runtime.autonomyStore.isEnabled(),
+                            deviceAwarenessContext = liveContext
                         )
                     }
                     val history = buildProviderConversationMessages(
