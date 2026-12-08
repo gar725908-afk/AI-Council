@@ -281,6 +281,38 @@ class NexusSmokeTest {
     }
 
     /**
+     * A local model must continue to answer when Android has no active network.
+     * The CI script enables airplane mode after the local model has already been
+     * downloaded and activated; this test deliberately does not use a remote endpoint.
+     */
+    @Test
+    fun f_offlineOnDeviceAnswer() {
+        org.junit.Assume.assumeTrue(args.getString("offline") == "true")
+        val connectivity = instrumentation.targetContext.getSystemService(
+            android.content.Context.CONNECTIVITY_SERVICE
+        ) as android.net.ConnectivityManager
+        compose.waitUntil(30_000) { connectivity.activeNetwork == null }
+        assertTrue("airplane mode must leave no active Android network", connectivity.activeNetwork == null)
+
+        awaitTag("tab-chat")
+        compose.onNodeWithTag("tab-chat").performClick()
+        awaitTag("composer")
+        compose.onNode(hasContentDescription("Новый чат")).performClick()
+        val previousMessages = count("nex-message")
+        compose.onNodeWithTag("composer").performTextInput(
+            "Ответь одним коротким предложением без доступа к интернету: что такое NEXUS?"
+        )
+        awaitTag("send")
+        compose.onNodeWithTag("send").performClick()
+        compose.waitUntil(600_000) {
+            count("error-panel") > 0 ||
+                (count("nex-message") >= previousMessages + 2 && count("nex-streaming") == 0)
+        }
+        assertTrue("the local model must answer without network access", count("error-panel") == 0)
+        assertTrue("a new user and assistant message must appear", count("nex-message") >= previousMessages + 2)
+    }
+
+    /**
      * NEXUS Mesh between two real machines: this emulator (Android Keystore key,
      * foreground worker) and a second node on the CI host that connects through
      * `adb forward`. Pairing is confirmed here by pressing the button, then the

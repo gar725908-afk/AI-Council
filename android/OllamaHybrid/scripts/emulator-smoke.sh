@@ -48,6 +48,24 @@ adb shell am instrument -w \
   -e found "$FOUND" \
   "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/instrument.txt"
 
+echo "== local on-device inference with Android network disabled"
+adb shell cmd connectivity airplane-mode enable
+sleep 3
+AIRPLANE_STATE=$(adb shell settings get global airplane_mode_on | tr -d '\r')
+if [ "$AIRPLANE_STATE" != "1" ]; then
+  echo "Android emulator did not enter airplane mode"
+  exit 1
+fi
+adb shell am instrument -w -e offline true -e class "$PKG.NexusSmokeTest#f_offlineOnDeviceAnswer" \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" > "$OUT/offline-instrument.txt" 2>&1
+OFFLINE_EXIT=$?
+cat "$OUT/offline-instrument.txt"
+adb shell cmd connectivity airplane-mode disable || true
+if [ "$OFFLINE_EXIT" -ne 0 ] || grep -q "FAILURES!!!" "$OUT/offline-instrument.txt"; then
+  echo "Local on-device inference failed with network disabled — see offline-instrument.txt"
+  exit 1
+fi
+
 echo "== llama.cpp engine lifecycle: load / answer / cancel / free (debuggable app: CheckJNI is on)"
 if [ "$FOUND" = true ]; then
   timeout 1500 adb shell am instrument -w -e class "$PKG.nexus.NativeLifecycleTest" \

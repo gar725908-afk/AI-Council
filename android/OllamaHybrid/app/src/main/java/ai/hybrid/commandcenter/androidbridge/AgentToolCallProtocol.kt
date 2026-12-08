@@ -176,7 +176,7 @@ object AgentToolCallProtocol {
             }
         ) {
             val commandIds = RootShellExecutor.PrivilegedCommand.entries.joinToString(", ") { it.id }
-            lines += "- root.diagnostics: runs one fixed process/device diagnostic command; SENSITIVE; argument {\\\"command\\\":\\\"command_id\\\"}; allowed IDs: " +
+            lines += "- root.diagnostics: runs one fixed process/device diagnostic command; SENSITIVE; argument {\"command\":\"command_id\"}; allowed IDs: " +
                 commandIds + "; requires one-shot owner approval through Mission Console."
         }
 
