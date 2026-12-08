@@ -7,6 +7,7 @@ import org.junit.Test
 class PermissionCatalogTest {
 
     private val manifestPermissions = setOf(
+        "moe.shizuku.manager.permission.API_V23",
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.REQUEST_INSTALL_PACKAGES",
@@ -56,7 +57,8 @@ class PermissionCatalogTest {
         assertEquals(
             setOf(
                 "android.permission.REQUEST_INSTALL_PACKAGES",
-                "android.permission.MANAGE_EXTERNAL_STORAGE"
+                "android.permission.MANAGE_EXTERNAL_STORAGE",
+                "moe.shizuku.manager.permission.API_V23"
             ),
             settings
         )

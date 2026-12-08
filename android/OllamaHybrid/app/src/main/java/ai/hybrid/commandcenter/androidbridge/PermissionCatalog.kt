@@ -19,6 +19,12 @@ object PermissionCatalog {
 
     val declared: List<Entry> = listOf(
         Entry(
+            "moe.shizuku.manager.permission.API_V23",
+            "Доступ NEXUS через Shizuku",
+            "Разрешение Shizuku Manager для передачи системных вызовов через Binder. Само по себе не запускает службу: требуется активный Binder и подтверждение владельца в Shizuku.",
+            Grant.USER_SETTING
+        ),
+        Entry(
             "android.permission.INTERNET",
             "Интернет",
             "Подключение к выбранным провайдерам, Ollama в локальной сети и HTTPS-загрузка моделей.",
