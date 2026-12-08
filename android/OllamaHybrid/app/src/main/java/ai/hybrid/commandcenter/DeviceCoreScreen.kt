@@ -22,7 +22,6 @@ import ai.hybrid.commandcenter.androidbridge.GitHubReadFileTool
 import ai.hybrid.commandcenter.androidbridge.ApprovalGrant
 import ai.hybrid.commandcenter.androidbridge.PermissionCatalog
 import ai.hybrid.commandcenter.androidbridge.NexusAccessibilityService
-import ai.hybrid.commandcenter.androidbridge.PrivilegedDiagnosticsTool
 import ai.hybrid.commandcenter.androidbridge.ReadScreenTool
 import ai.hybrid.commandcenter.androidbridge.ScreenCaptureGrant
 import ai.hybrid.commandcenter.androidbridge.OpenSettingsScreenTool
@@ -178,7 +177,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     var uiRequestId by remember { mutableStateOf("") }
     var uiOutcome by remember { mutableStateOf<String?>(null) }
     var uiRunning by remember { mutableStateOf(false) }
-    var privilegedCommand by remember { mutableStateOf(RootShellExecutor.PrivilegedCommand.PROCESS_LIST) }
+    var privilegedCommandLine by remember { mutableStateOf("id -a") }
     var privilegedArmed by remember { mutableStateOf(false) }
     var privilegedRequestId by remember { mutableStateOf("") }
     var privilegedOutcome by remember { mutableStateOf<String?>(null) }
@@ -754,7 +753,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
         }
 
         item {
-            SectionCard(title = "Привилегированные инструменты (Shizuku / Root)", accent = Violet) {
+            SectionCard(title = "Shell Console (Shizuku / Root)", accent = Violet) {
                 val rootConfirmed = rootResult?.available == true
                 val shizukuAccess = remember(shizukuInstalled, measuredAtLabel) {
                     ShizukuTransport.status(shizukuInstalled)
@@ -765,55 +764,64 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     else -> null
                 }
                 Text(
-                    "Модель не может выполнить произвольную команду: доступен только фиксированный " +
-                        "набор диагностических команд. Каждый запуск требует отдельного подтверждения " +
-                        "и попадает в аудит.",
+                    "Универсальный Shell без фиксированного списка команд. Команда выполняется с фактическими полномочиями Shizuku или Root. Перед запуском показывается точная команда; выполнение проходит через общий Gateway и попадает в аудит.",
                     color = SecondaryText, fontSize = 11.sp
                 )
                 if (privilegedTransport == null) {
                     Text(
-                        "Нет привилегированного доступа. Подключите Shizuku выше или нажмите «Проверить Root».",
+                        "Нет привилегированного транспорта. Запустите Shizuku и выдайте NEXUS разрешение либо нажмите «Проверить Root».",
                         color = SignalAmber, fontSize = 11.sp
                     )
                 } else {
                     Text(
                         "Транспорт: " + when (privilegedTransport) {
                             BridgeTransport.SHIZUKU_ROOT -> "Shizuku Root (uid=0)"
-                            BridgeTransport.SHIZUKU_ADB -> "Shizuku ADB Shell (uid=2000; не Root)"
+                            BridgeTransport.SHIZUKU_ADB -> "Shizuku ADB Shell (uid=2000; это не Root)"
                             BridgeTransport.ROOT -> "Прямой Root (uid=0)"
                             else -> privilegedTransport.name
                         },
                         color = SignalGreen, fontSize = 11.sp
                     )
-                    Text("Команда:", color = SecondaryText, fontSize = 11.sp)
-                    RootShellExecutor.PrivilegedCommand.entries.forEach { command ->
-                        val selected = privilegedCommand == command
-                        OutlinedButton(
-                            onClick = {
-                                privilegedCommand = command
-                                privilegedArmed = false
-                                privilegedOutcome = null
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (selected) Cyan else SecondaryText
-                            )
-                        ) { Text((if (selected) "● " else "") + command.title, fontSize = 11.sp) }
+                    OutlinedTextField(
+                        value = privilegedCommandLine,
+                        onValueChange = {
+                            privilegedCommandLine = it.take(RootShellExecutor.MAX_COMMAND_CHARS)
+                            privilegedArmed = false
+                            privilegedOutcome = null
+                        },
+                        label = { Text("Shell-команда") },
+                        placeholder = { Text("id -a; getprop ro.product.model; df -h /data") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    Text(
+                        "${privilegedCommandLine.length}/${RootShellExecutor.MAX_COMMAND_CHARS} символов · тайм-аут до 25 секунд · вывод до 32 КБ",
+                        color = SecondaryText, fontSize = 10.sp
+                    )
+                    if (privilegedArmed) {
+                        Text(
+                            "Подтвердите точную команду:\n${privilegedCommandLine.trim()}",
+                            color = SignalAmber, fontSize = 11.sp
+                        )
                     }
                     OutlinedButton(
                         onClick = {
                             if (privilegedRunning) return@OutlinedButton
+                            val commandLine = privilegedCommandLine.trim()
+                            if (commandLine.isBlank()) {
+                                privilegedOutcome = "Введите Shell-команду."
+                                privilegedArmed = false
+                                return@OutlinedButton
+                            }
                             if (!privilegedArmed) {
                                 privilegedArmed = true
                                 privilegedRequestId = UUID.randomUUID().toString()
-                                privilegedOutcome =
-                                    "Подтвердите выполнение «" + privilegedCommand.title +
-                                        "». Одобрение одноразовое."
+                                privilegedOutcome = "Проверьте точную команду выше и нажмите подтверждение ещё раз."
                                 return@OutlinedButton
                             }
                             privilegedArmed = false
                             privilegedRunning = true
                             val requestId = privilegedRequestId
-                            val command = privilegedCommand
                             scope.launch {
                                 val journal = (context.applicationContext as NexusApplication).missionJournal
                                 val outcome = withContext(Dispatchers.IO) {
@@ -824,10 +832,10 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                     deviceRuntime.gateway.execute(
                                         request = BridgeRequest(
                                             requestId = requestId,
-                                            toolId = "root.diagnostics",
-                                            arguments = mapOf("command" to command.id),
+                                            toolId = "root.shell",
+                                            arguments = mapOf("command" to commandLine, "timeoutSeconds" to "25"),
                                             approval = ApprovalGrant(
-                                                requestId, "root.diagnostics", System.currentTimeMillis()
+                                                requestId, "root.shell", System.currentTimeMillis()
                                             )
                                         ),
                                         snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
@@ -837,14 +845,12 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                 }
                                 privilegedOutcome = when (outcome) {
                                     is GatewayOutcome.Success -> {
-                                        val structured = outcome.result.data
-                                            .filterKeys { it !in setOf("command", "command_title", "exit_code") }
-                                            .entries.joinToString("\n") { it.key + ": " + it.value }
-                                        (if (structured.isBlank()) "" else structured + "\n\n") +
-                                            outcome.result.message.take(2_000)
+                                        val uid = outcome.result.data["uid"] ?: "?"
+                                        val exit = outcome.result.data["exit_code"] ?: "?"
+                                        "UID $uid · exit $exit\n" + outcome.result.message.take(4_000)
                                     }
-                                    is GatewayOutcome.Denied -> "Отклонено (" + outcome.stage + "): " + outcome.reason
-                                    is GatewayOutcome.Failed -> "Ошибка (" + outcome.stage + "): " + outcome.reason
+                                    is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
+                                    is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
                                 }
                                 auditTrail = withContext(Dispatchers.IO) { journal.getRecentToolAudit(5) }
                                 privilegedRunning = false
@@ -858,20 +864,17 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         Text(
                             when {
                                 privilegedRunning -> "Выполняется…"
-                                privilegedArmed -> "Подтвердить привилегированный запуск"
-                                else -> "Выполнить: " + privilegedCommand.title
+                                privilegedArmed -> "Подтвердить выполнение команды"
+                                else -> "Проверить и выполнить Shell"
                             },
                             fontSize = 12.sp
                         )
                     }
                 }
                 val result = privilegedOutcome
-                if (result != null) {
-                    Text(result, color = PrimaryText, fontSize = 10.sp)
-                }
+                if (result != null) Text(result, color = PrimaryText, fontSize = 10.sp)
             }
         }
-
         item {
             SectionCard(title = "Центр разрешений", accent = Cyan) {
                 Text(
