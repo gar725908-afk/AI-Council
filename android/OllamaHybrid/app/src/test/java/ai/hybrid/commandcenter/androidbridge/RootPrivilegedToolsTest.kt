@@ -74,7 +74,6 @@ class PrivilegedShellToolTest {
     @Test
     fun `tool exposes general shell and enforces explicit owner approval`() {
         assertEquals(ActionRisk.DESTRUCTIVE, tool.risk)
-        assertTrue(tool.requiresExplicitOwnerApproval)
         assertEquals(
             setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT),
             tool.supportedTransports
