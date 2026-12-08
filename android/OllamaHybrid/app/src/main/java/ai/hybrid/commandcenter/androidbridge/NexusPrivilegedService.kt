@@ -6,31 +6,34 @@ import kotlin.system.exitProcess
 
 /**
  * Runs in Shizuku's UserService process. The service reports its actual UID on
- * every response; the caller compares it with Shizuku.getUid() before trusting
- * the result. UID 2000 is ADB shell, UID 0 is Root.
+ * every response; the caller compares it with Shizuku.getUid() before trusting it.
  */
 @Keep
 class NexusPrivilegedService : INexusPrivilegedService.Stub() {
 
-    override fun runFixedCommand(commandId: String?, timeoutSeconds: Long): String {
+    override fun runCommand(commandLine: String?, timeoutSeconds: Long): String {
         val uid = runCatching { Os.getuid() }.getOrNull()
             ?: return ERROR_PREFIX + "Не удалось определить UID UserService."
         if (uid != UID_ROOT && uid != UID_SHELL) {
             return ERROR_PREFIX + "Неподдерживаемый UID UserService: $uid."
         }
-        val command = RootShellExecutor.PrivilegedCommand.byId(commandId.orEmpty())
-            ?: return ERROR_PREFIX + "Неизвестная команда."
-        val bounded = timeoutSeconds.coerceIn(1L, 60L)
+        val command = commandLine?.trim().orEmpty()
+        if (command.isEmpty()) return ERROR_PREFIX + "Shell-команда не может быть пустой."
+        if (command.length > RootShellExecutor.MAX_COMMAND_CHARS || command.any { it.code == 0 }) {
+            return ERROR_PREFIX + "Shell-команда превышает допустимую длину или содержит NUL."
+        }
+        val bounded = timeoutSeconds.coerceIn(1L, RootShellExecutor.MAX_TIMEOUT_SECONDS)
         return try {
             val result = PrivilegedProcessRunner.run(
-                command = listOf("sh", "-c", command.shellCommand),
+                command = listOf("sh", "-c", command),
                 timeoutMillis = bounded * 1_000L,
                 outputLimitChars = RootShellExecutor.MAX_OUTPUT_CHARS
             )
             when {
                 result.timedOut -> ERROR_PREFIX + "Команда не завершилась за $bounded с. Вывод: ${result.output.take(500)}"
                 result.readerError != null -> ERROR_PREFIX + "Ошибка чтения вывода: ${result.readerError}"
-                else -> "$uid${SEPARATOR}${result.exitCode ?: -1}${SEPARATOR}${result.output}"
+                result.exitCode == null -> ERROR_PREFIX + "Shell не вернул код завершения."
+                else -> "$uid$SEPARATOR${result.exitCode}$SEPARATOR${result.output}"
             }
         } catch (error: Throwable) {
             ERROR_PREFIX + (error.message ?: error.javaClass.simpleName)
@@ -69,12 +72,11 @@ class NexusPrivilegedService : INexusPrivilegedService.Stub() {
                 ?: return RootShellExecutor.ShellOutcome(false, null, "", "Неразборчивый код возврата.", uid)
             val output = reply.substring(second + 1)
             val level = if (uid == UID_ROOT) "Root (uid=0)" else "ADB Shell (uid=2000; не Root)"
-            return when {
-                exit != 0 -> RootShellExecutor.ShellOutcome(false, exit, output,
+            return if (exit != 0) {
+                RootShellExecutor.ShellOutcome(false, exit, output,
                     "Команда завершилась с кодом $exit через $level.", uid)
-                output.isBlank() -> RootShellExecutor.ShellOutcome(false, exit, "",
-                    "Команда не вернула вывод через $level.", uid)
-                else -> RootShellExecutor.ShellOutcome(true, exit, output,
+            } else {
+                RootShellExecutor.ShellOutcome(true, exit, output,
                     "Выполнено через Shizuku: $level.", uid)
             }
         }
