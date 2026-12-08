@@ -61,6 +61,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,7 +103,9 @@ private val SecondaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.TextDi
 @Composable
 fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val deviceRuntime = remember { (context.applicationContext as NexusApplication).deviceToolRuntime }
+    val nexusApp = remember(context) { context.applicationContext as NexusApplication }
+    val deviceRuntime = remember(nexusApp) { nexusApp.deviceToolRuntime }
+    val shizukuStateRevision by nexusApp.shizukuStateRevision.collectAsState()
     val inspector = deviceRuntime.inspector
     val scope = rememberCoroutineScope()
 
@@ -112,6 +115,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     var rootProbing by remember { mutableStateOf(false) }
     var capabilityStates by remember { mutableStateOf<List<CapabilityState>>(emptyList()) }
     var shizukuInstalled by remember { mutableStateOf(false) }
+    var shizukuActionMessage by remember { mutableStateOf<String?>(null) }
     var measuredAtLabel by remember { mutableStateOf("—") }
     var gatewayResult by remember { mutableStateOf<String?>(null) }
     var gatewayData by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -200,7 +204,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { refresh() }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(shizukuStateRevision) { refresh() }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -333,14 +337,19 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     }
                     OutlinedButton(
                         onClick = {
-                            if (shizukuStatus.state == ShizukuTransport.State.PERMISSION_REQUIRED) {
+                            shizukuActionMessage = if (shizukuStatus.state == ShizukuTransport.State.PERMISSION_REQUIRED) {
                                 ShizukuTransport.requestPermission()
+                            } else if (ShizukuTransport.openManager(context)) {
+                                null
                             } else {
-                                ShizukuTransport.openManager(context)
+                                "Не удалось открыть приложение Shizuku. Проверьте, установлено ли оно."
                             }
                         },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
                     ) { Text(shizukuAction, fontSize = 12.sp) }
+                }
+                shizukuActionMessage?.let {
+                    Text(it, color = SignalAmber, fontSize = 11.sp)
                 }
                 if (shizukuStatus.state == ShizukuTransport.State.SERVICE_NOT_RUNNING) {
                     Text(

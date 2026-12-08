@@ -52,10 +52,12 @@ class NexusDeviceToolRuntime(
     // Root is never probed implicitly. Device Core writes this only after the owner
     // explicitly presses "Проверить Root"; the result is shared across all agent surfaces.
     @Volatile private var lastRootProbeResult: RootProbeResult? = null
+    @Volatile private var lastRootProbeAtEpochMillis: Long = 0L
     val rootProbeResult: RootProbeResult? get() = lastRootProbeResult
 
     fun updateRootAccessProbe(result: RootProbeResult) {
         lastRootProbeResult = result
+        lastRootProbeAtEpochMillis = System.currentTimeMillis()
     }
 
     /**
@@ -63,7 +65,16 @@ class NexusDeviceToolRuntime(
      * Call from Dispatchers.IO; this touches Android services and the Shizuku binder.
      */
     fun currentAccessState(): NexusAgentAccessState {
-        val root = lastRootProbeResult
+        var root = lastRootProbeResult
+        // A previously confirmed direct-root grant can be revoked while NEXUS
+        // remains open. Re-check a positive result before trusting it after the
+        // short freshness window; never infer Root from the presence of 'su'.
+        if (root?.available == true &&
+            System.currentTimeMillis() - lastRootProbeAtEpochMillis > ROOT_PROBE_TTL_MILLIS
+        ) {
+            root = RootAccessProbe.check()
+            updateRootAccessProbe(root)
+        }
         val inputs = inspector.capabilityInputs(
             rootProbeAttempted = root != null,
             rootConfirmed = root?.available == true
@@ -96,4 +107,8 @@ class NexusDeviceToolRuntime(
     }
 
     suspend fun reject(approvalId: String): AgentToolSubmission = agentRuntime.reject(approvalId)
+
+    private companion object {
+        const val ROOT_PROBE_TTL_MILLIS = 15_000L
+    }
 }

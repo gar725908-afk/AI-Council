@@ -97,8 +97,19 @@ object ShizukuTransport {
         return classify(true, true, false, true, uid)
     }
 
-    fun requestPermission() {
-        runCatching { Shizuku.requestPermission(PERMISSION_REQUEST_CODE) }
+    /** Returns null when the system permission dialog was successfully requested. */
+    fun requestPermission(): String? = try {
+        if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
+            "Binder Shizuku сейчас не подключён. Сначала запустите службу в Shizuku."
+        } else if (runCatching { Shizuku.isPreV11() }.getOrDefault(true)) {
+            "Эта версия Shizuku API не поддерживается приложением."
+        } else {
+            Shizuku.requestPermission(PERMISSION_REQUEST_CODE)
+            null
+        }
+    } catch (error: Throwable) {
+        "Не удалось запросить разрешение Shizuku: " +
+            (error.message ?: error.javaClass.simpleName)
     }
 
     /**

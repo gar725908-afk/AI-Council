@@ -1,6 +1,5 @@
 package ai.hybrid.commandcenter.androidbridge
 
-import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -83,14 +82,14 @@ object PrivilegedProcessRunner {
         }
 
         val captured = synchronized(output) { output.toString() }
-        val error = readerFailure.get()?.let { it.message ?: it.javaClass.simpleName }
+        val readerError = readerFailure.get()?.let { it.message ?: it.javaClass.simpleName }
         return Result(
             exitCode = if (finished) process.exitValue() else null,
             output = captured,
             timedOut = !finished,
             readerError = when {
                 !readerFinished -> "Поток вывода не завершился после остановки процесса."
-                error is String && error.isNotBlank() -> error
+                !readerError.isNullOrBlank() -> readerError
                 else -> null
             }
         )

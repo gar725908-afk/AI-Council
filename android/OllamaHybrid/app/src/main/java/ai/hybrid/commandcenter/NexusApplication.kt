@@ -10,6 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import rikka.shizuku.Shizuku
 
 class NexusApplication : Application() {
     lateinit var missionJournal: MissionJournal
@@ -17,9 +20,28 @@ class NexusApplication : Application() {
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val startupRecovery = CompletableDeferred<Result<Unit>>()
+    private val _shizukuStateRevision = MutableStateFlow(0L)
+    val shizukuStateRevision = _shizukuStateRevision.asStateFlow()
+
+    private val shizukuBinderReceived = Shizuku.OnBinderReceivedListener {
+        _shizukuStateRevision.value = _shizukuStateRevision.value + 1L
+    }
+    private val shizukuBinderDead = Shizuku.OnBinderDeadListener {
+        _shizukuStateRevision.value = _shizukuStateRevision.value + 1L
+    }
+    private val shizukuPermissionResult = Shizuku.OnRequestPermissionResultListener { requestCode, _ ->
+        if (requestCode == ai.hybrid.commandcenter.androidbridge.ShizukuTransport.PERMISSION_REQUEST_CODE) {
+            _shizukuStateRevision.value = _shizukuStateRevision.value + 1L
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
+        // Device Core reacts to real Shizuku Binder and permission events rather
+        // than requiring the owner to leave the screen and press Refresh manually.
+        Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceived)
+        Shizuku.addBinderDeadListener(shizukuBinderDead)
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionResult)
         installCrashHandler()
         // The owner's chosen world (Неон-город / Космос / Аниме) before the first frame.
         runCatching { ai.hybrid.commandcenter.ui.ThemeState.load(this) }
@@ -33,6 +55,13 @@ class NexusApplication : Application() {
             }
             startupRecovery.complete(result)
         }
+    }
+
+    override fun onTerminate() {
+        Shizuku.removeBinderReceivedListener(shizukuBinderReceived)
+        Shizuku.removeBinderDeadListener(shizukuBinderDead)
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionResult)
+        super.onTerminate()
     }
 
     suspend fun awaitStartupRecovery(): Result<Unit> = startupRecovery.await()
