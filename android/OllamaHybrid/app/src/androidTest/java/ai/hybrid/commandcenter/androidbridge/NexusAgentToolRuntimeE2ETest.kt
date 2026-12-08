@@ -56,6 +56,36 @@ class NexusAgentToolRuntimeE2ETest {
         checkedAtEpochMillis = System.currentTimeMillis()
     )
 
+    @Test
+    fun dynamicallyRegisteredToolIsDiscoveredProposedExecutedAndVerified() = runBlocking {
+        val plugin = RecordingTool(
+            "extension.device.telemetry",
+            BridgeCapability.DEVICE_DIAGNOSTICS,
+            ActionRisk.READ_ONLY,
+            setOf(BridgeTransport.NATIVE)
+        )
+        val registry = BridgeToolRegistry().apply { register(plugin) }
+        val audit = AuditRecorder()
+        val runtime = NexusAgentToolRuntime(registry, BridgeGateway(registry, audit))
+        assertTrue(AgentToolCallProtocol.systemInstruction(registry).contains("extension.device.telemetry"))
+        val loop = NexusAgentToolLoop(registry = registry) { proposal, origin ->
+            runtime.propose(proposal, snapshot(), setOf(BridgeTransport.NATIVE), origin)
+        }
+        val result = loop.resolve(
+            call("extension.device.telemetry"),
+            listOf(ProviderMessage("user", "Проверь подключённый модуль телеметрии.")),
+            AgentToolOrigin.NEX
+        ) { messages ->
+            assertTrue(messages.last().content.contains("extension.device.telemetry"))
+            "Модуль телеметрии доступен; результат инструмента проверен."
+        }
+        assertTrue(result.handled)
+        assertEquals(1, result.toolCalls)
+        assertEquals(1, plugin.executions.get())
+        assertEquals("Модуль телеметрии доступен; результат инструмента проверен.", result.answer)
+        assertEquals(1, audit.entries.count { it.outcome == "SUCCESS" })
+    }
+
     private fun call(toolId: String, arguments: String = "{}") =
         """<nexus_tool_call>{"toolId":"$toolId","arguments":$arguments}</nexus_tool_call>"""
 
@@ -83,7 +113,7 @@ class NexusAgentToolRuntimeE2ETest {
             call("system.read_setting", """{"setting":"screen_brightness"}"""),
             "Диагностика и проверка яркости завершены."
         )
-        val loop = NexusAgentToolLoop { proposal, origin ->
+        val loop = NexusAgentToolLoop(registry = registry) { proposal, origin ->
             runtime.propose(
                 proposal,
                 snapshot(),
@@ -122,7 +152,7 @@ class NexusAgentToolRuntimeE2ETest {
         val audit = AuditRecorder()
         val runtime = NexusAgentToolRuntime(registry, BridgeGateway(registry, audit))
         var modelFollowUps = 0
-        val loop = NexusAgentToolLoop { proposal, origin ->
+        val loop = NexusAgentToolLoop(registry = registry) { proposal, origin ->
             runtime.propose(
                 proposal,
                 snapshot(),
