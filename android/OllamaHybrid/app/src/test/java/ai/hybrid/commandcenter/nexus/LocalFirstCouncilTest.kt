@@ -263,8 +263,7 @@ class LocalFirstCouncilTest {
         val profile = LocalCouncilProfile(
             mode = CouncilControlMode.LOCAL_AUTONOMOUS,
             managerModelId = "local",
-            participants = listOf(participant),
-            maxManagerTurns = 1
+            participants = listOf(participant)
         )
         val result = LocalFirstCouncilOrchestrator(
             manager,
@@ -275,6 +274,38 @@ class LocalFirstCouncilTest {
         assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
         assertEquals(34, result.managerTurns)
         assertEquals(33, result.results.size)
+    }
+
+    @Test
+    fun explicitlyConfiguredManagerTurnLimitStillWorks() = runBlocking {
+        val participant = CouncilParticipantDescriptor(
+            "agent", "Agent", CouncilParticipantTransport.ON_DEVICE_LOCAL_MODEL
+        )
+        val manager = QueueManager(
+            "local",
+            listOf(
+                LocalCouncilDecision.Delegate(listOf(CouncilAssignment("agent", "First task"))),
+                LocalCouncilDecision.Delegate(listOf(CouncilAssignment("agent", "Second task"))),
+                LocalCouncilDecision.Finish("Finished")
+            )
+        )
+        val adapter = RecordingAdapter(participant)
+        val profile = LocalCouncilProfile(
+            mode = CouncilControlMode.LOCAL_AUTONOMOUS,
+            managerModelId = "local",
+            participants = listOf(participant),
+            maxManagerTurns = 1
+        )
+        val result = LocalFirstCouncilOrchestrator(
+            manager,
+            listOf(adapter),
+            CouncilDispatchApproval { _, _, _ -> true }
+        ).runManaged(profile, "Respect explicit owner limit")
+
+        assertEquals(LocalCouncilExecutionStatus.MANAGER_TURN_LIMIT, result.status)
+        assertEquals(1, result.managerTurns)
+        assertEquals(1, result.results.size)
+        assertEquals("First task", adapter.tasks.single())
     }
 
     private class QueueManager(
