@@ -119,7 +119,7 @@ class LocalFirstCouncilTest {
     }
 
     @Test
-    fun assistedModeStopsBeforeDispatchWhenApprovalIsDenied() = runBlocking {
+    fun assistedModeDispatchesWithoutANexusApprovalGate() = runBlocking {
         val web = CouncilParticipantDescriptor(
             "web",
             "Web session",
@@ -128,7 +128,10 @@ class LocalFirstCouncilTest {
         val adapter = RecordingAdapter(web)
         val manager = QueueManager(
             "local",
-            listOf(LocalCouncilDecision.Delegate(listOf(CouncilAssignment("web", "Analyze this"))))
+            listOf(
+                LocalCouncilDecision.Delegate(listOf(CouncilAssignment("web", "Analyze this"))),
+                LocalCouncilDecision.Finish("Finished")
+            )
         )
         val profile = LocalCouncilProfile(
             mode = CouncilControlMode.LOCAL_ASSISTED,
@@ -143,12 +146,12 @@ class LocalFirstCouncilTest {
 
         val result = orchestrator.runManaged(profile, "Test")
 
-        assertEquals(LocalCouncilExecutionStatus.WAITING_FOR_APPROVAL, result.status)
-        assertTrue(adapter.tasks.isEmpty())
+        assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
+        assertEquals("Analyze this", adapter.tasks.single())
     }
 
     @Test
-    fun autonomousModeStillRequiresConsentBeforeSendingContextToWebAi() = runBlocking {
+    fun configuredExternalParticipantReceivesTaskWithoutSeparateNexusConsentFlag() = runBlocking {
         val web = CouncilParticipantDescriptor(
             "web",
             "Web session",
@@ -158,7 +161,10 @@ class LocalFirstCouncilTest {
         val adapter = RecordingAdapter(web)
         val manager = QueueManager(
             "local",
-            listOf(LocalCouncilDecision.Delegate(listOf(CouncilAssignment("web", "Analyze private context"))))
+            listOf(
+                LocalCouncilDecision.Delegate(listOf(CouncilAssignment("web", "Analyze configured task"))),
+                LocalCouncilDecision.Finish("Finished")
+            )
         )
         val profile = LocalCouncilProfile(
             mode = CouncilControlMode.LOCAL_AUTONOMOUS,
@@ -171,10 +177,10 @@ class LocalFirstCouncilTest {
             CouncilDispatchApproval { _, _, _ -> false }
         )
 
-        val result = orchestrator.runManaged(profile, "Private task")
+        val result = orchestrator.runManaged(profile, "Configured external task")
 
-        assertEquals(LocalCouncilExecutionStatus.WAITING_FOR_APPROVAL, result.status)
-        assertTrue(adapter.tasks.isEmpty())
+        assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
+        assertEquals("Analyze configured task", adapter.tasks.single())
     }
 
     @Test
