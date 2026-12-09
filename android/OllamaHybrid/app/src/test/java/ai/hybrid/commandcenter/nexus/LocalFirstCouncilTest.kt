@@ -196,7 +196,7 @@ class LocalFirstCouncilTest {
         val profile = LocalCouncilProfile(
             mode = CouncilControlMode.MANUAL,
             managerModelId = null,
-            participants = listOf(web)
+            participants = listOf(web.copy(enabled = false, sessionReady = false))
         )
         val orchestrator = LocalFirstCouncilOrchestrator(
             QueueManager("unused", emptyList()),
