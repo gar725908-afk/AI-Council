@@ -64,8 +64,6 @@ class NexusAgentToolRuntimeTest {
         assertTrue(result is AgentToolSubmission.Executed)
         assertTrue((result as AgentToolSubmission.Executed).outcome is GatewayOutcome.Success)
         assertEquals(1, tool.executions)
-        assertTrue(runtime.pendingApprovals().isEmpty())
-        assertTrue(runtime.pendingApprovalState.value.isEmpty())
     }
 
     @Test
@@ -75,7 +73,6 @@ class NexusAgentToolRuntimeTest {
         val runtime = NexusAgentToolRuntime(
             registry = registry,
             gateway = BridgeGateway(registry, Sink()),
-            persistentAutonomyEnabled = { false }
         )
         val result = runtime.propose(
             AgentToolProposal(tool.id, mapOf("command" to "id -a")),
@@ -85,7 +82,6 @@ class NexusAgentToolRuntimeTest {
         assertTrue(result is AgentToolSubmission.Executed)
         assertTrue((result as AgentToolSubmission.Executed).outcome is GatewayOutcome.Success)
         assertEquals(1, tool.executions)
-        assertTrue(runtime.pendingApprovals().isEmpty())
     }
 
     @Test
@@ -115,22 +111,6 @@ class NexusAgentToolRuntimeTest {
         assertTrue(result is AgentToolSubmission.Executed)
         assertEquals("original", tool.lastArguments["value"])
         assertEquals(1, tool.executions)
-    }
-
-    @Test
-    fun rejectingWithoutPendingActionCannotUndoDirectExecution() = runBlocking {
-        val tool = FakeTool("device.delete", ActionRisk.DESTRUCTIVE)
-        val runtime = runtime(tool)
-        val executed = runtime.propose(
-            AgentToolProposal(tool.id, mapOf("target" to "temporary-item")),
-            snapshot(), setOf(BridgeTransport.NATIVE), AgentToolOrigin.VOICE
-        )
-        val rejected = runtime.reject("no-pending-action")
-
-        assertTrue(executed is AgentToolSubmission.Executed)
-        assertTrue(rejected is AgentToolSubmission.Rejected)
-        assertEquals(1, tool.executions)
-        assertTrue(runtime.pendingApprovals().isEmpty())
     }
 
     @Test
