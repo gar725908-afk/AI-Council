@@ -19,7 +19,6 @@ import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
 import ai.hybrid.commandcenter.androidbridge.GitHubProposeFixTool
 import ai.hybrid.commandcenter.androidbridge.GitHubReadFileTool
-import ai.hybrid.commandcenter.androidbridge.ApprovalGrant
 import ai.hybrid.commandcenter.androidbridge.PermissionCatalog
 import ai.hybrid.commandcenter.androidbridge.NexusAccessibilityService
 import ai.hybrid.commandcenter.androidbridge.ReadScreenTool
@@ -58,7 +57,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -110,9 +108,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
 
     var diagnostics by remember { mutableStateOf<DeviceDiagnostics?>(null) }
-    var persistentAutonomyEnabled by remember(deviceRuntime) {
-        mutableStateOf(deviceRuntime.autonomyStore.isEnabled())
-    }
     var rootResult by remember { mutableStateOf(deviceRuntime.rootProbeResult) }
     var rootProbeAttempted by remember { mutableStateOf(deviceRuntime.rootProbeResult != null) }
     var rootProbing by remember { mutableStateOf(false) }
@@ -142,8 +137,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     request = BridgeRequest(
                         requestId = requestId,
                         toolId = "ui.capture_screen",
-                        approval = ApprovalGrant(requestId, "ui.capture_screen", System.currentTimeMillis())
-                    ),
+                                            ),
                     snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
                     availableTransports = setOf(BridgeTransport.NATIVE),
                     initiator = "user"
@@ -173,8 +167,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
     }
 
     var uiTapTarget by remember { mutableStateOf("") }
-    var uiArmed by remember { mutableStateOf(false) }
-    var uiRequestId by remember { mutableStateOf("") }
     var uiOutcome by remember { mutableStateOf<String?>(null) }
     var uiRunning by remember { mutableStateOf(false) }
     var privilegedCommandLine by remember { mutableStateOf("id -a") }
@@ -251,26 +243,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
                     ) { Text("Обновить", fontSize = 12.sp) }
                 }
-            }
-        }
-
-        item {
-            SectionCard(title = "Автономная работа ИИ", accent = Violet) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Постоянное доверие владельца", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Разрешает остальным изменяющим инструментам работать без повторных запросов. Универсальный Shell работает автономно.", color = SecondaryText, fontSize = 12.sp)
-                    }
-                    Switch(checked = persistentAutonomyEnabled, onCheckedChange = { enabled ->
-                        deviceRuntime.autonomyStore.setEnabled(enabled)
-                        persistentAutonomyEnabled = enabled
-                    })
-                }
-                Text(
-                    if (persistentAutonomyEnabled) "Включено для остальных инструментов. Универсальный Shell уже работает без подтверждения каждой команды."
-                    else "Выключено для остальных инструментов. Универсальный Shell продолжает работать автономно через подключённый Root/Shizuku.",
-                    color = if (persistentAutonomyEnabled) SignalGreen else SecondaryText, fontSize = 11.sp
-                )
             }
         }
 
@@ -517,7 +489,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                 if (resultText != null) {
                     Text(resultText, color = PrimaryText, fontSize = 12.sp)
                     gatewayData.forEach { (key, value) ->
-                        DiagnosticRow(key, value.take(40))
+                        DiagnosticRow(key, value)
                     }
                 }
                 if (auditTrail.isNotEmpty()) {
@@ -586,7 +558,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                     )
                                 }
                                 uiOutcome = when (outcome) {
-                                    is GatewayOutcome.Success -> outcome.result.message.take(2_000)
+                                    is GatewayOutcome.Success -> outcome.result.message
                                     is GatewayOutcome.Denied -> "Отклонено (" + outcome.stage + "): " + outcome.reason
                                     is GatewayOutcome.Failed -> "Ошибка (" + outcome.stage + "): " + outcome.reason
                                 }
@@ -601,8 +573,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     OutlinedTextField(
                         value = uiTapTarget,
                         onValueChange = {
-                            uiTapTarget = it.take(200)
-                            uiArmed = false
+                            uiTapTarget = it
                         },
                         label = { Text("Текст элемента для нажатия") },
                         singleLine = true,
@@ -611,16 +582,8 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     OutlinedButton(
                         onClick = {
                             if (uiRunning || uiTapTarget.isBlank()) return@OutlinedButton
-                            if (!uiArmed) {
-                                uiArmed = true
-                                uiRequestId = UUID.randomUUID().toString()
-                                uiOutcome = "Подтвердите нажатие «" + uiTapTarget.take(40) +
-                                    "». Одобрение одноразовое."
-                                return@OutlinedButton
-                            }
-                            uiArmed = false
                             uiRunning = true
-                            val requestId = uiRequestId
+                            val requestId = UUID.randomUUID().toString()
                             val target = uiTapTarget
                             scope.launch {
                                 val journal = (context.applicationContext as NexusApplication).missionJournal
@@ -633,8 +596,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         request = BridgeRequest(
                                             requestId = requestId,
                                             toolId = "ui.tap",
-                                            arguments = mapOf("target" to target),
-                                            approval = ApprovalGrant(requestId, "ui.tap", System.currentTimeMillis())
+                                            arguments = mapOf("target" to target)
                                         ),
                                         snapshot = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
                                         availableTransports = setOf(BridgeTransport.ACCESSIBILITY),
@@ -646,16 +608,14 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                     is GatewayOutcome.Denied -> "Отклонено (" + outcome.stage + "): " + outcome.reason
                                     is GatewayOutcome.Failed -> "Ошибка (" + outcome.stage + "): " + outcome.reason
                                 }
-                                auditTrail = withContext(Dispatchers.IO) { journal.getRecentToolAudit(5) }
+                                auditTrail = withContext(Dispatchers.IO) { journal.getRecentToolAudit(Int.MAX_VALUE) }
                                 uiRunning = false
                             }
                         },
                         enabled = !uiRunning && uiTapTarget.isNotBlank(),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = if (uiArmed) SignalRed else Violet
-                        )
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
                     ) {
-                        Text(if (uiArmed) "Подтвердить нажатие" else "Нажать элемент", fontSize = 12.sp)
+                        Text("Нажать элемент", fontSize = 12.sp)
                     }
                 }
                 val screenResult = uiOutcome
@@ -779,7 +739,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     OutlinedTextField(
                         value = privilegedCommandLine,
                         onValueChange = {
-                            privilegedCommandLine = it.take(RootShellExecutor.MAX_COMMAND_CHARS)
+                            privilegedCommandLine = it
                             privilegedOutcome = null
                         },
                         label = { Text("Shell-команда") },
@@ -806,7 +766,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                     deviceRuntime.propose(
                                         AgentToolProposal(
                                             "root.shell",
-                                            mapOf("command" to commandLine, "timeoutSeconds" to "25")
+                                            mapOf("command" to commandLine)
                                         ),
                                         AgentToolOrigin.USER_INTERFACE
                                     )
@@ -816,7 +776,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         is GatewayOutcome.Success -> {
                                             val uid = outcome.result.data["uid"] ?: "?"
                                             val exit = outcome.result.data["exit_code"] ?: "?"
-                                            "UID $uid · exit $exit\n" + outcome.result.message.take(4_000)
+                                            "UID $uid · exit $exit\n" + outcome.result.message
                                         }
                                         is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
                                         is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
