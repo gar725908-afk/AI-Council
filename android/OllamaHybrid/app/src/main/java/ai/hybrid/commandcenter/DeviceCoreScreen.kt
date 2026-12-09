@@ -34,7 +34,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.app.Activity
 import ai.hybrid.commandcenter.androidbridge.TapElementTool
-import ai.hybrid.commandcenter.androidbridge.RootShellExecutor
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -150,7 +149,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                 is GatewayOutcome.Denied -> "Отклонено (" + outcome.stage + "): " + outcome.reason
                 is GatewayOutcome.Failed -> "Ошибка (" + outcome.stage + "): " + outcome.reason
             }
-            auditTrail = withContext(Dispatchers.IO) { journal.getRecentToolAudit(5) }
+            auditTrail = withContext(Dispatchers.IO) { journal.getRecentToolAudit(Int.MAX_VALUE) }
             captureRunning = false
         }
     }
@@ -494,7 +493,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                 }
                 if (auditTrail.isNotEmpty()) {
                     Text(
-                        "АУДИТ (последние записи)",
+                        "АУДИТ (полная история)",
                         color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold
                     )
                     auditTrail.forEach { entry ->
@@ -748,7 +747,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                         minLines = 2
                     )
                     Text(
-                        "${privilegedCommandLine.length}/${RootShellExecutor.MAX_COMMAND_CHARS} символов · тайм-аут до 25 секунд · вывод до 32 КБ",
+                        "Shell передаётся без тайм-аута и обрезки вывода; полномочия определяет Root/Shizuku.",
                         color = SecondaryText, fontSize = 10.sp
                     )
                     OutlinedButton(

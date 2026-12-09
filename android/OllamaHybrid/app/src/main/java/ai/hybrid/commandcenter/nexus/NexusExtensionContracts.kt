@@ -247,7 +247,7 @@ object NexusExtensionPackageReader {
                     if (entry.name == "manifest.json") {
                         require(manifestBytes.size().toLong() + count.toLong() <=
                             NexusExtensionManifest.MAX_MANIFEST_BYTES.toLong()) {
-                            "Манифест расширения превышает 4 МБ."
+                            "Манифест расширения превышает максимально представимый размер."
                         }
                         manifestBytes.write(buffer, 0, count)
                     }
