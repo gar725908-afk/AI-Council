@@ -218,9 +218,9 @@ class LocalFirstCouncilTest {
                 LocalCouncilDecision.Finish("All agents completed")
             )
         )
-        val adapters = participants.map { descriptor ->
+        val adapters = participants.map { participant ->
             object : CouncilParticipantAdapter {
-                override val descriptor = descriptor
+                override val descriptor = participant
                 override suspend fun execute(
                     assignment: CouncilAssignment,
                     previousResults: List<CouncilParticipantResult>
