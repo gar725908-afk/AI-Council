@@ -128,7 +128,7 @@ private fun CouncilCommandCenter(
                 title = "Созвездие совета",
                 icon = NexIcons.Orbit,
                 accent = NexusColors.NeonViolet,
-                subtitle = if (latest == null) "Миссий ещё не было — показан состав" else "Последняя миссия: " + latest.goal.take(70)
+                subtitle = if (latest == null) "Миссий ещё не было — показан состав" else "Последняя миссия: " + latest.goal
             ) {
                 CouncilConstellation(
                     nodes = nodes,
@@ -247,7 +247,7 @@ private fun MissionCard(
         }
         val missionError = mission.error
         if (!missionError.isNullOrBlank()) {
-            Text(missionError.take(200), style = MaterialTheme.typography.bodySmall, color = NexusColors.SignalRed)
+            Text(missionError, style = MaterialTheme.typography.bodySmall, color = NexusColors.SignalRed)
         }
         if (expanded) {
             HairlineDivider()
@@ -263,7 +263,7 @@ private fun MissionCard(
             val result = mission.result
             if (!result.isNullOrBlank()) {
                 Text("Итог", style = MaterialTheme.typography.labelLarge, color = NexusColors.SignalGreen)
-                Text(result.take(600), style = MaterialTheme.typography.bodyMedium, color = NexusColors.TextPrimary)
+                Text(result, style = MaterialTheme.typography.bodyMedium, color = NexusColors.TextPrimary)
             }
             SoftButton("Повторить задачу", { onRepeat(mission.goal) }, icon = NexIcons.RotateCcw, tint = NexusColors.NeonViolet)
         } else {
@@ -301,8 +301,8 @@ private fun AgentResultRow(record: AgentJournalRecord) {
         val output = record.output
         val error = record.error
         when {
-            !output.isNullOrBlank() -> Text(output.take(320), style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
-            !error.isNullOrBlank() -> Text(error.take(320), style = MaterialTheme.typography.bodySmall, color = NexusColors.SignalRed)
+            !output.isNullOrBlank() -> Text(output, style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
+            !error.isNullOrBlank() -> Text(error, style = MaterialTheme.typography.bodySmall, color = NexusColors.SignalRed)
             else -> Text("Пустой результат", style = MaterialTheme.typography.bodySmall, color = NexusColors.TextMuted)
         }
     }
