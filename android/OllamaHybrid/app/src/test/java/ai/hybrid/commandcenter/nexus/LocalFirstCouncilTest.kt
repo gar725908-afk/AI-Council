@@ -98,23 +98,24 @@ class LocalFirstCouncilTest {
     }
 
     @Test
-    fun optionalApiParticipantsRequireExplicitOptIn() {
-        val api = CouncilParticipantDescriptor(
-            "api-agent",
-            "Optional API",
-            CouncilParticipantTransport.OPTIONAL_API
+    fun registeredApiAndDesktopParticipantsAreNotDisabledByDefault() {
+        val participants = listOf(
+            CouncilParticipantDescriptor(
+                "api-agent", "Optional API", CouncilParticipantTransport.OPTIONAL_API
+            ),
+            CouncilParticipantDescriptor(
+                "desktop-agent", "Desktop", CouncilParticipantTransport.DESKTOP_LINK
+            )
         )
         val profile = LocalCouncilProfile(
             mode = CouncilControlMode.LOCAL_AUTONOMOUS,
             managerModelId = "local",
-            participants = listOf(api)
+            participants = participants
         )
 
-        assertTrue(profile.validationErrors().any { it.contains("API-участники отключены") })
-        assertFalse(
-            profile.copy(allowOptionalApiParticipants = true)
-                .validationErrors().any { it.contains("API-участники отключены") }
-        )
+        assertTrue(profile.allowOptionalApiParticipants)
+        assertTrue(profile.allowDesktopLink)
+        assertTrue(profile.validationErrors().isEmpty())
     }
 
     @Test
