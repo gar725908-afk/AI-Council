@@ -7,7 +7,9 @@ import ai.hybrid.commandcenter.nexus.McpClient
 import ai.hybrid.commandcenter.nexus.McpServer
 import ai.hybrid.commandcenter.nexus.McpServerStore
 import ai.hybrid.commandcenter.nexus.McpTool
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 
 /** A fresh, host-derived capability and transport snapshot for one tool operation. */
 data class NexusAgentAccessState(
@@ -190,13 +192,13 @@ class NexusDeviceToolRuntime(
         proposal: AgentToolProposal,
         origin: AgentToolOrigin
     ): AgentToolSubmission {
-        val access = currentExecutionAccessState()
+        val access = withContext(Dispatchers.IO) { currentExecutionAccessState() }
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
     }
 
     /** Approval always uses a fresh capability snapshot, never the one from proposal time. */
     suspend fun approve(approvalId: String): AgentToolSubmission {
-        val access = currentExecutionAccessState()
+        val access = withContext(Dispatchers.IO) { currentExecutionAccessState() }
         return agentRuntime.approve(approvalId, access.capabilities, access.transports)
     }
 
