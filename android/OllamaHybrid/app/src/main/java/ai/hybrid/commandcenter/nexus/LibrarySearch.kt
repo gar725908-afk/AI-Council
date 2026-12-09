@@ -62,4 +62,3 @@ object LibrarySearch {
     @Suppress("UNUSED_PARAMETER")
     fun snippetAt(text: String, position: Int): String = text
 }
-}
