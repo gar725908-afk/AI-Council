@@ -17,8 +17,7 @@ import org.json.JSONObject
 data class AgentToolLoopResult(
     val handled: Boolean,
     val answer: String,
-    val toolCalls: Int,
-    val awaitingApproval: PendingAgentToolApproval? = null
+    val toolCalls: Int
 )
 
 class NexusAgentToolLoop(
@@ -69,23 +68,6 @@ class NexusAgentToolLoop(
                         "Инструмент не выполнен: ${error.message ?: error::class.java.simpleName}"
                     ),
                     toolCalls = toolCalls
-                )
-            }
-
-            if (submission is AgentToolSubmission.AwaitingApproval) {
-                return AgentToolLoopResult(
-                    handled = true,
-                    answer = buildString {
-                        parsed.visibleText.trim().takeIf(String::isNotBlank)?.let {
-                            appendLine(it)
-                            appendLine()
-                        }
-                        appendLine("Действие не запускалось. Требуется отдельное подтверждение владельца в Mission Console.")
-                        appendLine("Инструмент: ${submission.pending.toolId}")
-                        append("Риск: ${submission.pending.risk.name}")
-                    }.trim(),
-                    toolCalls = toolCalls,
-                    awaitingApproval = submission.pending
                 )
             }
 
@@ -160,10 +142,6 @@ class NexusAgentToolLoop(
             is AgentToolSubmission.Rejected -> {
                 status = "rejected"
                 message = submission.reason
-            }
-            is AgentToolSubmission.AwaitingApproval -> {
-                status = "awaiting_approval"
-                message = "This branch is handled before result encoding."
             }
         }
         val payload = JSONObject()

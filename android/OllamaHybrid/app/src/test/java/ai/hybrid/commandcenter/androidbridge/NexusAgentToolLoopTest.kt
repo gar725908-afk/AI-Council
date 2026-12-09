@@ -4,7 +4,6 @@ import ai.hybrid.commandcenter.nexus.ProviderMessage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,34 +73,7 @@ class NexusAgentToolLoopTest {
         assertEquals(1, proposals)
         assertEquals(1, completions)
         assertEquals(1, result.toolCalls)
-        assertNull(result.awaitingApproval)
         assertTrue(result.answer.contains("Свободно 2048 МБ"))
-    }
-
-    @Test
-    fun sensitiveActionStopsAtOwnerApprovalAndDoesNotCallModelAgain() = runBlocking {
-        var completions = 0
-        val pending = PendingAgentToolApproval(
-            approvalId = "approval-1",
-            toolId = "ui.read_screen",
-            risk = ActionRisk.SENSITIVE,
-            arguments = emptyMap(),
-            expiresAtEpochMillis = System.currentTimeMillis() + 60_000
-        )
-        val loop = NexusAgentToolLoop { _, _ -> AgentToolSubmission.AwaitingApproval(pending) }
-        val result = loop.resolve(
-            call("ui.read_screen"),
-            listOf(ProviderMessage("user", "Что открыто на экране?")),
-            AgentToolOrigin.NEX
-        ) {
-            completions++
-            "This must never run before approval."
-        }
-        assertEquals(1, result.toolCalls)
-        assertEquals(pending, result.awaitingApproval)
-        assertEquals(0, completions)
-        assertTrue(result.answer.contains("не запускалось"))
-        assertTrue(result.answer.contains("Mission Console"))
     }
 
     @Test

@@ -98,8 +98,8 @@ class NexusDeviceToolRuntime(
 
     /** Host-owned, model-agnostic proposal/approval facade shared by NEX, Voice and Council. */
     val agentRuntime: NexusAgentToolRuntime = NexusAgentToolRuntime(
-        registry = registry, gateway = gateway,
-        persistentAutonomyEnabled = { autonomyStore.isEnabled() }
+        registry = registry,
+        gateway = gateway
     )
 
     // Root detection is a transport-discovery hint shared across all agent surfaces.
@@ -195,14 +195,6 @@ class NexusDeviceToolRuntime(
         val access = withContext(Dispatchers.IO) { currentExecutionAccessState() }
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
     }
-
-    /** Approval always uses a fresh capability snapshot, never the one from proposal time. */
-    suspend fun approve(approvalId: String): AgentToolSubmission {
-        val access = withContext(Dispatchers.IO) { currentExecutionAccessState() }
-        return agentRuntime.approve(approvalId, access.capabilities, access.transports)
-    }
-
-    suspend fun reject(approvalId: String): AgentToolSubmission = agentRuntime.reject(approvalId)
 
     private companion object {
         const val ROOT_PROBE_CACHE_MILLIS = 15_000L

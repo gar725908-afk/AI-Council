@@ -1,9 +1,6 @@
 package ai.hybrid.commandcenter
 
-import ai.hybrid.commandcenter.androidbridge.ActionRisk
-import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
 import ai.hybrid.commandcenter.androidbridge.BridgeAuditEntry
-import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
 import ai.hybrid.commandcenter.nexus.AgentJournalRecord
 import ai.hybrid.commandcenter.nexus.InstalledNexusModel
 import ai.hybrid.commandcenter.nexus.MissionRecord
@@ -31,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,8 +59,8 @@ private data class MissionConsoleSnapshot(
 )
 
 /**
- * Operational console backed only by the local mission journal, model registry,
- * shared agent approval queue and append-only tool audit. No synthetic progress.
+ * Operational console backed by the local mission journal, model registry,
+ * and append-only tool audit. No synthetic progress.
  */
 @Composable
 fun MissionConsoleScreen(
@@ -75,12 +71,9 @@ fun MissionConsoleScreen(
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as NexusApplication }
     val scope = rememberCoroutineScope()
-    val pendingApprovals by app.deviceToolRuntime.agentRuntime.pendingApprovalState.collectAsState()
     var snapshot by remember { mutableStateOf<MissionConsoleSnapshot?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var refreshError by remember { mutableStateOf<String?>(null) }
-    var approvalFeedback by remember { mutableStateOf<Pair<String, Color>?>(null) }
-    var busyApprovalId by remember { mutableStateOf<String?>(null) }
 
     suspend fun refreshSnapshot() {
         if (refreshing) return
@@ -95,29 +88,10 @@ fun MissionConsoleScreen(
         }
     }
 
-    LaunchedEffect(chat.isRunning, pendingApprovals.size) {
+    LaunchedEffect(chat.isRunning) {
         while (true) {
             refreshSnapshot()
-            delay(if (chat.isRunning || pendingApprovals.isNotEmpty()) 2_500L else 12_000L)
-        }
-    }
-
-    fun resolveApproval(approvalId: String, allow: Boolean) {
-        if (busyApprovalId != null) return
-        scope.launch {
-            busyApprovalId = approvalId
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    if (allow) app.deviceToolRuntime.approve(approvalId)
-                    else app.deviceToolRuntime.reject(approvalId)
-                }
-                approvalFeedback = submissionFeedback(result)
-                refreshSnapshot()
-            } catch (error: Exception) {
-                approvalFeedback = (error.message ?: "Не удалось обработать подтверждение.") to NexusColors.SignalRed
-            } finally {
-                busyApprovalId = null
-            }
+            delay(if (chat.isRunning) 2_500L else 12_000L)
         }
     }
 
@@ -270,81 +244,6 @@ fun MissionConsoleScreen(
             }
         }
 
-        SectionCard(
-            title = "Подтверждения действий",
-            icon = NexIcons.Check,
-            accent = if (pendingApprovals.isEmpty()) NexusColors.TextMuted else NexusColors.SignalAmber
-        ) {
-            if (pendingApprovals.isEmpty()) {
-                Text("Нет ожидающих подтверждения действий.", style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
-            } else {
-                pendingApprovals.forEachIndexed { index, approval ->
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(approval.toolId, style = MaterialTheme.typography.titleSmall, color = NexusColors.TextPrimary, modifier = Modifier.weight(1f))
-                            Tag(riskLabel(approval.risk), riskColor(approval.risk))
-                        }
-                        val approvalDisclosure = when (approval.toolId) {
-                            "ui.read_screen" ->
-                                "Будет прочитано содержимое активного окна. Текст экрана будет передан текущему ядру NEX для анализа: ${chat.coreLocation.label} · ${chat.providerKind.displayName} · ${chat.coreModelName ?: chat.model}."
-                            "ui.tap" ->
-                                "Android выполнит одно нажатие по видимому элементу с указанной подписью. Приложение проверит совпадение подписи и факт завершения жеста."
-                            "system.open_screen" ->
-                                "NEXUS только откроет указанный системный экран. Изменения настроек вы выполняете самостоятельно."
-                            else -> null
-                        }
-                        approvalDisclosure?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NexusColors.SignalAmber
-                            )
-                        }
-                        if (approval.arguments.isNotEmpty()) {
-                            approval.arguments.forEach { (key, value) ->
-                                Text(
-                                    "$key: " + value.take(180),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NexusColors.TextSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else if (approvalDisclosure == null) {
-                            Text("Параметры отсутствуют.", style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
-                        }
-                        Text(
-                            "Истекает: " + timeLabel(approval.expiresAtEpochMillis),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NexusColors.TextMuted
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SoftButton(
-                                if (busyApprovalId == approval.approvalId) "Обработка…" else "Разрешить",
-                                { resolveApproval(approval.approvalId, true) },
-                                icon = NexIcons.Check,
-                                tint = NexusColors.SignalGreen,
-                                enabled = busyApprovalId == null,
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                            SoftButton(
-                                "Отклонить",
-                                { resolveApproval(approval.approvalId, false) },
-                                icon = NexIcons.X,
-                                tint = NexusColors.SignalRed,
-                                enabled = busyApprovalId == null,
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
-                    }
-                    if (index < pendingApprovals.lastIndex) HairlineDivider()
-                }
-            }
-            approvalFeedback?.let { (message, color) ->
-                Text(message, style = MaterialTheme.typography.bodySmall, color = color)
-            }
-        }
-
         SectionCard(title = "Журнал инструментов", icon = NexIcons.History, accent = NexusColors.NeonCyan) {
             val events = data?.audit.orEmpty()
             if (events.isEmpty()) {
@@ -468,35 +367,11 @@ private fun agentStatusColor(status: String): Color = when (status.uppercase(Loc
     else -> NexusColors.SignalAmber
 }
 
-private fun riskLabel(risk: ActionRisk): String = when (risk) {
-    ActionRisk.READ_ONLY -> "Чтение"
-    ActionRisk.REVERSIBLE -> "Обратимое"
-    ActionRisk.SENSITIVE -> "Чувствительное"
-    ActionRisk.DESTRUCTIVE -> "Опасное"
-}
-
-private fun riskColor(risk: ActionRisk): Color = when (risk) {
-    ActionRisk.READ_ONLY -> NexusColors.SignalGreen
-    ActionRisk.REVERSIBLE -> NexusColors.NeonCyan
-    ActionRisk.SENSITIVE -> NexusColors.SignalAmber
-    ActionRisk.DESTRUCTIVE -> NexusColors.SignalRed
-}
-
 private fun auditColor(outcome: String): Color = when {
     outcome.equals("SUCCESS", true) -> NexusColors.SignalGreen
     outcome.startsWith("DENIED", true) -> NexusColors.SignalAmber
     outcome.contains("TIMEOUT", true) || outcome.contains("FAILED", true) -> NexusColors.SignalRed
     else -> NexusColors.TextMuted
-}
-
-private fun submissionFeedback(submission: AgentToolSubmission): Pair<String, Color> = when (submission) {
-    is AgentToolSubmission.Executed -> when (val outcome = submission.outcome) {
-        is GatewayOutcome.Success -> "Выполнено: " + outcome.result.message to NexusColors.SignalGreen
-        is GatewayOutcome.Denied -> "Отклонено: " + outcome.reason to NexusColors.SignalAmber
-        is GatewayOutcome.Failed -> "Ошибка: " + outcome.reason to NexusColors.SignalRed
-    }
-    is AgentToolSubmission.AwaitingApproval -> "Ожидает подтверждения." to NexusColors.SignalAmber
-    is AgentToolSubmission.Rejected -> "Отклонено: " + submission.reason to NexusColors.SignalAmber
 }
 
 private fun formatConsoleBytes(bytes: Long): String {
