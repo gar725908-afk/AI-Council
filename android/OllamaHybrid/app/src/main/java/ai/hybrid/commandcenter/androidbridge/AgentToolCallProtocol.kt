@@ -78,7 +78,7 @@ object AgentToolCallProtocol {
     /** Build the live model-facing catalogue from the app-scoped registry. */
     fun systemInstruction(
         registry: BridgeToolRegistry,
-        persistentAutonomyEnabled: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") persistentAutonomyEnabled: Boolean = true,
         deviceAwarenessContext: String = ""
     ): String {
         val tools = registry.all().sortedBy { it.id }

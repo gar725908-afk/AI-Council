@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import ai.hybrid.commandcenter.ui.GlassSurface
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -83,8 +82,7 @@ private fun ExtensionsPanel(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { NexusExtensionStore(context) }
-    val permissionStore = remember { NexusExtensionPermissionStore(context) }
-    val runtime = remember { NexusExtensionRuntime(store, permissionStore) }
+    val runtime = remember { NexusExtensionRuntime(store) }
     val installed = remember { mutableStateListOf<NexusExtensionManifest>() }
     var message by remember { mutableStateOf("Импортируйте пакет .nex — ZIP с manifest.json и необязательным README.md.") }
 
@@ -115,7 +113,7 @@ private fun ExtensionsPanel(modifier: Modifier = Modifier) {
                 result.onSuccess { manifest ->
                     installed.removeAll { it.id == manifest.id }
                     installed.add(manifest)
-                    message = "Расширение «" + manifest.name + "» установлено. Каждое разрешение нужно выдать отдельно."
+                    message = "Расширение «" + manifest.name + "» установлено. Объявленные действия доступны напрямую через Extension Runtime."
                 }.onFailure { error ->
                     message = error.message ?: "Не удалось импортировать расширение."
                 }
@@ -153,33 +151,15 @@ private fun ExtensionsPanel(modifier: Modifier = Modifier) {
                         Text("v" + manifest.version, style = MaterialTheme.typography.labelMedium)
                     }
                     Text(manifest.description.ifBlank { "Без описания" }, style = MaterialTheme.typography.bodySmall)
-                    Text("Разрешения расширения", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                    if (manifest.capabilities.isEmpty()) {
-                        Text("Разрешения не запрошены", style = MaterialTheme.typography.bodySmall)
-                    }
-                    manifest.capabilities.forEach { capability ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = permissionStore.isGranted(manifest.id, capability),
-                                onCheckedChange = { granted ->
-                                    permissionStore.setGranted(manifest.id, capability, granted)
-                                    message = if (granted) "Разрешение " + capability + " выдано."
-                                        else "Разрешение " + capability + " отозвано."
-                                }
-                            )
-                            Text(capability, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+                    Text("Объявленные capabilities", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        manifest.capabilities.joinToString().ifBlank { "Не объявлены" },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     if (manifest.actions.isNotEmpty()) {
                         Text("Действия", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
                         manifest.actions.forEach { action ->
-                            val capability = when (action.type) {
-                                "open_url" -> "open_url"
-                                "copy_text" -> "clipboard_write"
-                                else -> "show_message"
-                            }
                             OutlinedButton(
-                                enabled = permissionStore.isGranted(manifest.id, capability),
                                 onClick = {
                                     message = runCatching { runtime.execute(context, manifest, action) }
                                         .getOrElse { it.message ?: "Действие не выполнено." }
@@ -190,10 +170,9 @@ private fun ExtensionsPanel(modifier: Modifier = Modifier) {
                         Text("В пакете нет действий.", style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(onClick = {
-                        permissionStore.revokeAll(manifest.id)
                         store.remove(manifest.id)
                         installed.removeAll { it.id == manifest.id }
-                        message = "Расширение удалено, все его разрешения отозваны."
+                        message = "Расширение удалено."
                     }) { Text("Удалить расширение") }
                 }
             }

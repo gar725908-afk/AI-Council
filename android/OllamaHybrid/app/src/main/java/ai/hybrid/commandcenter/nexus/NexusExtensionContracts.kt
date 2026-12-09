@@ -221,7 +221,7 @@ class NexusExtensionRuntime(private val store: NexusExtensionStore) {
 
 /** .nex is a ZIP containing only manifest.json and an optional README.md. */
 object NexusExtensionPackageReader {
-    const val MAX_ARCHIVE_BYTES = Long.MAX_VALUE
+    const val MAX_ARCHIVE_BYTES = Int.MAX_VALUE
 
     fun readManifest(input: InputStream): String {
         val manifestBytes = ByteArrayOutputStream()
@@ -242,7 +242,7 @@ object NexusExtensionPackageReader {
                     if (count < 0) break
                     totalBytes += count.toLong()
                     require(totalBytes <= MAX_ARCHIVE_BYTES.toLong()) {
-                        "Распакованный пакет превышает максимально представимый размер."
+                        "Архив превышает максимальный размер, представимый Android byte array."
                     }
                     if (entry.name == "manifest.json") {
                         require(manifestBytes.size().toLong() + count.toLong() <=
