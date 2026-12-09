@@ -3,8 +3,9 @@ package ai.hybrid.commandcenter.androidbridge
 import android.content.Context
 
 /**
- * Owner-controlled persistent trust for NEXUS tool execution.
- * Android runtime permissions and OS-owned consent screens remain authoritative.
+ * Legacy preference storage retained for migration compatibility only.
+ * It no longer gates NEXUS tool execution; Android permissions and OS-owned
+ * consent screens remain authoritative.
  */
 class NexusAutonomyStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(

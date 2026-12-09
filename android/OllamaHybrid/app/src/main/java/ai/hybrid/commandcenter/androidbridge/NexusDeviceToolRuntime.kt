@@ -35,7 +35,6 @@ class NexusDeviceToolRuntime(
     private val appContext = context.applicationContext
 
     val inspector: DeviceInspector = DeviceInspector(appContext)
-    val autonomyStore: NexusAutonomyStore = NexusAutonomyStore(appContext)
  
     private val mcpServerStore = McpServerStore(appContext)
     private val mcpClient = McpClient()

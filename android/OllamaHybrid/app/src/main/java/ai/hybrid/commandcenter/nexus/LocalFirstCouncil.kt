@@ -125,7 +125,7 @@ interface CouncilParticipantAdapter {
     ): String
 }
 
-/** Legacy compatibility callback. Managed participant dispatches no longer wait for NEXUS approval. */
+/** Legacy compatibility callback. Managed participant dispatches execute without this callback. */
 fun interface CouncilDispatchApproval {
     suspend fun approve(
         assignments: List<CouncilAssignment>,
@@ -166,7 +166,9 @@ data class LocalCouncilExecution(
 class LocalFirstCouncilOrchestrator(
     private val manager: LocalCouncilManager,
     participantAdapters: List<CouncilParticipantAdapter>,
-    private val approval: CouncilDispatchApproval,
+    @Suppress("UNUSED_PARAMETER")
+    approval: CouncilDispatchApproval = CouncilDispatchApproval { _, _, _ -> true },
+    @Suppress("UNUSED_PARAMETER")
     maxParallelism: Int = Int.MAX_VALUE
 ) {
     private val adapters = participantAdapters.associateBy { it.descriptor.id }

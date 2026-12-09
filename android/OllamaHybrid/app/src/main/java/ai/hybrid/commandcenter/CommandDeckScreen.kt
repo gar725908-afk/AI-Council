@@ -151,7 +151,7 @@ private fun loadDeckState(appContext: android.content.Context): DeckState {
         null
     }
     val history = BrowserHistoryStore(appContext)
-    val missions = journal.getRecentMissions(5)
+    val missions = journal.getRecentMissions(Int.MAX_VALUE)
     return DeckState(
         providerSettings = settings,
         localModelName = storage.activeModel()?.displayName,
