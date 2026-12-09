@@ -100,8 +100,8 @@ class NexusDeviceToolRuntime(
         persistentAutonomyEnabled = { autonomyStore.isEnabled() }
     )
 
-    // Root is never probed implicitly. Device Core writes this only after the owner
-    // explicitly presses "Проверить Root"; the result is shared across all agent surfaces.
+    // Root detection is a transport-discovery hint shared across all agent surfaces.
+    // It does not grant Root; the superuser service remains the actual authority.
     @Volatile private var lastRootProbeResult: RootProbeResult? = null
     @Volatile private var lastRootProbeAtEpochMillis: Long = 0L
     val rootProbeResult: RootProbeResult? get() = lastRootProbeResult
@@ -109,6 +109,15 @@ class NexusDeviceToolRuntime(
     fun updateRootAccessProbe(result: RootProbeResult) {
         lastRootProbeResult = result
         lastRootProbeAtEpochMillis = System.currentTimeMillis()
+    }
+
+    private fun rootAccessForRouting(): RootProbeResult {
+        val now = System.currentTimeMillis()
+        val cached = lastRootProbeResult
+        if (cached != null && now - lastRootProbeAtEpochMillis < ROOT_PROBE_CACHE_MILLIS) {
+            return cached
+        }
+        return RootAccessProbe.check().also(::updateRootAccessProbe)
     }
 
     /**
@@ -134,8 +143,7 @@ class NexusDeviceToolRuntime(
      * capability and transport as callable.
      */
     private fun currentExecutionAccessState(): NexusAgentAccessState {
-        val root = RootAccessProbe.check()
-        updateRootAccessProbe(root)
+        val root = rootAccessForRouting()
         val inputs = inspector.capabilityInputs(
             rootProbeAttempted = root != null,
             rootConfirmed = root?.available == true
@@ -195,5 +203,6 @@ class NexusDeviceToolRuntime(
     suspend fun reject(approvalId: String): AgentToolSubmission = agentRuntime.reject(approvalId)
 
     private companion object {
+        const val ROOT_PROBE_CACHE_MILLIS = 15_000L
     }
 }
