@@ -337,6 +337,7 @@ class LocalFirstCouncilOrchestrator(
             }
         }
 
+        throw IllegalStateException("The unbounded Manager loop terminated unexpectedly.")
     }
 
     /** Explicit user-directed dispatch; no local Manager is required in MANUAL mode. */
