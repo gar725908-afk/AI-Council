@@ -201,6 +201,74 @@ class LocalFirstCouncilTest {
         assertEquals("Manual request", adapter.tasks.single())
     }
 
+    @Test
+    fun acceptsMoreThanEightAssignmentsAndPreservesLongParticipantOutput() = runBlocking {
+        val participants = (1..9).map { index ->
+            CouncilParticipantDescriptor(
+                id = "agent-$index",
+                displayName = "Agent $index",
+                transport = CouncilParticipantTransport.ON_DEVICE_LOCAL_MODEL
+            )
+        }
+        val assignments = participants.map { CouncilAssignment(it.id, "Task for ${it.id}") }
+        val manager = QueueManager(
+            "local",
+            listOf(
+                LocalCouncilDecision.Delegate(assignments),
+                LocalCouncilDecision.Finish("All agents completed")
+            )
+        )
+        val adapters = participants.map { descriptor ->
+            object : CouncilParticipantAdapter {
+                override val descriptor = descriptor
+                override suspend fun execute(
+                    assignment: CouncilAssignment,
+                    previousResults: List<CouncilParticipantResult>
+                ): String = if (assignment.participantId == "agent-1") "x".repeat(20_000) else "done"
+            }
+        }
+        val profile = LocalCouncilProfile(
+            mode = CouncilControlMode.LOCAL_AUTONOMOUS,
+            managerModelId = "local",
+            participants = participants
+        )
+        val result = LocalFirstCouncilOrchestrator(
+            manager, adapters, CouncilDispatchApproval { _, _, _ -> true }
+        ).runManaged(profile, "Run all tasks")
+
+        assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
+        assertEquals(9, result.results.size)
+        assertEquals(20_000, result.results.first { it.participantId == "agent-1" }.output.length)
+    }
+
+    @Test
+    fun managerCanContinueBeyondFormerThirtyTwoTurnCeiling() = runBlocking {
+        val participant = CouncilParticipantDescriptor(
+            "agent", "Agent", CouncilParticipantTransport.ON_DEVICE_LOCAL_MODEL
+        )
+        val decisions = buildList {
+            repeat(33) { index ->
+                add(LocalCouncilDecision.Delegate(listOf(CouncilAssignment("agent", "Task $index"))))
+            }
+            add(LocalCouncilDecision.Finish("Finished after 33 delegations"))
+        }
+        val manager = QueueManager("local", decisions)
+        val profile = LocalCouncilProfile(
+            mode = CouncilControlMode.LOCAL_AUTONOMOUS,
+            managerModelId = "local",
+            participants = listOf(participant)
+        )
+        val result = LocalFirstCouncilOrchestrator(
+            manager,
+            listOf(RecordingAdapter(participant)),
+            CouncilDispatchApproval { _, _, _ -> true }
+        ).runManaged(profile, "Continue until complete")
+
+        assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
+        assertEquals(34, result.managerTurns)
+        assertEquals(33, result.results.size)
+    }
+
     private class QueueManager(
         modelId: String,
         private val decisions: List<LocalCouncilDecision>,

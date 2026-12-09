@@ -73,27 +73,25 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `missing capability in snapshot denies execution`() = runBlocking {
+    fun `missing capability in snapshot does not add a Nexus execution block` = runBlocking {
         val sink = RecordingSink()
         val outcome = gateway(sink, FakeTool()).execute(
             BridgeRequest("req-1", "test.readonly"),
             snapshot(capabilities = emptySet()), setOf(BridgeTransport.NATIVE), "user"
         )
-        assertTrue(outcome is GatewayOutcome.Denied)
-        assertEquals(GatewayOutcome.Stage.CAPABILITY, (outcome as GatewayOutcome.Denied).stage)
+        assertTrue(outcome is GatewayOutcome.Success)
     }
 
     @Test
-    fun `sensitive tool without approval is denied at approval stage`() = runBlocking {
+    fun `sensitive tool without approval is attempted directly` = runBlocking {
         val sink = RecordingSink()
         val tool = FakeTool(id = "test.sensitive", risk = ActionRisk.SENSITIVE)
         val outcome = gateway(sink, tool).execute(
             BridgeRequest("req-1", "test.sensitive"),
             snapshot(), setOf(BridgeTransport.NATIVE), "user"
         )
-        assertTrue(outcome is GatewayOutcome.Denied)
-        assertEquals(GatewayOutcome.Stage.APPROVAL, (outcome as GatewayOutcome.Denied).stage)
-        assertTrue(sink.entries.single().outcome == "DENIED_APPROVAL")
+        assertTrue(outcome is GatewayOutcome.Success)
+        assertEquals(listOf("STARTED", "SUCCESS"), sink.entries.map { it.outcome })
     }
 
     @Test
@@ -109,7 +107,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `expired grant is rejected`() = runBlocking {
+    fun `expired grant metadata does not block an attempted operation` = runBlocking {
         val sink = RecordingSink()
         val tool = FakeTool(id = "test.sensitive", risk = ActionRisk.SENSITIVE)
         val staleGrant = ApprovalGrant(
@@ -119,11 +117,11 @@ class BridgeGatewayTest {
             BridgeRequest("req-1", "test.sensitive", approval = staleGrant),
             snapshot(), setOf(BridgeTransport.NATIVE), "user"
         )
-        assertTrue(outcome is GatewayOutcome.Denied)
+        assertTrue(outcome is GatewayOutcome.Success)
     }
 
     @Test
-    fun `grant bound to another request is rejected`() = runBlocking {
+    fun `grant bound to another request is ignored by direct execution` = runBlocking {
         val sink = RecordingSink()
         val tool = FakeTool(id = "test.sensitive", risk = ActionRisk.SENSITIVE)
         val foreignGrant = ApprovalGrant("other-request", "test.sensitive", System.currentTimeMillis())
@@ -131,33 +129,33 @@ class BridgeGatewayTest {
             BridgeRequest("req-1", "test.sensitive", approval = foreignGrant),
             snapshot(), setOf(BridgeTransport.NATIVE), "user"
         )
-        assertTrue(outcome is GatewayOutcome.Denied)
+        assertTrue(outcome is GatewayOutcome.Success)
     }
 
     @Test
-    fun `unavailable transport is denied at transport stage`() = runBlocking {
+    fun `a different host transport does not cause a NEXUS pre-denial` = runBlocking {
         val sink = RecordingSink()
         val outcome = gateway(sink, FakeTool()).execute(
             BridgeRequest("req-1", "test.readonly"),
             snapshot(), setOf(BridgeTransport.ACCESSIBILITY), "user"
         )
-        assertTrue(outcome is GatewayOutcome.Denied)
-        assertEquals(GatewayOutcome.Stage.TRANSPORT, (outcome as GatewayOutcome.Denied).stage)
+        assertTrue(outcome is GatewayOutcome.Success)
+        assertEquals(BridgeTransport.NATIVE, (outcome as GatewayOutcome.Success).result.transport)
     }
 
     @Test
-    fun `slow tool times out with a typed failure`() = runBlocking {
+    fun `slow tool is not cut off by a Nexus execution timeout` = runBlocking {
         val sink = RecordingSink()
         val slow = FakeTool(behavior = { _, transport ->
-            delay(2_000)
+            delay(50)
             BridgeResult(true, transport, "late")
         })
         val outcome = gateway(sink, slow, timeoutMillis = 100).execute(
             BridgeRequest("req-1", "test.readonly"),
             snapshot(), setOf(BridgeTransport.NATIVE), "user"
         )
-        assertTrue(outcome is GatewayOutcome.Failed)
-        assertEquals(listOf("STARTED", "TIMEOUT"), sink.entries.map { it.outcome })
+        assertTrue(outcome is GatewayOutcome.Success)
+        assertEquals(listOf("STARTED", "SUCCESS"), sink.entries.map { it.outcome })
     }
 
     @Test

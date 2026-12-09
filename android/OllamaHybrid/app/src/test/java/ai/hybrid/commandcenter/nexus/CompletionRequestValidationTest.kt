@@ -5,7 +5,7 @@ import org.junit.Test
 
 class CompletionRequestValidationTest {
     @Test
-    fun acceptsBoundedValidRequest() {
+    fun acceptsNormalCompletionRequest() {
         CompletionRequest(
             endpoint = "https://api.example.com/v1",
             model = "model-1",
@@ -19,52 +19,29 @@ class CompletionRequestValidationTest {
     }
 
     @Test
-    fun rejectsInvalidModelEndpointAndTemperature() {
-        val messages = listOf(ProviderMessage("user", "hello"))
-        assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest("", "", "", messages)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest("x".repeat(2_049), "model", "", messages)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest("", "model", "", messages, Double.NaN)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest("", "model", "", messages, 2.1)
-        }
+    fun acceptsLargeRequestWithoutNexusImposedSizeOrCountCeilings() {
+        CompletionRequest(
+            endpoint = "x".repeat(2_049),
+            model = "model",
+            apiKey = "k".repeat(16_385),
+            messages = List(129) { ProviderMessage("user", "x".repeat(262_145)) },
+            temperature = 2.1
+        )
     }
 
     @Test
-    fun rejectsUnsupportedRolesAndOversizedMessages() {
+    fun rejectsOnlyMissingModelEmptyMessagesUnsupportedRolesAndNonFiniteTemperature() {
         assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest("", "model", "", listOf(ProviderMessage("tool", "output")))
+            CompletionRequest("", "", "", listOf(ProviderMessage("user", "hello")))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest("", "model", "", listOf(ProviderMessage("user", "x".repeat(65_537))))
+            CompletionRequest("", "model", "", emptyList())
         }
         assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest(
-                "",
-                "model",
-                "",
-                listOf(ProviderMessage("user", "x".repeat(262_145)))
-            )
-        }
-    }
-
-    @Test
-    fun rejectsExcessiveMessageCountAndCredentialSize() {
-        assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest(
-                "",
-                "model",
-                "",
-                List(129) { ProviderMessage("user", "x") }
-            )
+            CompletionRequest("", "model", "", listOf(ProviderMessage("developer", "output")))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            CompletionRequest("", "model", "k".repeat(16_385), listOf(ProviderMessage("user", "x")))
+            CompletionRequest("", "model", "", listOf(ProviderMessage("user", "x")), Double.NaN)
         }
     }
 }
