@@ -494,10 +494,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         gatewayData = emptyMap()
                                     }
                                 }
-                                is AgentToolSubmission.AwaitingApproval -> {
-                                    gatewayResult = "Неожиданно требуется подтверждение для операции чтения."
-                                    gatewayData = emptyMap()
-                                }
                                 is AgentToolSubmission.Rejected -> {
                                     gatewayResult = "Отклонено: " + submission.reason
                                     gatewayData = emptyMap()
@@ -825,8 +821,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         is GatewayOutcome.Denied -> "Отклонено (${outcome.stage}): " + outcome.reason
                                         is GatewayOutcome.Failed -> "Ошибка (${outcome.stage}): " + outcome.reason
                                     }
-                                    is AgentToolSubmission.AwaitingApproval ->
-                                        "Постоянное доверие владельца отключено. Включите его в разделе «Автономная работа ИИ»."
                                     is AgentToolSubmission.Rejected ->
                                         "Команда не запущена: " + submission.reason
                                 }
