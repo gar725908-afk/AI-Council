@@ -290,7 +290,7 @@ class NexusLocalModelParticipantAdapter(
             )
         ).collectBounded()
     }
-
+}
 
 /**
  * Runs the local configuration with one on-device Manager and all configured executors.
