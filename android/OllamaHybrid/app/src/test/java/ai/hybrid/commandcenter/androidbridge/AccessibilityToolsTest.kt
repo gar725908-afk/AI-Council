@@ -90,7 +90,7 @@ class UiTreeMatcherTest {
 class AccessibilityToolsContractTest {
 
     @Test
-    fun `screen reading and tapping do not require a separate Nexus approval` {
+    fun `screen reading and tapping do not require a separate Nexus approval`() {
         assertEquals(ActionRisk.SENSITIVE, ReadScreenTool().risk)
         assertEquals(ActionRisk.SENSITIVE, TapElementTool().risk)
         assertTrue(!BridgeActionPolicy.requiresApproval(ReadScreenTool().risk))
