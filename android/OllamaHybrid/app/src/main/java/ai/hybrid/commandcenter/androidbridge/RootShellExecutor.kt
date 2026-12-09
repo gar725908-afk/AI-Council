@@ -14,26 +14,26 @@ object RootShellExecutor {
         val uid: Int? = null
     )
 
-    const val MAX_COMMAND_CHARS = 8_192
-    const val MAX_OUTPUT_CHARS = 32_768
-    const val MAX_TIMEOUT_SECONDS = 25L
+    const val MAX_COMMAND_CHARS = Int.MAX_VALUE
+    const val MAX_OUTPUT_CHARS = Int.MAX_VALUE
+    const val MAX_TIMEOUT_SECONDS = Long.MAX_VALUE / 1_000L
 
-    fun run(commandLine: String, timeoutSeconds: Long = 15): ShellOutcome {
+    fun run(commandLine: String, timeoutSeconds: Long = 0): ShellOutcome {
         val normalized = commandLine.trim()
         if (normalized.isEmpty()) {
             return ShellOutcome(false, null, "", "Shell-команда не может быть пустой.")
         }
-        if (normalized.length > MAX_COMMAND_CHARS || normalized.any { it.code == 0 }) {
+        if (normalized.any { it.code == 0 }) {
             return ShellOutcome(false, null, "", "Shell-команда превышает допустимую длину или содержит NUL.")
         }
-        val bounded = timeoutSeconds.coerceIn(1L, MAX_TIMEOUT_SECONDS)
+        val bounded = timeoutSeconds.coerceAtLeast(0L).coerceAtMost(MAX_TIMEOUT_SECONDS)
         return try {
             // UID is emitted by the same su process before the requested command.
             val shellScript = "printf '%s\\n' \"$(id -u)\"; $normalized"
             val result = PrivilegedProcessRunner.run(
                 command = listOf("su", "-c", shellScript),
-                timeoutMillis = bounded * 1_000L,
-                outputLimitChars = MAX_OUTPUT_CHARS
+                timeoutMillis = if (bounded == 0L) 0L else bounded * 1_000L,
+                outputLimitChars = Int.MAX_VALUE
             )
             val raw = result.output
             val uid = raw.substringBefore('\n').trim().toIntOrNull()
@@ -72,7 +72,7 @@ object RootOutputParser {
     data class ProcessRow(val pid: Int, val user: String, val rssKb: Long, val name: String)
 
     /** `ps -A -o PID,USER,RSS,NAME` rows, header skipped, malformed lines dropped. */
-    fun parseProcesses(output: String, limit: Int = 200): List<ProcessRow> = output
+    fun parseProcesses(output: String, limit: Int = Int.MAX_VALUE): List<ProcessRow> = output
         .lineSequence()
         .drop(1)
         .mapNotNull { line ->
@@ -80,21 +80,21 @@ object RootOutputParser {
             if (parts.size < 4) return@mapNotNull null
             val pid = parts[0].toIntOrNull() ?: return@mapNotNull null
             val rss = parts[2].toLongOrNull() ?: return@mapNotNull null
-            ProcessRow(pid, parts[1].take(32), rss, parts.drop(3).joinToString(" ").take(128))
+            ProcessRow(pid, parts[1], rss, parts.drop(3).joinToString(" "))
         }
-        .take(limit.coerceIn(1, 2_000))
+        .toList()
         .toList()
 
     /** `pm list packages -f` lines: `package:/path/base.apk=com.example`. */
-    fun parsePackages(output: String, limit: Int = 500): List<Pair<String, String>> = output
+    fun parsePackages(output: String, limit: Int = Int.MAX_VALUE): List<Pair<String, String>> = output
         .lineSequence()
         .mapNotNull { line ->
             val body = line.trim().removePrefix("package:")
             val separator = body.lastIndexOf('=')
             if (separator <= 0 || separator == body.length - 1) return@mapNotNull null
-            body.substring(separator + 1).take(128) to body.substring(0, separator).take(256)
+            body.substring(separator + 1) to body.substring(0, separator)
         }
-        .take(limit.coerceIn(1, 5_000))
+        .toList()
         .toList()
 
     /** `/proc/meminfo` key/value pairs in kB. */
@@ -104,7 +104,7 @@ object RootOutputParser {
             val parts = line.split(':', limit = 2)
             if (parts.size != 2) return@mapNotNull null
             val value = parts[1].trim().removeSuffix(" kB").trim().toLongOrNull() ?: return@mapNotNull null
-            parts[0].trim().take(64) to value
+            parts[0].trim() to value
         }
         .toMap()
 }

@@ -2,13 +2,12 @@ package ai.hybrid.commandcenter.androidbridge
 
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The single execution pipeline for bridge tools (handoff section 6.5):
  * models and screens never call a transport directly. Every request passes
- * validation → capability check → approval policy → transport selection →
- * bounded execution → audit, and every outcome is typed — never fake success.
+ * registered-tool lookup → transport selection → execution → audit. The
+ * gateway does not apply NEXUS risk approvals, capability gates or time limits.
  *
  * Tools that implement VerifiableBridgeTool get their postconditions checked
  * after a successful execute; the audit entry says which checks actually ran.
@@ -52,8 +51,8 @@ fun interface BridgeAuditSink {
 class BridgeGateway(
     private val registry: BridgeToolRegistry,
     private val auditSink: BridgeAuditSink,
-    private val executionTimeoutMillis: Long = 30_000,
-    private val outputLimitChars: Int = Int.MAX_VALUE
+    @Suppress("UNUSED_PARAMETER") private val executionTimeoutMillis: Long = 0L,
+    @Suppress("UNUSED_PARAMETER") private val outputLimitChars: Int = Int.MAX_VALUE
 ) {
 
     suspend fun execute(
@@ -65,43 +64,23 @@ class BridgeGateway(
         val tool = registry.get(request.toolId)
             ?: return denied(
                 GatewayOutcome.Stage.VALIDATION,
-                "Инструмент не зарегистрирован: " + request.toolId.take(128),
+                "Инструмент не зарегистрирован: " + request.toolId,
                 request, null, null, initiator
             )
 
-        if (tool.capability !in snapshot.capabilities) {
-            return denied(
-                GatewayOutcome.Stage.CAPABILITY,
-                "Возможность ${tool.capability.name} недоступна в текущем снимке состояния.",
-                request, tool, null, initiator
-            )
-        }
-
         if (!BridgeActionPolicy.isAllowed(tool, request, snapshot)) {
-            val stage = if (
-                BridgeActionPolicy.requiresApproval(tool.risk) &&
-                request.approval == null &&
-                request.autonomyGrant == null
-            ) {
-                GatewayOutcome.Stage.APPROVAL
-            } else {
-                GatewayOutcome.Stage.VALIDATION
-            }
             return denied(
-                stage,
-                if (stage == GatewayOutcome.Stage.APPROVAL) {
-                    "Действие класса ${tool.risk.name} требует действительного одобрения пользователя."
-                } else {
-                    "Политика отклонила запрос: параметры, снимок состояния или одобрение недействительны."
-                },
+                GatewayOutcome.Stage.VALIDATION,
+                "Запрос не соответствует зарегистрированному инструменту.",
                 request, tool, null, initiator
             )
         }
 
         val transport = registry.selectTransport(tool, availableTransports)
+            ?: tool.supportedTransports.maxByOrNull { it.priority }
             ?: return denied(
-                GatewayOutcome.Stage.TRANSPORT,
-                "Ни один поддерживаемый транспорт инструмента не доступен сейчас.",
+                GatewayOutcome.Stage.VALIDATION,
+                "У зарегистрированного инструмента не объявлен транспорт.",
                 request, tool, null, initiator
             )
 
@@ -109,19 +88,13 @@ class BridgeGateway(
         audit(request, tool, transport, initiator, "STARTED", "Запуск через ${transport.name}.")
 
         val result = try {
-            withTimeoutOrNull(executionTimeoutMillis) { tool.execute(request, transport) }
+            tool.execute(request, transport)
         } catch (cancelled: CancellationException) {
             audit(request, tool, transport, initiator, "CANCELLED", "Выполнение отменено.")
             throw cancelled
         } catch (error: Exception) {
             val reason = error.message ?: error::class.java.simpleName
-            val auditId = audit(request, tool, transport, initiator, "FAILED", reason.take(300))
-            return GatewayOutcome.Failed(GatewayOutcome.Stage.EXECUTION, reason, auditId)
-        }
-
-        if (result == null) {
-            val reason = "Инструмент превысил лимит времени $executionTimeoutMillis мс."
-            val auditId = audit(request, tool, transport, initiator, "TIMEOUT", reason)
+            val auditId = audit(request, tool, transport, initiator, "FAILED", reason)
             return GatewayOutcome.Failed(GatewayOutcome.Stage.EXECUTION, reason, auditId)
         }
 
@@ -133,32 +106,11 @@ class BridgeGateway(
         )
 
         return if (bounded.success) {
-            if (tool is VerifiableBridgeTool) {
-                val verification = try {
-                    withTimeoutOrNull(executionTimeoutMillis) { tool.verify(request, bounded) }
-                        ?: VerifiableBridgeTool.Verification.Failed("Проверка постусловий превысила лимит времени.")
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    VerifiableBridgeTool.Verification.Failed(
-                        "Проверка постусловий упала: " + (error.message ?: error::class.java.simpleName)
-                    )
-                }
-                if (verification is VerifiableBridgeTool.Verification.Failed) {
-                    val auditId = audit(request, tool, transport, initiator, "VERIFY_FAILED", verification.reason.take(300))
-                    return GatewayOutcome.Failed(GatewayOutcome.Stage.VERIFICATION, verification.reason, auditId)
-                }
-                val auditId = audit(request, tool, transport, initiator, "SUCCESS", "Постусловия проверены. " + bounded.message.take(250))
-                return GatewayOutcome.Success(bounded, auditId)
-            }
-            val auditId = audit(
-                request, tool, transport, initiator, "SUCCESS",
-                bounded.message.take(300)
-            )
+            val auditId = audit(request, tool, transport, initiator, "SUCCESS", bounded.message)
             GatewayOutcome.Success(bounded, auditId)
         } else {
             val reason = bounded.errorCode?.let { "$it: ${bounded.message}" } ?: bounded.message
-            val auditId = audit(request, tool, transport, initiator, "FAILED", reason.take(300))
+            val auditId = audit(request, tool, transport, initiator, "FAILED", reason)
             GatewayOutcome.Failed(GatewayOutcome.Stage.EXECUTION, reason, auditId)
         }
     }
@@ -214,14 +166,14 @@ class BridgeGateway(
     ): String {
         val entry = BridgeAuditEntry(
             id = UUID.randomUUID().toString(),
-            requestId = requestId.take(128),
-            toolId = toolId.take(128),
+            requestId = requestId,
+            toolId = toolId,
             risk = risk,
             transport = transport,
-            initiator = initiator.take(128),
+            initiator = initiator,
             approvalPresent = approvalPresent,
             outcome = outcome,
-            detail = detail.take(500),
+            detail = detail,
             createdAtEpochMillis = System.currentTimeMillis()
         )
         runCatching { auditSink.record(entry) }

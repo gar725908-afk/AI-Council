@@ -36,7 +36,7 @@ data class FoundModelFile(
     val runnable: Boolean get() = problem == null
 
     val title: String
-        get() = catalogMatch?.displayName ?: gguf?.title ?: fileName.substringBeforeLast('.').replace('_', ' ').take(60)
+        get() = catalogMatch?.displayName ?: gguf?.title ?: fileName.substringBeforeLast('.').replace('_', ' ')
 
     /** Short technical line: "qwen35 · Q4_K_M · 2 части". */
     val details: String
@@ -63,8 +63,6 @@ data class FoundModelFile(
  */
 object LocalModelScanner {
     private val EXTENSIONS = listOf(".gguf", ".litertlm")
-    private const val MIN_SIZE_BYTES = 32L * 1024 * 1024
-    private val USER_MODEL_DIRECTORIES = listOf("Download", "Documents", "Models", "models")
     private val SPLIT = Regex("^(.*)-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE)
 
     /** Folder that never needs a permission: Android/data/<app>/files/models (reachable over USB from a PC). */
@@ -76,43 +74,35 @@ object LocalModelScanner {
         // The app-specific models folder is visible without broad storage access
         // and is the documented USB-copy destination.
         appModelsDir(context)?.let { roots += it }
-        if (StorageAccess.hasFullRead(context)) {
-            fun addUserModelFolders(volumeRoot: File) {
-                USER_MODEL_DIRECTORIES.forEach { name -> roots += File(volumeRoot, name) }
-            }
-            runCatching { Environment.getExternalStorageDirectory() }
-                .getOrNull()
-                ?.let(::addUserModelFolders)
+        runCatching { Environment.getExternalStorageDirectory() }
+            .getOrNull()
+            ?.let { roots += it }
 
-            // Removable cards: inspect the same user-facing folders on each volume.
-            context.getExternalFilesDirs(null).drop(1).filterNotNull().forEach { dir ->
-                val volume = dir.absolutePath.substringBefore("/Android/data/")
-                if (volume != dir.absolutePath) addUserModelFolders(File(volume))
-            }
+        context.getExternalFilesDirs(null).drop(1).filterNotNull().forEach { dir ->
+            val volume = dir.absolutePath.substringBefore("/Android/data/")
+            if (volume != dir.absolutePath) roots += File(volume)
         }
         return roots.filter { it.isDirectory && it.canRead() }
     }
 
-    /** Walks [roots] breadth-first with hard limits, returning candidate model files. */
-    fun findFiles(roots: List<File>, maxDepth: Int = 6, maxEntries: Int = 80_000): List<File> {
+    /** Walks every readable subdirectory and returns all local model files. */
+    @Suppress("UNUSED_PARAMETER")
+    fun findFiles(roots: List<File>, maxDepth: Int = Int.MAX_VALUE, maxEntries: Int = Int.MAX_VALUE): List<File> {
         val result = ArrayList<File>()
         val seenDirs = HashSet<String>()
-        var visited = 0
         for (root in roots) {
             val queue = ArrayDeque<Pair<File, Int>>()
             queue.add(root to 0)
-            while (queue.isNotEmpty() && visited < maxEntries) {
+            while (queue.isNotEmpty()) {
                 val (dir, depth) = queue.removeFirst()
                 val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: continue
                 if (!seenDirs.add(canonical)) continue
                 val children = dir.listFiles() ?: continue
                 for (child in children) {
-                    visited++
                     val name = child.name
-                    if (name.startsWith(".")) continue
                     if (child.isDirectory) {
-                        if (depth + 1 <= maxDepth) queue.add(child to depth + 1)
-                    } else if (EXTENSIONS.any { name.endsWith(it, ignoreCase = true) } && child.length() >= MIN_SIZE_BYTES) {
+                        queue.add(child to depth + 1)
+                    } else if (EXTENSIONS.any { name.endsWith(it, ignoreCase = true) }) {
                         result += child
                     }
                 }

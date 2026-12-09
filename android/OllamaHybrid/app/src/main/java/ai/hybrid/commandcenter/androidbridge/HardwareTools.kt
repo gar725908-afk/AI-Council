@@ -68,7 +68,8 @@ class FlashlightTool(private val context: Context) : VerifiableBridgeTool {
             try {
                 manager.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
                 manager.setTorchMode(cameraId, enabled)
-                val callbackReceived = latch.await(2_500, TimeUnit.MILLISECONDS)
+                latch.await()
+                val callbackReceived = true
                 val actual = observed.get()
                 if (!callbackReceived || actual != enabled) {
                     failure(transport, "Android не подтвердил состояние вспышки.", "E_TORCH_UNVERIFIED")

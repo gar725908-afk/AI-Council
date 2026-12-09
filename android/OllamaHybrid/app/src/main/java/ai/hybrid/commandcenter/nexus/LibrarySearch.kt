@@ -18,22 +18,20 @@ object LibrarySearch {
         val positionChars: Int
     )
 
-    private const val SNIPPET_RADIUS = 90
-    private const val MIN_TERM_LENGTH = 2
+    private const val MIN_TERM_LENGTH = 1
 
     fun terms(query: String): List<String> = query
         .lowercase()
         .split(Regex("[^\\p{L}\\p{N}]+"))
         .filter { it.length >= MIN_TERM_LENGTH }
         .distinct()
-        .take(8)
 
-    fun search(docs: List<Doc>, query: String, limit: Int = 20): List<Match> {
+    @Suppress("UNUSED_PARAMETER")
+    fun search(docs: List<Doc>, query: String, limit: Int = Int.MAX_VALUE): List<Match> {
         val queryTerms = terms(query)
         if (queryTerms.isEmpty()) return emptyList()
         return docs.mapNotNull { doc -> scoreDoc(doc, queryTerms) }
             .sortedWith(compareByDescending<Match> { it.score }.thenBy { it.itemName })
-            .take(limit.coerceIn(1, 100))
     }
 
     private fun scoreDoc(doc: Doc, queryTerms: List<String>): Match? {
@@ -60,14 +58,8 @@ object LibrarySearch {
         )
     }
 
-    /** Exact quote around the first hit, with ellipses only at real cuts. */
-    fun snippetAt(text: String, position: Int): String {
-        val safePosition = position.coerceIn(0, maxOf(0, text.length - 1))
-        val start = maxOf(0, safePosition - SNIPPET_RADIUS)
-        val end = minOf(text.length, safePosition + SNIPPET_RADIUS)
-        val core = text.substring(start, end).replace(Regex("\\s+"), " ").trim()
-        val prefix = if (start > 0) "…" else ""
-        val suffix = if (end < text.length) "…" else ""
-        return prefix + core + suffix
-    }
+    /** Returns the complete source text; no excerpt length budget is applied. */
+    @Suppress("UNUSED_PARAMETER")
+    fun snippetAt(text: String, position: Int): String = text
+}
 }

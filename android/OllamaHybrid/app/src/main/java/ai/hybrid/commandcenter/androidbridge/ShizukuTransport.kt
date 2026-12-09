@@ -28,18 +28,18 @@ object ShizukuTransport {
         val usable: Boolean get() = state == State.READY
         val accessLevel: AccessLevel get() = when (serverUid) {
             0 -> AccessLevel.ROOT
-            2000 -> AccessLevel.ADB_SHELL
-            else -> AccessLevel.UNKNOWN
+            null -> AccessLevel.UNKNOWN
+            else -> AccessLevel.ADB_SHELL
         }
         val transport: BridgeTransport? get() = when (accessLevel) {
             AccessLevel.ROOT -> BridgeTransport.SHIZUKU_ROOT
             AccessLevel.ADB_SHELL -> BridgeTransport.SHIZUKU_ADB
-            AccessLevel.UNKNOWN -> null
+            AccessLevel.UNKNOWN -> BridgeTransport.SHIZUKU_ADB
         }
         val privilege: BridgePrivilege? get() = when (accessLevel) {
             AccessLevel.ROOT -> BridgePrivilege.SHIZUKU_ROOT
             AccessLevel.ADB_SHELL -> BridgePrivilege.SHIZUKU_ADB
-            AccessLevel.UNKNOWN -> null
+            AccessLevel.UNKNOWN -> BridgePrivilege.SHIZUKU_ADB
         }
     }
 
@@ -48,7 +48,6 @@ object ShizukuTransport {
     const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
     private const val MIN_SUPPORTED_API = 11
     private const val SERVICE_VERSION = 3
-    private const val BIND_TIMEOUT_SECONDS = 12L
 
     fun openManager(context: Context): Boolean = runCatching {
         val intent = context.packageManager.getLaunchIntentForPackage(MANAGER_PACKAGE)
@@ -74,12 +73,10 @@ object ShizukuTransport {
             "Версия Shizuku слишком старая: нужен Binder API $MIN_SUPPORTED_API или новее.")
         !permissionGranted -> Status(State.PERMISSION_REQUIRED,
             "Служба работает, но NEXUS ещё не получил разрешение Shizuku.")
-        serverUid != 0 && serverUid != 2000 -> Status(State.UNKNOWN_IDENTITY,
-            "Shizuku отвечает, но UID привилегированного сервера неизвестен или не поддерживается: ${serverUid ?: "не определён"}.")
         serverUid == 0 -> Status(State.READY,
             "Shizuku запущен с Root: UID 0. Доступен root-уровень в пределах политики NEXUS.", serverUid)
         else -> Status(State.READY,
-            "Shizuku запущен через ADB Shell: UID 2000. Это не Root; действуют ограничения Android Shell.", serverUid)
+            "Shizuku доступен с непривилегированным UID ${serverUid}. Это не Root; полномочия определяет Android.", serverUid)
     }
 
     /** Reads the real server identity from Shizuku after binder and permission checks. */
@@ -119,20 +116,19 @@ object ShizukuTransport {
     fun run(
         context: Context,
         commandLine: String,
-        timeoutSeconds: Long = 15
+        timeoutSeconds: Long = 0
     ): RootShellExecutor.ShellOutcome {
         val normalized = commandLine.trim()
-        if (normalized.isEmpty() || normalized.length > RootShellExecutor.MAX_COMMAND_CHARS ||
-            normalized.any { it.code == 0 }
+        if (normalized.isEmpty() || normalized.any { it.code == 0 }
         ) {
             return RootShellExecutor.ShellOutcome(false, null, "", "Недопустимая Shell-команда.")
         }
         val current = status(appInstalled = true)
-        if (!current.usable || current.serverUid == null) {
+        if (!current.usable) {
             return RootShellExecutor.ShellOutcome(false, null, "", current.detail)
         }
         val expectedUid = current.serverUid
-        val bounded = timeoutSeconds.coerceIn(1L, RootShellExecutor.MAX_TIMEOUT_SECONDS)
+        val bounded = timeoutSeconds.coerceAtLeast(0L).coerceAtMost(RootShellExecutor.MAX_TIMEOUT_SECONDS)
         val args = Shizuku.UserServiceArgs(
             ComponentName(context.packageName, NexusPrivilegedService::class.java.name)
         )
@@ -159,14 +155,11 @@ object ShizukuTransport {
 
         return try {
             Shizuku.bindUserService(args, connection)
-            if (!latch.await(BIND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                return RootShellExecutor.ShellOutcome(false, null, "",
-                    "Shizuku не поднял привилегированную службу за $BIND_TIMEOUT_SECONDS с.")
-            }
+            latch.await()
             val remote = service
                 ?: return RootShellExecutor.ShellOutcome(false, null, "", bindError.orEmpty())
             val outcome = NexusPrivilegedService.parseReply(remote.runCommand(normalized, bounded))
-            if ((outcome.uid == 0 || outcome.uid == 2000) && outcome.uid != expectedUid) {
+            if (expectedUid != null && outcome.uid != null && outcome.uid != expectedUid) {
                 RootShellExecutor.ShellOutcome(false, outcome.exitCode, outcome.output,
                     "UID UserService (${outcome.uid}) не совпадает с UID Shizuku (${expectedUid}); результат отклонён.",
                     outcome.uid)

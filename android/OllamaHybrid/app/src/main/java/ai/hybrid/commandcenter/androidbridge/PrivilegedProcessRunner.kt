@@ -25,7 +25,7 @@ object PrivilegedProcessRunner {
         outputLimitChars: Int
     ): Result {
         require(command.isNotEmpty() && command.all { it.isNotBlank() })
-        require(timeoutMillis > 0L)
+        require(timeoutMillis >= 0L)
         require(outputLimitChars >= 0)
 
         val process = ProcessBuilder(command)
@@ -59,7 +59,10 @@ object PrivilegedProcessRunner {
         }
 
         val finished = try {
-            process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)
+            if (timeoutMillis > 0L) process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS) else {
+                process.waitFor()
+                true
+            }
         } catch (error: InterruptedException) {
             process.destroyForcibly()
             Thread.currentThread().interrupt()
@@ -74,12 +77,8 @@ object PrivilegedProcessRunner {
             }
         }
 
-        val readerFinished = drained.await(READER_JOIN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        if (!readerFinished) {
-            runCatching { process.inputStream.close() }
-            readerThread.interrupt()
-            readerThread.join(READER_JOIN_TIMEOUT_MS)
-        }
+        drained.await()
+        val readerFinished = true
 
         val captured = synchronized(output) { output.toString() }
         val readerError = readerFailure.get()?.let { it.message ?: it.javaClass.simpleName }
@@ -95,5 +94,4 @@ object PrivilegedProcessRunner {
         )
     }
 
-    private const val READER_JOIN_TIMEOUT_MS = 2_000L
 }

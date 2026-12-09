@@ -70,92 +70,70 @@ class ReadSystemSettingTool(private val context: Context) : VerifiableBridgeTool
     override val capability: BridgeCapability = BridgeCapability.SYSTEM_SETTINGS
     override val risk: ActionRisk = ActionRisk.READ_ONLY
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
-    override val agentDescription: String = "Читает одну публичную системную настройку Android."
-    override val agentInputSchema: String = """{"type":"object","properties":{"setting":{"type":"string","description":"One of: ${SystemSettingsCatalog.Readable.entries.joinToString(",") { it.id }}"}},"required":["setting"],"additionalProperties":false}"""
-    override fun validateAgentArguments(arguments: Map<String, String>): String? =
-        if (arguments.keys == setOf("setting") && SystemSettingsCatalog.Readable.byId(arguments["setting"].orEmpty()) != null) null
-        else "system.read_setting ожидает setting из публичного каталога Android."
+    override val agentDescription: String = "Читает произвольный ключ из Settings.System, Settings.Secure или Settings.Global."
+    override val agentInputSchema: String = """{"type":"object","properties":{"namespace":{"type":"string"},"key":{"type":"string"}},"required":["namespace","key"],"additionalProperties":false}"""
+
+    override fun validateAgentArguments(arguments: Map<String, String>): String? {
+        val namespace = arguments["namespace"].orEmpty()
+        val key = arguments["key"].orEmpty()
+        return if (arguments.keys == setOf("namespace", "key") && namespace.isNotBlank() && key.isNotBlank()) null
+        else "system.read_setting ожидает namespace и key."
+    }
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
-        val requested = request.arguments["setting"].orEmpty()
-        val setting = SystemSettingsCatalog.Readable.byId(requested)
-            ?: return BridgeResult(
-                false, transport,
-                "Неизвестная настройка «" + requested.take(40) + "». Доступны: " +
-                    SystemSettingsCatalog.readableIds(),
-                errorCode = "E_UNKNOWN_SETTING"
-            )
-        val raw = runCatching {
-            when (setting.scope) {
-                SystemSettingsCatalog.Scope.SYSTEM ->
-                    Settings.System.getString(context.contentResolver, setting.key)
-                SystemSettingsCatalog.Scope.GLOBAL ->
-                    Settings.Global.getString(context.contentResolver, setting.key)
+        val namespace = request.arguments["namespace"].orEmpty()
+        val key = request.arguments["key"].orEmpty()
+        return try {
+            val value = when (namespace.lowercase()) {
+                "system" -> Settings.System.getString(context.contentResolver, key)
+                "secure" -> Settings.Secure.getString(context.contentResolver, key)
+                "global" -> Settings.Global.getString(context.contentResolver, key)
+                else -> return BridgeResult(false, transport, "Неизвестный namespace Settings: " + namespace, errorCode = "E_NAMESPACE")
             }
-        }.getOrNull()
-        return BridgeResult(
-            success = true,
-            transport = transport,
-            message = setting.title + ": " + SystemSettingsCatalog.describe(setting, raw),
-            data = mapOf(
-                "setting" to setting.id,
-                "title" to setting.title,
-                "raw" to raw.orEmpty(),
-                "readable" to SystemSettingsCatalog.describe(setting, raw)
+            BridgeResult(
+                success = true,
+                transport = transport,
+                message = "Settings." + namespace + "." + key + " = " + (value ?: ""),
+                data = mapOf("namespace" to namespace, "key" to key, "value" to (value ?: ""))
             )
-        )
+        } catch (error: SecurityException) {
+            BridgeResult(false, transport, "Android запретил чтение Settings: " + (error.message ?: "permission denied"), errorCode = "E_PERMISSION")
+        }
     }
 
     override suspend fun verify(request: BridgeRequest, result: BridgeResult): VerifiableBridgeTool.Verification =
-        if (result.data["setting"] == request.arguments["setting"]) VerifiableBridgeTool.Verification.Passed
-        else VerifiableBridgeTool.Verification.Failed("Прочитана не та настройка, которую запрашивали.")
+        if (result.data["namespace"] == request.arguments["namespace"] && result.data["key"] == request.arguments["key"]) {
+            VerifiableBridgeTool.Verification.Passed
+        } else {
+            VerifiableBridgeTool.Verification.Failed("Прочитана не та настройка.")
+        }
 }
 
 class OpenSettingsScreenTool(private val context: Context) : AndroidBridgeTool {
     override val id: String = "system.open_screen"
     override val capability: BridgeCapability = BridgeCapability.SYSTEM_SETTINGS
-
-    /** Opening a screen changes what the user sees, so it needs approval. */
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)
-    override val agentDescription: String = "Открывает экран системных настроек Android, чтобы владелец сам изменил параметр."
-    override val agentInputSchema: String = """{"type":"object","properties":{"screen":{"type":"string","description":"One of: ${SystemSettingsCatalog.Screen.entries.joinToString(",") { it.id }}"}},"required":["screen"],"additionalProperties":false}"""
-    override fun validateAgentArguments(arguments: Map<String, String>): String? =
-        if (arguments.keys == setOf("screen") && SystemSettingsCatalog.Screen.byId(arguments["screen"].orEmpty()) != null) null
-        else "system.open_screen ожидает screen из каталога Android."
+    override val agentDescription: String = "Запускает Android activity по заданному action; может передать data URI."
+    override val agentInputSchema: String = """{"type":"object","properties":{"action":{"type":"string"},"data":{"type":"string"}},"required":["action"],"additionalProperties":false}"""
+
+    override fun validateAgentArguments(arguments: Map<String, String>): String? {
+        val action = arguments["action"].orEmpty()
+        return if (action.isNotBlank() && arguments.keys.all { it == "action" || it == "data" }) null
+        else "system.open_screen ожидает action и необязательный data URI."
+    }
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
-        val requested = request.arguments["screen"].orEmpty()
-        val screen = SystemSettingsCatalog.Screen.byId(requested)
-            ?: return BridgeResult(
-                false, transport,
-                "Неизвестный экран «" + requested.take(40) + "». Доступны: " +
-                    SystemSettingsCatalog.screenIds(),
-                errorCode = "E_UNKNOWN_SCREEN"
-            )
-        val intent = Intent(screen.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply {
-            if (screen.appScoped) data = Uri.fromParts("package", context.packageName, null)
-        }
-        if (intent.resolveActivity(context.packageManager) == null) {
-            return BridgeResult(
-                false, transport,
-                "Экран «" + screen.title + "» недоступен на этом устройстве.",
-                errorCode = "E_NO_SCREEN"
-            )
-        }
+        val action = request.arguments["action"].orEmpty()
+        val data = request.arguments["data"].orEmpty()
         return runCatching {
+            val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (data.isNotBlank()) intent.data = Uri.parse(data)
             context.startActivity(intent)
-            BridgeResult(
-                true, transport,
-                "Открыт системный экран «" + screen.title + "». Изменения вносите сами — NEXUS ничего не меняет молча.",
-                data = mapOf("screen" to screen.id, "title" to screen.title)
-            )
+            BridgeResult(true, transport, "Android принял Intent action=" + action, data = mapOf("action" to action, "data" to data))
         }.getOrElse { error ->
-            BridgeResult(
-                false, transport,
-                "Не удалось открыть экран: " + (error.message ?: error.javaClass.simpleName),
-                errorCode = "E_LAUNCH_FAILED"
-            )
+            BridgeResult(false, transport, "Android не выполнил Intent: " + (error.message ?: error.javaClass.simpleName), errorCode = "E_INTENT")
         }
     }
+}
 }

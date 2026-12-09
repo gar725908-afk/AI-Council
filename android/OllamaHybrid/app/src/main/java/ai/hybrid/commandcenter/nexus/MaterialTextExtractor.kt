@@ -13,7 +13,7 @@ object MaterialTextExtractor {
         data class Unsupported(val reason: String) : Extraction()
     }
 
-    const val MAX_TEXT_CHARS = 2_000_000
+    const val MAX_TEXT_CHARS = Int.MAX_VALUE
     private val supported = setOf("txt", "md", "markdown", "json", "log", "csv", "pdf", "xlsx", "docx")
 
     fun supportedFormatsLabel(): String = "PDF (текстовый слой), XLSX, DOCX, TXT, MD, JSON, LOG, CSV"
@@ -54,7 +54,7 @@ object MaterialTextExtractor {
         if (text.isBlank()) {
             return Extraction.Unsupported("После чтения не осталось текста.")
         }
-        return Extraction.Text(text.take(MAX_TEXT_CHARS), extension)
+        return Extraction.Text(text, extension)
     }
 
     /** NUL bytes in the first kilobytes are a reliable binary signal. */

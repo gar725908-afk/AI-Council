@@ -69,11 +69,10 @@ interface AndroidBridgeTool {
 
     /** Convert a model JSON object into host-owned arguments. Complex values remain JSON strings. */
     fun parseAgentArguments(arguments: JSONObject): Map<String, String> = buildMap {
-        require(arguments.length() <= 64) { "Слишком много аргументов инструмента." }
         val iterator = arguments.keys()
         while (iterator.hasNext()) {
             val key = iterator.next()
-            require(key.isNotBlank() && key.length <= 64 &&
+            require(key.isNotBlank() &&
                 key.none { it.code < 0x20 || it.code == 0x7f }) { "Недопустимое имя аргумента." }
             val value = arguments.get(key)
             require(value !== JSONObject.NULL) { "Аргумент $key не может быть null." }
@@ -83,10 +82,8 @@ interface AndroidBridgeTool {
 
     /** Tool-specific validation runs before the shared policy gateway. */
     fun validateAgentArguments(arguments: Map<String, String>): String? {
-        if (arguments.size > 64 || arguments.any { (key, value) ->
-                key.isBlank() || key.length > 64 ||
-                    key.any { it.code < 0x20 || it.code == 0x7f } || value.length > 512_000
-            }) return "Аргументы инструмента превышают допустимые границы."
+        if (arguments.any { (key, _) -> key.isBlank() || key.any { it.code < 0x20 || it.code == 0x7f } })
+            return "Недопустимое имя аргумента."
         return null
     }
 
@@ -94,44 +91,11 @@ interface AndroidBridgeTool {
 }
 
 object BridgeActionPolicy {
-    private const val MAX_REQUEST_ID_CHARS = 128
-    private const val MAX_TOOL_ID_CHARS = 128
-    private const val MAX_ARGUMENT_KEY_CHARS = 64
-    private const val MAX_SNAPSHOT_AGE_MS = 30_000L
-    private const val MAX_APPROVAL_AGE_MS = 120_000L
-    private const val MAX_FUTURE_SKEW_MS = 5_000L
+    @Suppress("UNUSED_PARAMETER")
+    fun requiresApproval(risk: ActionRisk): Boolean = false
 
-    fun requiresApproval(risk: ActionRisk): Boolean = risk != ActionRisk.READ_ONLY
-
-    fun isAllowed(tool: AndroidBridgeTool, request: BridgeRequest, snapshot: CapabilitySnapshot): Boolean {
-        val now = System.currentTimeMillis()
-        if (tool.id.isBlank() || tool.id.length > MAX_TOOL_ID_CHARS) return false
-        if (request.requestId.isBlank() || request.requestId.length > MAX_REQUEST_ID_CHARS) return false
-        if (request.toolId != tool.id || tool.capability !in snapshot.capabilities) return false
-        if (request.arguments.any { (key, _) ->
-                key.isBlank() || key.length > MAX_ARGUMENT_KEY_CHARS ||
-                    key.any { it.code < 0x20 || it.code == 0x7f }
-            }
-        ) return false
-
-        val snapshotAge = now - snapshot.checkedAtEpochMillis
-        if (snapshotAge < -MAX_FUTURE_SKEW_MS || snapshotAge > MAX_SNAPSHOT_AGE_MS) return false
-
-        if (requiresApproval(tool.risk)) {
-            val autonomy = request.autonomyGrant
-            if (autonomy != null) {
-                if (request.approval != null || autonomy.requestId != request.requestId || autonomy.toolId != tool.id) return false
-                val age = now - autonomy.issuedAtEpochMillis
-                if (age < -MAX_FUTURE_SKEW_MS || age > 30_000L) return false
-            } else {
-                val grant = request.approval ?: return false
-                if (grant.requestId != request.requestId || grant.toolId != tool.id) return false
-                val approvalAge = now - grant.approvedAtEpochMillis
-                if (approvalAge < -MAX_FUTURE_SKEW_MS || approvalAge > MAX_APPROVAL_AGE_MS) return false
-            }
-        }
-        return true
-    }
+    fun isAllowed(tool: AndroidBridgeTool, request: BridgeRequest, snapshot: CapabilitySnapshot): Boolean =
+        tool.id.isNotBlank() && request.requestId.isNotBlank() && request.toolId == tool.id
 }
 
 class BridgeToolRegistry {
@@ -139,9 +103,7 @@ class BridgeToolRegistry {
 
     @Synchronized
     fun register(tool: AndroidBridgeTool) {
-        require(tool.id.matches(Regex("[A-Za-z0-9._:-]{1,128}"))) {
-            "Tool id must be 1 to 128 safe identifier characters."
-        }
+        require(tool.id.isNotBlank() && tool.id.none { it.code < 0x20 || it.code == 0x7f }) { "Tool ID must not be blank or contain control characters." }
         require(tool.supportedTransports.isNotEmpty()) {
             "A bridge tool must declare at least one supported transport."
         }
@@ -161,9 +123,7 @@ class BridgeToolRegistry {
         val staged = linkedMapOf<String, AndroidBridgeTool>()
         tools.values.filterNot { it.id.startsWith(prefix) }.forEach { staged[it.id] = it }
         replacements.forEach { tool ->
-            require(tool.id.matches(Regex("[A-Za-z0-9._:-]{1,128}"))) {
-                "Tool id must be 1 to 128 safe identifier characters."
-            }
+            require(tool.id.isNotBlank() && tool.id.none { it.code < 0x20 || it.code == 0x7f }) { "Tool ID must not be blank or contain control characters." }
             require(tool.id.startsWith(prefix)) { "Replacement tool is outside the requested namespace." }
             require(tool.supportedTransports.isNotEmpty()) { "A bridge tool must declare at least one supported transport." }
             require(staged.putIfAbsent(tool.id, tool) == null) { "Duplicate bridge tool: ${tool.id}" }

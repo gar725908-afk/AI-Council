@@ -115,15 +115,23 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         storage.verifyIntegrity(record)
         releaseOwnedObjects()
         check(File(modelPath).isFile) { "Файл активной LiteRT-LM модели не найден." }
-        val candidate = Engine(
-            EngineConfig(
-                modelPath = modelPath,
-                backend = Backend.CPU(),
-                cacheDir = appContext.cacheDir.absolutePath
-            )
-        )
-        // Per LiteRT-LM Android guidance, do not close an Engine if initialize() throws.
-        candidate.initialize()
+        val candidate = try {
+            Engine(
+                EngineConfig(
+                    modelPath = modelPath,
+                    backend = Backend.GPU(),
+                    cacheDir = appContext.cacheDir.absolutePath
+                )
+            ).also { it.initialize() }
+        } catch (_: Throwable) {
+            Engine(
+                EngineConfig(
+                    modelPath = modelPath,
+                    backend = Backend.CPU(),
+                    cacheDir = appContext.cacheDir.absolutePath
+                )
+            ).also { it.initialize() }
+        }
         engine = candidate
         loadedPath = modelPath
     }
@@ -223,7 +231,7 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                     "llama.cpp gateway closed before generation started."
                 }
                 NativeLlamaBridge.nativeGenerate(
-                    nativeHandle, prompt.toByteArray(Charsets.UTF_8), 1024, request.temperature.toFloat(),
+                    nativeHandle, prompt.toByteArray(Charsets.UTF_8), Int.MAX_VALUE, request.temperature.toFloat(),
                     object : LlamaTokenSink {
                         override fun onToken(value: ByteArray): Boolean {
                             if (generation.get() != requestGeneration) return false
@@ -308,7 +316,7 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                 if (previous != 0L) NativeLlamaBridge.nativeDestroy(previous)
 
                 NativeLlamaBridge.backends(nativeLibraryDir)
-                val threads = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+                val threads = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
                 val created = if (verified.location == ModelLocation.EXTERNAL_URI) {
                     storage.openReadDescriptor(verified).use { descriptor ->
                         NativeLlamaBridge.nativeCreateFromFd(descriptor.fd, CONTEXT_SIZE, threads)
@@ -370,7 +378,7 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     }
 
     private companion object {
-        const val CONTEXT_SIZE = 4096
+        const val CONTEXT_SIZE = 0
     }
 }
 

@@ -67,10 +67,10 @@ object OllamaApi {
 
 class OllamaNativeGateway(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(200, TimeUnit.SECONDS)
+        .connectTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(0, TimeUnit.MILLISECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 ) : ModelGateway {
 
@@ -79,6 +79,7 @@ class OllamaNativeGateway(
         val payload = JSONObject()
             .put("model", request.model)
             .put("stream", true)
+            .put("options", JSONObject().put("num_predict", -1))
             .put(
                 "messages",
                 JSONArray().apply {
@@ -95,7 +96,7 @@ class OllamaNativeGateway(
 
         client.newCall(httpRequest).execute().use { response ->
             if (!response.isSuccessful) {
-                val body = response.body?.string().orEmpty().take(500)
+                val body = response.body?.string().orEmpty()
                 throw ProviderHttpException(response.code, body)
             }
             val source = response.body?.source()
@@ -103,7 +104,7 @@ class OllamaNativeGateway(
             while (true) {
                 val line = source.readUtf8Line() ?: break
                 val chunk = OllamaApi.parseChatLine(line) ?: continue
-                chunk.error?.let { throw IOException("Ollama: ${it.take(300)}") }
+                chunk.error?.let { throw IOException("Ollama: ${it}") }
                 chunk.content?.let { emit(it) }
                 if (chunk.done) break
             }

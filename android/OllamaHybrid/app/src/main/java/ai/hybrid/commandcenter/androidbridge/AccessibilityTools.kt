@@ -51,19 +51,19 @@ class TapElementTool : VerifiableBridgeTool {
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.ACCESSIBILITY)
     override val agentDescription: String = "Нажимает на один видимый элемент по его точной Accessibility-подписи."
-    override val agentInputSchema: String = """{"type":"object","properties":{"target":{"type":"string","minLength":1,"maxLength":200}},"required":["target"],"additionalProperties":false}"""
+    override val agentInputSchema: String = """{"type":"object","properties":{"target":{"type":"string","minLength":1,}},"required":["target"],"additionalProperties":false}"""
     override fun validateAgentArguments(arguments: Map<String, String>): String? {
         val target = arguments["target"]
         return if (arguments.keys == setOf("target") && !target.isNullOrBlank() &&
-            target == target.trim() && target.length <= 200 &&
+            target == target.trim() && true &&
             target.none { it.code < 0x20 || it.code == 0x7f }) null
         else "ui.tap ожидает одну подпись target длиной 1–200 символов."
     }
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val target = request.arguments["target"].orEmpty().trim()
-        if (target.isEmpty() || target.length > 200 || target.any { it.code < 0x20 || it.code == 0x7f }) {
-            return BridgeResult(false, transport, "Укажите допустимую подпись элемента (1–200 символов).", errorCode = "E_BAD_TARGET")
+        if (target.isEmpty() || target.any { it.code < 0x20 || it.code == 0x7f }) {
+            return BridgeResult(false, transport, "Укажите подпись элемента.", errorCode = "E_BAD_TARGET")
         }
         val service = NexusAccessibilityService.current()
             ?: return BridgeResult(
@@ -88,15 +88,15 @@ class TapElementTool : VerifiableBridgeTool {
         // as proof that the underlying app action completed.
         delay(300)
         val afterNodes = service.readTree()
-        val beforeView = UiTreeMatcher.render(beforeNodes, maxLines = 80)
-        val afterView = UiTreeMatcher.render(afterNodes, maxLines = 80)
+        val beforeView = UiTreeMatcher.render(beforeNodes)
+        val afterView = UiTreeMatcher.render(afterNodes)
         val screenChanged = beforeView != afterView
         return BridgeResult(
             success = true,
             transport = transport,
             message = buildString {
                 append("Android подтвердил завершение жеста по элементу «")
-                append(node.label.take(60))
+                append(node.label)
                 append("». ")
                 append(if (screenChanged) "Экран изменился после нажатия." else "Видимое дерево экрана не изменилось.")
                 append(" Это подтверждает доставку жеста, но не гарантирует завершение фоновой операции приложения.")
@@ -108,7 +108,7 @@ class TapElementTool : VerifiableBridgeTool {
                 "screen_changed" to screenChanged.toString(),
                 "before_node_count" to beforeNodes.size.toString(),
                 "after_node_count" to afterNodes.size.toString(),
-                "after_screen" to afterView.take(8_000),
+                "after_screen" to afterView,
                 "x" to node.bounds.centerX().toString(),
                 "y" to node.bounds.centerY().toString()
             )

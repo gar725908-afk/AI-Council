@@ -59,7 +59,7 @@ class MaterialLibrary(context: Context) : SQLiteOpenHelper(
     }
 
     fun import(displayName: String, bytes: ByteArray): LibraryImportResult {
-        val safeName = displayName.trim().take(200).ifBlank { "без имени" }
+        val safeName = displayName.trim().ifBlank { "без имени" }
         val extraction = MaterialTextExtractor.extract(safeName, bytes)
         val text = when (extraction) {
             is MaterialTextExtractor.Extraction.Unsupported ->
@@ -100,11 +100,12 @@ class MaterialLibrary(context: Context) : SQLiteOpenHelper(
         return LibraryImportResult.Imported(item)
     }
 
-    fun listItems(limit: Int = 200): List<LibraryItem> =
+    @Suppress("UNUSED_PARAMETER")
+    fun listItems(limit: Int = Int.MAX_VALUE): List<LibraryItem> =
         readableDatabase.rawQuery(
             "SELECT id, display_name, format, size_bytes, sha256, length(text), imported_at, original_path " +
-                "FROM library_items ORDER BY imported_at DESC LIMIT ?",
-            arrayOf(limit.coerceIn(1, 1000).toString())
+                "FROM library_items ORDER BY imported_at DESC",
+            emptyArray()
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
@@ -139,7 +140,7 @@ class MaterialLibrary(context: Context) : SQLiteOpenHelper(
             "SELECT original_path FROM library_items WHERE id = ?", arrayOf(itemId)
         ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getString(0) else null }
 
-    fun search(query: String, limit: Int = 20): List<LibrarySearch.Match> =
+    fun search(query: String, limit: Int = Int.MAX_VALUE): List<LibrarySearch.Match> =
         LibrarySearch.search(loadDocs(), query, limit)
 
     fun getText(itemId: String): String? =
@@ -149,7 +150,7 @@ class MaterialLibrary(context: Context) : SQLiteOpenHelper(
 
     private fun loadDocs(): List<LibrarySearch.Doc> =
         readableDatabase.rawQuery(
-            "SELECT id, display_name, text FROM library_items ORDER BY imported_at DESC LIMIT 500",
+            "SELECT id, display_name, text FROM library_items ORDER BY imported_at DESC",
             emptyArray()
         ).use { cursor ->
             buildList {

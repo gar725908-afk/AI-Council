@@ -153,12 +153,12 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
         )
     }
 
-    fun getRecentToolAudit(limit: Int = 20): List<BridgeAuditEntry> {
-        val bounded = limit.coerceIn(1, 200)
+    @Suppress("UNUSED_PARAMETER")
+    fun getRecentToolAudit(limit: Int = Int.MAX_VALUE): List<BridgeAuditEntry> {
         return readableDatabase.rawQuery(
             "SELECT id, request_id, tool_id, risk, transport, initiator, approval_present, " +
-                "outcome, detail, created_at FROM tool_audit ORDER BY created_at DESC, rowid DESC LIMIT ?",
-            arrayOf(bounded.toString())
+                "outcome, detail, created_at FROM tool_audit ORDER BY created_at DESC, rowid DESC",
+            emptyArray()
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
@@ -256,7 +256,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
                     if (cursor.moveToFirst() &&
                         contentCipher.decrypt(cursor.getString(0)) == "Новый чат"
                     ) {
-                        update.put("title", contentCipher.encrypt(content.take(80)))
+                        update.put("title", contentCipher.encrypt(content))
                     }
                 }
             }
@@ -267,14 +267,12 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    fun getChatMessages(conversationId: String, limit: Int = 100): List<ChatMessageRecord> {
-        val safeLimit = limit.coerceIn(1, 500)
+    @Suppress("UNUSED_PARAMETER")
+    fun getChatMessages(conversationId: String, limit: Int = Int.MAX_VALUE): List<ChatMessageRecord> {
         return readableDatabase.rawQuery(
-            "SELECT id, conversation_id, role, content, created_at FROM (" +
-                "SELECT id, conversation_id, role, content, created_at FROM chat_messages " +
-                "WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT ?" +
-                ") ORDER BY created_at ASC, id ASC",
-            arrayOf(conversationId, safeLimit.toString())
+            "SELECT id, conversation_id, role, content, created_at FROM chat_messages " +
+                "WHERE conversation_id = ? ORDER BY created_at ASC, id ASC",
+            arrayOf(conversationId)
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(ChatMessageRecord(
@@ -288,12 +286,12 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    fun getRecentConversations(limit: Int = 20): List<ChatConversationRecord> {
-        val safeLimit = limit.coerceIn(1, 100)
+    @Suppress("UNUSED_PARAMETER")
+    fun getRecentConversations(limit: Int = Int.MAX_VALUE): List<ChatConversationRecord> {
         return readableDatabase.rawQuery(
             "SELECT id, title, created_at, updated_at FROM chat_conversations " +
-                "ORDER BY updated_at DESC LIMIT ?",
-            arrayOf(safeLimit.toString())
+                "ORDER BY updated_at DESC",
+            emptyArray()
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(ChatConversationRecord(
@@ -378,11 +376,11 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    fun getRecentMissions(limit: Int = 30): List<MissionRecord> {
-        val safeLimit = limit.coerceIn(1, 200)
+    @Suppress("UNUSED_PARAMETER")
+    fun getRecentMissions(limit: Int = Int.MAX_VALUE): List<MissionRecord> {
         return readableDatabase.rawQuery(
-            "SELECT id, goal, state, created_at, updated_at, result, error FROM missions ORDER BY updated_at DESC LIMIT ?",
-            arrayOf(safeLimit.toString())
+            "SELECT id, goal, state, created_at, updated_at, result, error FROM missions ORDER BY updated_at DESC",
+            emptyArray()
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(MissionRecord(

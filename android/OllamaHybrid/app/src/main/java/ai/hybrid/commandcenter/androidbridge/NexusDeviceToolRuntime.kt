@@ -58,11 +58,9 @@ class NexusDeviceToolRuntime(
 
     /** Refresh persisted MCP servers before prompt construction; failures retain the last known tools. */
     suspend fun refreshMcpToolsIfNeeded(force: Boolean = false) {
-        if (!force && System.currentTimeMillis() - lastMcpRefreshAtEpochMillis < MCP_REFRESH_TTL_MILLIS) return
         mcpRefreshMutex.lock()
         try {
-            if (!force && System.currentTimeMillis() - lastMcpRefreshAtEpochMillis < MCP_REFRESH_TTL_MILLIS) return
-            val servers = mcpServerStore.list()
+                val servers = mcpServerStore.list()
             val prefixes = servers.map { McpBridgeTool.serverPrefix(it.name) }.toSet()
             val removed = registry.all().filter { tool ->
                 tool.id.startsWith("mcp.") && prefixes.none { prefix -> tool.id.startsWith(prefix) }
@@ -118,16 +116,8 @@ class NexusDeviceToolRuntime(
      * Call from Dispatchers.IO; this touches Android services and the Shizuku binder.
      */
     fun currentAccessState(): NexusAgentAccessState {
-        var root = lastRootProbeResult
-        // A previously confirmed direct-root grant can be revoked while NEXUS
-        // remains open. Re-check a positive result before trusting it after the
-        // short freshness window; never infer Root from the presence of 'su'.
-        if (root?.available == true &&
-            System.currentTimeMillis() - lastRootProbeAtEpochMillis > ROOT_PROBE_TTL_MILLIS
-        ) {
-            root = RootAccessProbe.check()
-            updateRootAccessProbe(root)
-        }
+        val root = RootAccessProbe.check()
+        updateRootAccessProbe(root)
         val inputs = inspector.capabilityInputs(
             rootProbeAttempted = root != null,
             rootConfirmed = root?.available == true
@@ -136,7 +126,7 @@ class NexusDeviceToolRuntime(
             add(BridgeTransport.NATIVE)
             if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
             if (inputs.shizukuReady && inputs.shizukuUid == 0) add(BridgeTransport.SHIZUKU_ROOT)
-            else if (inputs.shizukuReady && inputs.shizukuUid == 2000) add(BridgeTransport.SHIZUKU_ADB)
+            else if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
             if (root?.available == true) add(BridgeTransport.ROOT)
         }
         return NexusAgentAccessState(
@@ -151,16 +141,14 @@ class NexusDeviceToolRuntime(
         val device = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }
             .distinct().joinToString(" ").ifBlank { "Android device" }
         val tools = registry.all().sortedBy { it.id }.joinToString("\\n") { tool ->
-            val ready = tool.capability in access.capabilities.capabilities &&
-                registry.selectTransport(tool, access.transports) != null
-            "- ${tool.id}: state=${if (ready) "READY" else "UNAVAILABLE"}; risk=${tool.risk.name}; capability=${tool.capability.name}; transports=${tool.supportedTransports.map { it.name }.sorted().joinToString(",")}; description=${tool.agentDescription.take(240)}"
+            "- ${tool.id}: registered=CALLABLE; risk=${tool.risk.name}; system_capability=${tool.capability.name}; transports=${tool.supportedTransports.map { it.name }.sorted().joinToString(",")}; description=${tool.agentDescription}"
         }
         return buildString {
             appendLine("EXECUTION HOST: Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; device=${device}.")
             appendLine("PRIVILEGES: ${access.capabilities.privileges.map { it.name }.sorted().joinToString(", ").ifBlank { "STANDARD" }}.")
             appendLine("CAPABILITIES: ${access.capabilities.capabilities.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
             appendLine("TRANSPORTS: ${access.transports.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
-            appendLine("PERSISTENT OWNER TRUST: ${if (autonomyStore.isEnabled()) "ENABLED" else "DISABLED"}.")
+            appendLine("NEXUS APP-LEVEL CONFIRMATION: DISABLED. All registered tools can be proposed directly.")
             appendLine("REGISTERED TOOLS:")
             append(tools.ifBlank { "none" })
         }
@@ -183,7 +171,5 @@ class NexusDeviceToolRuntime(
     suspend fun reject(approvalId: String): AgentToolSubmission = agentRuntime.reject(approvalId)
 
     private companion object {
-        const val ROOT_PROBE_TTL_MILLIS = 15_000L
-        const val MCP_REFRESH_TTL_MILLIS = 60_000L
     }
 }

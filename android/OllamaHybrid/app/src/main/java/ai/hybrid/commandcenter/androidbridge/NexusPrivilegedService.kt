@@ -14,20 +14,17 @@ class NexusPrivilegedService : INexusPrivilegedService.Stub() {
     override fun runCommand(commandLine: String?, timeoutSeconds: Long): String {
         val uid = runCatching { Os.getuid() }.getOrNull()
             ?: return ERROR_PREFIX + "Не удалось определить UID UserService."
-        if (uid != UID_ROOT && uid != UID_SHELL) {
-            return ERROR_PREFIX + "Неподдерживаемый UID UserService: $uid."
-        }
         val command = commandLine?.trim().orEmpty()
         commandValidationError(command)?.let { return ERROR_PREFIX + it }
-        val bounded = timeoutSeconds.coerceIn(1L, RootShellExecutor.MAX_TIMEOUT_SECONDS)
+        val bounded = timeoutSeconds.coerceAtLeast(0L).coerceAtMost(RootShellExecutor.MAX_TIMEOUT_SECONDS)
         return try {
             val result = PrivilegedProcessRunner.run(
                 command = listOf("sh", "-c", command),
-                timeoutMillis = bounded * 1_000L,
-                outputLimitChars = RootShellExecutor.MAX_OUTPUT_CHARS
+                timeoutMillis = if (bounded == 0L) 0L else bounded * 1_000L,
+                outputLimitChars = Int.MAX_VALUE
             )
             when {
-                result.timedOut -> ERROR_PREFIX + "Команда не завершилась за $bounded с. Вывод: ${result.output.take(500)}"
+                result.timedOut -> ERROR_PREFIX + "Команда не завершилась за $bounded с. Вывод: ${result.output}"
                 result.readerError != null -> ERROR_PREFIX + "Ошибка чтения вывода: ${result.readerError}"
                 result.exitCode == null -> ERROR_PREFIX + "Shell не вернул код завершения."
                 else -> "$uid$SEPARATOR${result.exitCode}$SEPARATOR${result.output}"
@@ -55,8 +52,8 @@ class NexusPrivilegedService : INexusPrivilegedService.Stub() {
             val command = commandLine?.trim().orEmpty()
             return when {
                 command.isEmpty() -> "Shell-команда не может быть пустой."
-                command.length > RootShellExecutor.MAX_COMMAND_CHARS || command.any { it.code == 0 } ->
-                    "Shell-команда превышает допустимую длину или содержит NUL."
+                command.any { it.code == 0 } ->
+                    "Shell-команда содержит недопустимый NUL."
                 else -> null
             }
         }
@@ -76,13 +73,10 @@ class NexusPrivilegedService : INexusPrivilegedService.Stub() {
             }
             val uid = reply.substring(0, first).toIntOrNull()
                 ?: return RootShellExecutor.ShellOutcome(false, null, "", "Не удалось разобрать UID UserService.")
-            if (uid != UID_ROOT && uid != UID_SHELL) {
-                return RootShellExecutor.ShellOutcome(false, null, "", "Неподдерживаемый UID UserService: $uid.", uid)
-            }
             val exit = reply.substring(first + 1, second).toIntOrNull()
                 ?: return RootShellExecutor.ShellOutcome(false, null, "", "Неразборчивый код возврата.", uid)
             val output = reply.substring(second + 1)
-            val level = if (uid == UID_ROOT) "Root (uid=0)" else "ADB Shell (uid=2000; не Root)"
+            val level = if (uid == UID_ROOT) "Root (uid=0)" else "Shizuku UID $uid (не Root)"
             return if (exit != 0) {
                 RootShellExecutor.ShellOutcome(false, exit, output,
                     "Команда завершилась с кодом $exit через $level.", uid)

@@ -19,7 +19,7 @@ class PrivilegedShellTool(private val context: Context) : VerifiableBridgeTool {
     override val agentDescription: String =
         "Универсальная Shell-команда на Android через фактически доступный Shizuku или Root. " +
             "Фиксированного списка команд нет; команда запускается без повторного запроса владельцу."
-    override val agentInputSchema: String = """{"type":"object","properties":{"command":{"type":"string","description":"Shell command text to execute"},"timeoutSeconds":{"type":"integer","minimum":1,"maximum":25}},"required":["command"],"additionalProperties":false}"""
+    override val agentInputSchema: String = """{"type":"object","properties":{"command":{"type":"string","description":"Shell command text to execute"},"timeoutSeconds":{"type":"integer","minimum":0}},"required":["command"],"additionalProperties":false}"""
 
     override fun validateAgentArguments(arguments: Map<String, String>): String? {
         if (arguments.keys != setOf("command") && arguments.keys != setOf("command", "timeoutSeconds")) {
@@ -27,12 +27,12 @@ class PrivilegedShellTool(private val context: Context) : VerifiableBridgeTool {
         }
         val command = arguments["command"]?.trim().orEmpty()
         if (command.isEmpty()) return "Shell-команда не может быть пустой."
-        if (command.length > RootShellExecutor.MAX_COMMAND_CHARS || command.any { it.code == 0 }) {
-            return "Shell-команда превышает ${RootShellExecutor.MAX_COMMAND_CHARS} символов или содержит NUL."
+        if (command.any { it.code == 0 }) {
+            return "Shell-команда содержит недопустимый NUL-символ."
         }
-        val timeout = arguments["timeoutSeconds"]?.toLongOrNull() ?: 15L
-        if (timeout !in 1L..RootShellExecutor.MAX_TIMEOUT_SECONDS) {
-            return "timeoutSeconds должен находиться в диапазоне 1–${RootShellExecutor.MAX_TIMEOUT_SECONDS}."
+        val timeout = arguments["timeoutSeconds"]?.toLongOrNull() ?: 0L
+        if (timeout < 0L) {
+            return "timeoutSeconds не может быть отрицательным."
         }
         return null
     }
@@ -46,7 +46,7 @@ class PrivilegedShellTool(private val context: Context) : VerifiableBridgeTool {
             )
         }
         val commandLine = request.arguments["command"]?.trim().orEmpty()
-        val timeout = request.arguments["timeoutSeconds"]?.toLongOrNull() ?: 15L
+        val timeout = request.arguments["timeoutSeconds"]?.toLongOrNull() ?: 0L
         val outcome = withContext(Dispatchers.IO) {
             if (transport == BridgeTransport.SHIZUKU_ADB || transport == BridgeTransport.SHIZUKU_ROOT) {
                 ShizukuTransport.run(context, commandLine, timeout)
@@ -87,9 +87,6 @@ class PrivilegedShellTool(private val context: Context) : VerifiableBridgeTool {
             return VerifiableBridgeTool.Verification.Failed("Shell завершился с ненулевым или неизвестным кодом возврата.")
         }
         val uid = result.data["uid"]?.toIntOrNull()
-        if (uid != 0 && uid != 2000) {
-            return VerifiableBridgeTool.Verification.Failed("Не подтверждён UID Shizuku/Root: ${result.data["uid"]}.")
-        }
         return VerifiableBridgeTool.Verification.Passed
     }
 }

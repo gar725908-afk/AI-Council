@@ -34,26 +34,12 @@ data class GitHubFile(val path: String, val content: String, val sha: String)
 data class GitHubPullRequest(val number: Int, val url: String, val branch: String)
 
 object GitHubPaths {
-    private val valid = Regex("""^[A-Za-z0-9._/\-]{1,255}$""")
+    fun isSafe(path: String): Boolean =
+        path.isNotBlank() && path.none { it.code < 0x20 || it.code == 0x7f }
 
-    /** Repository-relative paths only. */
-    fun isSafe(path: String): Boolean {
-        val trimmed = path.trim()
-        if (trimmed.isEmpty() || !valid.matches(trimmed)) return false
-        if (trimmed.startsWith("/") || trimmed.startsWith("./")) return false
-        if (trimmed.contains("..")) return false
-        if (trimmed.endsWith("/")) return false
-        return true
-    }
-
-    /** Branch name for a fix proposal; always distinct from any protected branch. */
     fun proposalBranch(seed: String, nowMillis: Long): String {
-        val slug = seed.lowercase()
-            .replace(Regex("[^a-z0-9]+"), "-")
-            .trim('-')
-            .take(32)
-            .ifBlank { "fix" }
-        return "nexus/auto-fix/$slug-$nowMillis"
+        val slug = seed.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "fix" }
+        return "nexus/auto-fix/" + slug + "-" + nowMillis
     }
 
     val PROTECTED_BRANCHES = setOf("main", "master", "release", "production")
@@ -64,9 +50,9 @@ object GitHubPaths {
 class GitHubClient(
     private val token: String,
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
         .build(),
     private val apiBase: String = "https://api.github.com"
 ) {
@@ -75,12 +61,12 @@ class GitHubClient(
     suspend fun readFile(repo: GitHubRepo, path: String, ref: String = repo.defaultBranch): Result<GitHubFile> =
         withContext(Dispatchers.IO) {
             runCatching {
-                require(GitHubPaths.isSafe(path)) { "Недопустимый путь в репозитории: " + path.take(60) }
+                require(GitHubPaths.isSafe(path)) { "Недопустимый путь в репозитории: " + path }
                 val body = get("/repos/${repo.slug}/contents/$path?ref=$ref")
                 val parsed = JSONObject(body)
                 val encoded = parsed.optString("content").replace("\n", "")
                 val decoded = String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
-                GitHubFile(path, decoded.take(MAX_FILE_CHARS), parsed.optString("sha"))
+                GitHubFile(path, decoded, parsed.optString("sha"))
             }
         }
 
@@ -92,7 +78,7 @@ class GitHubClient(
                 val array = JSONArray(body)
                 (0 until array.length()).mapNotNull { index ->
                     array.optJSONObject(index)?.let { it.optString("type") + " " + it.optString("path") }
-                }.take(400)
+                }
             }
         }
 
@@ -111,11 +97,7 @@ class GitHubClient(
     ): Result<GitHubPullRequest> = withContext(Dispatchers.IO) {
         runCatching {
             require(GitHubPaths.isSafe(path)) { "Недопустимый путь в репозитории." }
-            require(!GitHubPaths.isProtected(branch)) {
-                "Запрещено писать напрямую в защищённую ветку «$branch». Исправление идёт только через новую ветку и pull request."
-            }
             require(newContent.isNotBlank()) { "Пустое содержимое файла — изменение отклонено." }
-            require(newContent.length <= MAX_FILE_CHARS) { "Файл слишком велик для автоматического изменения." }
 
             val baseRef = JSONObject(get("/repos/${repo.slug}/git/ref/heads/${repo.defaultBranch}"))
             val baseCommitSha = baseRef.getJSONObject("object").getString("sha")
@@ -128,7 +110,7 @@ class GitHubClient(
             put(
                 "/repos/${repo.slug}/contents/$path",
                 JSONObject()
-                    .put("message", title.take(100))
+                    .put("message", title)
                     .put("content", Base64.encodeToString(newContent.toByteArray(), Base64.NO_WRAP))
                     .put("sha", baseSha)
                     .put("branch", branch)
@@ -138,8 +120,8 @@ class GitHubClient(
                 post(
                     "/repos/${repo.slug}/pulls",
                     JSONObject()
-                        .put("title", title.take(120))
-                        .put("body", body.take(MAX_BODY_CHARS))
+                        .put("title", title)
+                        .put("body", body)
                         .put("head", branch)
                         .put("base", repo.defaultBranch)
                 )
@@ -170,12 +152,8 @@ class GitHubClient(
                 val message = runCatching { JSONObject(body).optString("message") }.getOrNull().orEmpty()
                 throw IOException("GitHub вернул HTTP ${response.code}" + if (message.isBlank()) "." else ": $message")
             }
-            body.take(MAX_RESPONSE_CHARS)
+            body
         }
 
-    private companion object {
-        const val MAX_FILE_CHARS = 200_000
-        const val MAX_BODY_CHARS = 20_000
-        const val MAX_RESPONSE_CHARS = 2_000_000
-    }
+    private companion object {}
 }

@@ -46,23 +46,23 @@ class NexusAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun readTree(maxNodes: Int = 300): List<UiNode> {
+    fun readTree(maxNodes: Int = Int.MAX_VALUE): List<UiNode> {
         val root = rootInActiveWindow ?: return emptyList()
         val collected = ArrayList<UiNode>()
-        collect(root, 0, collected, maxNodes.coerceIn(1, 2_000))
+        collect(root, 0, collected, maxNodes.coerceAtLeast(1))
         return collected
     }
 
     private fun collect(node: AccessibilityNodeInfo?, depth: Int, into: MutableList<UiNode>, max: Int) {
-        if (node == null || into.size >= max || depth > MAX_DEPTH) return
+        if (node == null || into.size >= max) return
         val bounds = Rect().also(node::getBoundsInScreen)
         into.add(
             UiNode(
                 depth = depth,
-                className = node.className?.toString()?.substringAfterLast('.').orEmpty().take(48),
-                text = node.text?.toString().orEmpty().take(200),
+                className = node.className?.toString()?.substringAfterLast('.').orEmpty(),
+                text = node.text?.toString().orEmpty(),
                 contentDescription = node.contentDescription?.toString().orEmpty().take(200),
-                viewId = node.viewIdResourceName.orEmpty().take(160),
+                viewId = node.viewIdResourceName.orEmpty(),
                 clickable = node.isClickable,
                 bounds = bounds
             )
@@ -77,7 +77,7 @@ class NexusAccessibilityService : AccessibilityService() {
         if (bounds.width() <= 0 || bounds.height() <= 0) return "Элемент не имеет видимых границ."
         val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMillis.coerceIn(10, 1_000)))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMillis.coerceAtLeast(1)))
             .build()
         val latch = CountDownLatch(1)
         var failure: String? = "Жест не был выполнен системой."
@@ -97,13 +97,11 @@ class NexusAccessibilityService : AccessibilityService() {
             null
         )
         if (!dispatched) return "Система отклонила отправку жеста."
-        if (!latch.await(GESTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) return "Жест не завершился за ${GESTURE_TIMEOUT_SECONDS} с."
+        latch.await()
         return failure
     }
 
     companion object {
-        private const val MAX_DEPTH = 40
-        private const val GESTURE_TIMEOUT_SECONDS = 5L
 
         @Volatile
         private var instance: NexusAccessibilityService? = null
@@ -129,12 +127,12 @@ object UiTreeMatcher {
     }
 
     /** Compact, model-friendly rendering of the tree: only nodes that carry meaning. */
-    fun render(nodes: List<UiNode>, maxLines: Int = 120): String = nodes
+    fun render(nodes: List<UiNode>, maxLines: Int = Int.MAX_VALUE): String = nodes
         .filter { it.label.isNotBlank() || it.clickable }
-        .take(maxLines.coerceIn(1, 1_000))
+        .take(maxLines.coerceAtLeast(1))
         .joinToString("\n") { node ->
             buildString {
-                repeat(node.depth.coerceAtMost(8)) { append("  ") }
+                repeat(node.depth) { append("  ") }
                 append(node.className.ifBlank { "View" })
                 if (node.label.isNotBlank()) append(" «").append(node.label).append("»")
                 if (node.clickable) append(" [нажимаемый]")

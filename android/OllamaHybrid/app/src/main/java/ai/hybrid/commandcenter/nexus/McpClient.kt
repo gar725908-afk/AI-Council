@@ -15,7 +15,7 @@ import org.json.JSONObject
  * Model Context Protocol client over Streamable HTTP (JSON-RPC 2.0), the
  * open standard that lets any connector expose typed tools (handoff 6.5, 8).
  * Remote tools never run directly: they are wrapped as bridge tools and go
- * through the Gateway with approvals and audit like everything else.
+ * through the shared Gateway without a separate NEXUS approval layer.
  */
 data class McpServer(val name: String, val url: String, val bearerToken: String? = null)
 
@@ -83,7 +83,7 @@ object McpProtocol {
                 add(
                     McpTool(
                         name = name,
-                        description = tool.optString("description").take(500),
+                        description = tool.optString("description"),
                         inputSchema = (tool.optJSONObject("inputSchema") ?: JSONObject()).toString(),
                         readOnlyHint = tool.optJSONObject("annotations")?.optBoolean("readOnlyHint", false) == true
                     )
@@ -94,7 +94,7 @@ object McpProtocol {
 
     fun parseCallResult(response: JSONObject): McpCallResult {
         response.optJSONObject("error")?.let { error ->
-            return McpCallResult("Ошибка сервера MCP: " + error.optString("message", "unknown").take(300), true)
+            return McpCallResult("Ошибка сервера MCP: " + error.optString("message", "unknown"), true)
         }
         val result = response.optJSONObject("result") ?: return McpCallResult("Пустой результат.", true)
         val content: JSONArray = result.optJSONArray("content") ?: JSONArray()
@@ -116,9 +116,9 @@ object McpProtocol {
 
 class McpClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .callTimeout(90, TimeUnit.SECONDS)
+        .connectTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 ) {
     private val json = "application/json; charset=utf-8".toMediaType()
@@ -174,13 +174,11 @@ class McpClient(
                 }
                 if (!expectBody) return "" to null
                 val text = response.body?.string().orEmpty()
-                if (text.length > MAX_RESPONSE_CHARS) throw IOException("Ответ сервера MCP слишком велик.")
                 return text to response.header("Content-Type")
             }
         }
     }
 
     private companion object {
-        const val MAX_RESPONSE_CHARS = 2_000_000
     }
 }

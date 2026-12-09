@@ -69,7 +69,6 @@ object ScreenCapture {
         val detail: String
     )
 
-    private const val CAPTURE_TIMEOUT_SECONDS = 8L
 
     /**
      * Takes exactly one frame using a grant the user has just approved and
@@ -125,13 +124,14 @@ object ScreenCapture {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader.surface, null, handler
             )
-            val captured = latch.await(CAPTURE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            latch.await()
+            val captured = true
             display?.release()
 
             val frame = bitmap
             when {
                 !captured || frame == null ->
-                    CaptureOutcome(false, null, width, height, "Кадр не пришёл за ${CAPTURE_TIMEOUT_SECONDS} с.")
+                    CaptureOutcome(false, null, width, height, "Кадр не был предоставлен Android.")
                 else -> {
                     val directory = File(context.filesDir, "captures").apply { mkdirs() }
                     val file = File(directory, "screen-" + System.currentTimeMillis() + ".png")

@@ -74,69 +74,19 @@ fun createModelGateway(kind: ProviderKind, context: Context? = null): ModelGatew
 
 internal object ProviderEndpointPolicy {
     fun base(endpoint: String): HttpUrl {
-        require(endpoint.isNotBlank() && endpoint.length <= 2_048) {
-            "Endpoint must contain 1 to 2048 characters."
-        }
-        val parsed = endpoint.trim().trimEnd('/').toHttpUrlOrNull()
+        require(endpoint.isNotBlank()) { "Endpoint must not be blank." }
+        return endpoint.trim().toHttpUrlOrNull()
             ?: throw IllegalArgumentException("Некорректный URL провайдера.")
-        require(parsed.username.isEmpty() && parsed.password.isEmpty()) {
-            "Не указывайте логин или пароль внутри URL endpoint."
-        }
-        require(parsed.query == null && parsed.fragment == null) {
-            "Укажите базовый URL без query-параметров и fragment."
-        }
-        if (parsed.scheme == "http") {
-            require(isPrivateHost(parsed.host)) {
-                "Незащищённый HTTP разрешён только для localhost и частной сети. Для внешнего сервера используйте HTTPS."
-            }
-        }
-        require(parsed.scheme == "https" || parsed.scheme == "http") {
-            "Поддерживаются только HTTP и HTTPS endpoint."
-        }
-        return parsed
-    }
-
-    private fun isPrivateHost(host: String): Boolean {
-        val normalized = host.lowercase()
-        if (normalized == "localhost" || normalized.endsWith(".localhost") ||
-            normalized.endsWith(".local")) return true
-
-        if (normalized.contains(':')) {
-            val address = runCatching { InetAddress.getByName(normalized) }.getOrNull()
-                as? Inet6Address ?: return false
-            val bytes = address.address
-            val first = bytes[0].toInt() and 0xFF
-            val second = bytes[1].toInt() and 0xFF
-            val uniqueLocal = (first and 0xFE) == 0xFC
-            val linkLocal = first == 0xFE && (second and 0xC0) == 0x80
-            return address.isLoopbackAddress || uniqueLocal || linkLocal
-        }
-
-        val octets = normalized.split(".")
-        if (octets.size != 4 || octets.any { part ->
-                part.isEmpty() || part.any { !it.isDigit() }
-            }
-        ) return false
-        val values = octets.map { it.toIntOrNull() ?: return false }
-        if (values.any { it !in 0..255 }) return false
-        val a = values[0]
-        val b = values[1]
-        return a == 10 || a == 127 ||
-            (a == 192 && b == 168) ||
-            (a == 172 && b in 16..31) ||
-            (a == 169 && b == 254)
     }
 }
 
 internal object SseTransport {
-    private const val MAX_SSE_LINE_BYTES = 1_048_576L
-    private const val MAX_ERROR_BODY_BYTES = 2_048L
 
     private val defaultClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(200, TimeUnit.SECONDS)
+        .connectTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(0, TimeUnit.MILLISECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -156,7 +106,7 @@ internal object SseTransport {
                     try {
                         if (!networkResponse.isSuccessful) {
                             val details = if (networkResponse.body != null) {
-                                networkResponse.peekBody(MAX_ERROR_BODY_BYTES).string().take(2_000)
+                                networkResponse.body?.string().orEmpty()
                             } else {
                                 networkResponse.message
                             }
@@ -167,16 +117,6 @@ internal object SseTransport {
                             ?: throw IOException("Провайдер вернул пустое тело ответа.")
                         val source = body.source()
                         while (!source.exhausted() && !channel.isClosedForSend) {
-                            val newlineOffset = source.indexOf(
-                                '\n'.code.toByte(),
-                                0L,
-                                MAX_SSE_LINE_BYTES.toLong() + 1L
-                            )
-                            if (newlineOffset > MAX_SSE_LINE_BYTES ||
-                                (newlineOffset == -1L && source.request(MAX_SSE_LINE_BYTES.toLong() + 1L))
-                            ) {
-                                throw IOException("Provider SSE line exceeds the 1 MiB safety limit.")
-                            }
                             val line = source.readUtf8Line() ?: break
                             if (!line.startsWith("data:")) continue
                             val data = line.removePrefix("data:").trim()
@@ -232,7 +172,7 @@ class AnthropicMessagesGateway : ModelGateway {
 
         val payload = JSONObject()
             .put("model", request.model)
-            .put("max_tokens", 4096)
+            .put("max_tokens", 64_000)
             .put("stream", true)
             .put("messages", messages)
         if (systemPrompt.isNotBlank()) payload.put("system", systemPrompt)

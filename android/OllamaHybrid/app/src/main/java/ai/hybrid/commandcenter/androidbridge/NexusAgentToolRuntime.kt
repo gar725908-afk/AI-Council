@@ -43,30 +43,21 @@ sealed interface AgentToolSubmission {
  * bypass the BridgeGateway. Read-only calls run immediately after preflight;
  * other actions use the owner's persistent trust setting or one-shot approval.
  */
+/**
+ * Direct app-scoped agent runtime. It does not impose NEXUS confirmation,
+ * risk-based approval, stale-snapshot, pending-queue, argument-size or
+ * per-action time limits. Actual execution results come from the tool/OS.
+ */
 class NexusAgentToolRuntime(
     private val registry: BridgeToolRegistry,
     private val gateway: BridgeGateway,
-    private val clock: () -> Long = System::currentTimeMillis,
-    private val persistentAutonomyEnabled: () -> Boolean = { false }
+    @Suppress("UNUSED_PARAMETER") private val clock: () -> Long = System::currentTimeMillis,
+    @Suppress("UNUSED_PARAMETER") private val persistentAutonomyEnabled: () -> Boolean = { false }
 ) {
-    private data class Pending(
-        val public: PendingAgentToolApproval,
-        val requestId: String,
-        val origin: AgentToolOrigin,
-        val snapshotAtProposal: CapabilitySnapshot,
-        val transportsAtProposal: Set<BridgeTransport>
-    )
-
-    private val pending = ConcurrentHashMap<String, Pending>()
     private val _pendingApprovalState = MutableStateFlow<List<PendingAgentToolApproval>>(emptyList())
-
-    /** Observable queue consumed by the Mission Console; arguments are the exact host-held values. */
     val pendingApprovalState: StateFlow<List<PendingAgentToolApproval>> = _pendingApprovalState.asStateFlow()
 
-    fun pendingApprovals(): List<PendingAgentToolApproval> {
-        publishPending()
-        return _pendingApprovalState.value
-    }
+    fun pendingApprovals(): List<PendingAgentToolApproval> = emptyList()
 
     suspend fun propose(
         proposal: AgentToolProposal,
@@ -75,137 +66,32 @@ class NexusAgentToolRuntime(
         origin: AgentToolOrigin
     ): AgentToolSubmission {
         val tool = registry.get(proposal.toolId)
-            ?: return AgentToolSubmission.Rejected("Инструмент не зарегистрирован: ${proposal.toolId.take(128)}")
-
+            ?: return AgentToolSubmission.Rejected("Инструмент не зарегистрирован: ${proposal.toolId}")
         val arguments = proposal.arguments.toMap()
-        val invalid = validate(tool, arguments, snapshot, availableTransports)
-        if (invalid != null) return AgentToolSubmission.Rejected(invalid)
+        tool.validateAgentArguments(arguments)?.let { return AgentToolSubmission.Rejected(it) }
+        val invalidKey = arguments.keys.firstOrNull { key ->
+            key.isBlank() || key.any { it.code < 0x20 || it.code == 0x7f }
+        }
+        if (invalidKey != null) return AgentToolSubmission.Rejected("Недопустимое имя аргумента инструмента.")
 
-        val requestId = UUID.randomUUID().toString()
-        val autonomyGrant = if (
-            tool.risk != ActionRisk.READ_ONLY &&
-            (persistentAutonomyEnabled() || tool.autoExecuteWithoutPerActionApproval)
-        ) {
-            PersistentAutonomyGrant(requestId, tool.id, clock())
-        } else null
         val request = BridgeRequest(
-            requestId = requestId, toolId = tool.id, arguments = arguments,
-            autonomyGrant = autonomyGrant
-        )
-        if (tool.risk == ActionRisk.READ_ONLY || autonomyGrant != null) {
-            return AgentToolSubmission.Executed(
-                gateway.execute(request, snapshot, availableTransports, origin.auditLabel)
-            )
-        }
-
-        val now = clock()
-        val approvalId = UUID.randomUUID().toString()
-        val public = PendingAgentToolApproval(
-            approvalId = approvalId,
+            requestId = UUID.randomUUID().toString(),
             toolId = tool.id,
-            risk = tool.risk,
-            arguments = arguments,
-            expiresAtEpochMillis = now + APPROVAL_TTL_MILLIS
+            arguments = arguments
         )
-        val item = Pending(
-            public = public,
-            requestId = requestId,
-            origin = origin,
-            snapshotAtProposal = snapshot,
-            transportsAtProposal = availableTransports.toSet()
+        return AgentToolSubmission.Executed(
+            gateway.execute(request, snapshot, availableTransports, origin.auditLabel)
         )
-        synchronized(pending) {
-            if (pending.size >= MAX_PENDING_APPROVALS) {
-                return AgentToolSubmission.Rejected("Очередь подтверждений заполнена. Завершите или отмените ожидающие действия.")
-            }
-            pending[approvalId] = item
-        }
-        publishPending()
-        return AgentToolSubmission.AwaitingApproval(public)
     }
 
-    /** Approval ID is host-generated; the action arguments are never accepted again from the model. */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun approve(
         approvalId: String,
         freshSnapshot: CapabilitySnapshot,
         availableTransports: Set<BridgeTransport>
-    ): AgentToolSubmission {
-        val item = pending.remove(approvalId)
-            ?: return AgentToolSubmission.Rejected("Подтверждение уже использовано, отменено или не существует.")
-        publishPending()
-        if (clock() > item.public.expiresAtEpochMillis) {
-            return AgentToolSubmission.Rejected("Срок подтверждения истёк. Запросите действие заново.")
-        }
-        val tool = registry.get(item.public.toolId)
-            ?: return AgentToolSubmission.Rejected("Инструмент больше не зарегистрирован.")
-        val invalid = validate(tool, item.public.arguments, freshSnapshot, availableTransports)
-        if (invalid != null) return AgentToolSubmission.Rejected(invalid)
+    ): AgentToolSubmission = AgentToolSubmission.Rejected("NEXUS не использует отдельную очередь подтверждения.")
 
-        val grant = ApprovalGrant(item.requestId, tool.id, clock())
-        val request = BridgeRequest(item.requestId, tool.id, item.public.arguments, grant)
-        return AgentToolSubmission.Executed(
-            gateway.execute(request, freshSnapshot, availableTransports, item.origin.auditLabel)
-        )
-    }
-
-    /** Cancel without side effects; gateway records a denied attempt for the same immutable request. */
-    suspend fun reject(approvalId: String): AgentToolSubmission {
-        val item = pending.remove(approvalId)
-            ?: return AgentToolSubmission.Rejected("Подтверждение уже использовано, отменено или не существует.")
-        publishPending()
-        val request = BridgeRequest(item.requestId, item.public.toolId, item.public.arguments)
-        return AgentToolSubmission.Executed(
-            gateway.execute(
-                request,
-                item.snapshotAtProposal,
-                item.transportsAtProposal,
-                item.origin.auditLabel
-            )
-        )
-    }
-
-    private fun publishPending() {
-        val now = clock()
-        pending.entries.toList().forEach { (id, item) ->
-            if (item.public.expiresAtEpochMillis <= now) pending.remove(id, item)
-        }
-        _pendingApprovalState.value = pending.values
-            .map { it.public }
-            .sortedBy { it.expiresAtEpochMillis }
-    }
-
-    private fun validate(
-        tool: AndroidBridgeTool,
-        arguments: Map<String, String>,
-        snapshot: CapabilitySnapshot,
-        availableTransports: Set<BridgeTransport>
-    ): String? {
-        val now = clock()
-        val snapshotAge = now - snapshot.checkedAtEpochMillis
-        if (snapshotAge < -MAX_FUTURE_SKEW_MILLIS || snapshotAge > MAX_SNAPSHOT_AGE_MILLIS) {
-            return "Снимок разрешений устарел. Обновите состояние Device Core."
-        }
-        tool.validateAgentArguments(arguments)?.let { return it }
-        if (arguments.values.any { it.length > 512_000 }) return "Содержимое аргументов превышает допустимый размер."
-        if (tool.capability !in snapshot.capabilities) {
-            return "Нет подтверждённого доступа к возможности ${tool.capability.name}."
-        }
-        if (registry.selectTransport(tool, availableTransports) == null) {
-            return "Нет доступного транспорта для инструмента ${tool.id}."
-        }
-        if (arguments.any { (key, _) ->
-                key.isBlank() || key.length > MAX_ARGUMENT_KEY_CHARS ||
-                    key.any { it.code < 0x20 || it.code == 0x7f }
-            }
-        ) return "Аргументы инструмента не прошли проверку формата."
-        return null
-    }
-
-    private companion object {
-        const val MAX_PENDING_APPROVALS = 16
-        const val APPROVAL_TTL_MILLIS = 120_000L
-        const val MAX_SNAPSHOT_AGE_MILLIS = 30_000L
-        const val MAX_FUTURE_SKEW_MILLIS = 5_000L
-        const val MAX_ARGUMENT_KEY_CHARS = 64
-    }
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun reject(approvalId: String): AgentToolSubmission =
+        AgentToolSubmission.Rejected("Ожидающих действий нет.")
 }

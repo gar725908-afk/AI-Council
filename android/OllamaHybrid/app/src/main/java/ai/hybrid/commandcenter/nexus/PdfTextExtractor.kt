@@ -15,13 +15,12 @@ object PdfTextExtractor {
         data class Failed(val reason: String) : Result()
     }
 
-    private const val MAX_PAGES = 2_000
-
+    @Suppress("UNUSED_PARAMETER")
     fun extract(bytes: ByteArray, maxChars: Int = MaterialTextExtractor.MAX_TEXT_CHARS): Result {
         val document = try {
             PDDocument.load(bytes)
         } catch (error: Exception) {
-            return Result.Failed("PDF не открывается: " + (error.message ?: error.javaClass.simpleName).take(120))
+            return Result.Failed("PDF не открывается: " + (error.message ?: error.javaClass.simpleName))
         }
         document.use { doc ->
             if (doc.isEncrypted) {
@@ -31,7 +30,7 @@ object PdfTextExtractor {
             if (pages == 0) return Result.Failed("В PDF нет страниц.")
             val stripper = PDFTextStripper().apply {
                 startPage = 1
-                endPage = minOf(pages, MAX_PAGES)
+                endPage = pages
                 sortByPosition = true
             }
             val text = try {
@@ -44,7 +43,7 @@ object PdfTextExtractor {
                     "В PDF нет текстового слоя (похоже на скан). Откройте файл и нажмите «Распознать текст (OCR)»."
                 )
             }
-            return Result.Text(text.take(maxChars), pages)
+            return Result.Text(text, pages)
         }
     }
 }

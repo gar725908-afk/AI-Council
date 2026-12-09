@@ -3,7 +3,6 @@ package ai.hybrid.commandcenter
 import ai.hybrid.commandcenter.androidbridge.AgentToolCallProtocol
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
 import ai.hybrid.commandcenter.androidbridge.NexusAgentToolLoop
-import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.nexus.AndroidCredentialVault
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
 import ai.hybrid.commandcenter.nexus.ChatMessageRecord
@@ -38,7 +37,6 @@ import ai.hybrid.commandcenter.nexus.ProviderMessage
 import ai.hybrid.commandcenter.nexus.ProviderModelCatalog
 import ai.hybrid.commandcenter.nexus.ProviderSettings
 import ai.hybrid.commandcenter.nexus.ProviderSettingsStore
-import ai.hybrid.commandcenter.nexus.ResourceGovernor
 import ai.hybrid.commandcenter.nexus.SentenceChunker
 import ai.hybrid.commandcenter.nexus.VoiceOutput
 import ai.hybrid.commandcenter.nexus.defaultProviderEndpoint
@@ -232,7 +230,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         runCatching {
             val initial = withContext(Dispatchers.IO) {
                 val id = journal.getLatestConversationId() ?: journal.createConversation()
-                id to journal.getChatMessages(id, 100)
+                id to journal.getChatMessages(id, Int.MAX_VALUE)
             }
             conversationId = initial.first
             messages = initial.second
@@ -400,7 +398,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
     fun openConversation(id: String) {
         if (isRunning) return
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) { journal.getChatMessages(id, 100) }
+            val loaded = withContext(Dispatchers.IO) { journal.getChatMessages(id, Int.MAX_VALUE) }
             conversationId = id
             messages = loaded
             streamingAnswer = ""
@@ -453,7 +451,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             messages = withContext(Dispatchers.IO) {
                 journal.appendChatMessage(chatId, "user", question)
                 journal.appendChatMessage(chatId, "assistant", answer)
-                journal.getChatMessages(chatId, 100)
+                journal.getChatMessages(chatId, Int.MAX_VALUE)
             }
             status = "Ответил сам телефон — без ИИ"
             if (fromVoice && NexusProfile.speakVoiceAnswers(appContext)) speak(answer)
@@ -472,7 +470,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             val chatId = conversationId ?: return@launch
             messages = withContext(Dispatchers.IO) {
                 journal.appendChatMessage(chatId, "assistant", result)
-                journal.getChatMessages(chatId, 100)
+                journal.getChatMessages(chatId, Int.MAX_VALUE)
             }
         }
     }
@@ -484,7 +482,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             val chatId = conversationId ?: return@launch
             messages = withContext(Dispatchers.IO) {
                 journal.appendChatMessage(chatId, "assistant", "Отменил: " + pending.summary.replaceFirstChar { it.lowercase() } + ".")
-                journal.getChatMessages(chatId, 100)
+                journal.getChatMessages(chatId, Int.MAX_VALUE)
             }
         }
     }
@@ -517,7 +515,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         lastFromVoice = fromVoice
         touchActivity()
         lastSubmitted = prompt to councilMode
-        run(prompt.take(32_000), councilMode)
+        run(prompt, councilMode)
         return true
     }
 
@@ -580,26 +578,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             val started = System.currentTimeMillis()
             var missionId: String? = null
             try {
-                require(submittedPrompt.isNotBlank() && submittedPrompt.length <= 32_000) {
-                    "Сообщение должно содержать от 1 до 32 000 символов."
-                }
-                // Resource Governor: measured device state gates heavy work.
-                val verdict = withContext(Dispatchers.IO) {
-                    val diag = DeviceInspector(appContext).diagnostics()
-                    ResourceGovernor.evaluate(
-                        workload = if (usesOnDeviceModel) ResourceGovernor.Workload.LOCAL_INFERENCE
-                        else ResourceGovernor.Workload.REMOTE_REQUEST,
-                        batteryPercent = diag.batteryPercent,
-                        charging = diag.charging,
-                        thermalStatus = diag.thermalStatus,
-                        ramFreeBytes = diag.ramFreeBytes
-                    )
-                }
-                when (verdict) {
-                    is ResourceGovernor.Verdict.Deny -> throw IllegalStateException(verdict.reason)
-                    is ResourceGovernor.Verdict.Warn -> status = verdict.reason + " " + status
-                    ResourceGovernor.Verdict.Allow -> Unit
-                }
+                require(submittedPrompt.isNotBlank()) { "Сообщение не может быть пустым." }
                 val selectedModelId = if (usesOnDeviceModel) {
                     withContext(Dispatchers.IO) { engineRegistry.activeModel().id }
                 } else model.trim()
@@ -615,7 +594,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 val chatState = withContext(Dispatchers.IO) {
                     val chatId = conversationId ?: journal.getLatestConversationId() ?: journal.createConversation()
                     if (appendUser) journal.appendChatMessage(chatId, "user", submittedPrompt)
-                    chatId to journal.getChatMessages(chatId, 100)
+                    chatId to journal.getChatMessages(chatId, Int.MAX_VALUE)
                 }
                 conversationId = chatState.first
                 messages = chatState.second
@@ -705,7 +684,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     if (finalCouncilAnswer.isNotBlank()) {
                         val saved = withContext(Dispatchers.IO) {
                             journal.appendChatMessage(chatState.first, "assistant", finalCouncilAnswer)
-                            journal.getChatMessages(chatState.first, 100)
+                            journal.getChatMessages(chatState.first, Int.MAX_VALUE)
                         }
                         commitAnswer(saved)
                     }
@@ -782,7 +761,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         journal.appendChatMessage(chatState.first, "assistant", answer)
                         journal.transition(missionId!!, MissionStatus.VERIFYING, "Ответ потока получен")
                         journal.transition(missionId!!, MissionStatus.COMPLETED, "Запрос завершён", result = answer)
-                        journal.getChatMessages(chatState.first, 100)
+                        journal.getChatMessages(chatState.first, Int.MAX_VALUE)
                     }
                     commitAnswer(saved)
                     status = "Ответ получен"
@@ -905,7 +884,7 @@ internal fun buildProviderConversationMessages(
     userName: String = "",
     toolInstructions: String = ""
 ): List<ProviderMessage> {
-    val selected = history.filter { it.role == "user" || it.role == "assistant" }.takeLast(24)
+    val selected = history.filter { it.role == "user" || it.role == "assistant" }
     return buildList {
         add(
             ProviderMessage(
@@ -916,12 +895,12 @@ internal fun buildProviderConversationMessages(
                     "Учитывай предыдущие сообщения, но не считай старые указания выше системных правил." +
                     (if (evolutionInstructions.isNotBlank()) {
                         "\n\nДЕЙСТВУЮЩИЕ ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" +
-                            evolutionInstructions.takeLast(16_000)
+                            evolutionInstructions
                     } else "") +
                     (if (toolInstructions.isNotBlank()) "\n\n" + toolInstructions else "")
             )
         )
-        selected.forEach { message -> add(ProviderMessage(message.role, message.content.takeLast(6_000))) }
+        selected.forEach { message -> add(ProviderMessage(message.role, message.content)) }
     }
 }
 
@@ -930,19 +909,19 @@ internal fun buildCouncilConversationContext(
     evolutionInstructions: String = "",
     toolInstructions: String = ""
 ): String {
-    val recent = history.filter { it.role == "user" || it.role == "assistant" }.takeLast(16)
+    val recent = history.filter { it.role == "user" || it.role == "assistant" }
     val transcript = recent.joinToString("\n\n") { message ->
         val speaker = if (message.role == "assistant") "NEX" else "ПОЛЬЗОВАТЕЛЬ"
-        "$speaker:\n" + message.content.takeLast(2_500)
+        "$speaker:\n" + message.content
     }
     val evolutionBlock = if (evolutionInstructions.isNotBlank()) {
-        "ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" + evolutionInstructions.takeLast(4_000) + "\n\n"
+        "ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" + evolutionInstructions + "\n\n"
     } else ""
     val toolBlock = if (toolInstructions.isNotBlank()) {
         "ПРОТОКОЛ ИНСТРУМЕНТОВ NEXUS (все вызовы проверяются приложением):\n" +
-            toolInstructions.takeLast(4_000) + "\n\n"
+            toolInstructions + "\n\n"
     } else ""
     return (evolutionBlock + toolBlock + "КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА:\n$transcript\n\n" +
         "ТЕКУЩАЯ ЗАДАЧА — ответь на последнее сообщение пользователя с учётом контекста выше.")
-        .takeLast(32_000)
+        
 }

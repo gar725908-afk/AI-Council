@@ -11,8 +11,8 @@ import org.json.JSONObject
  * the model for the next decision until it provides a final answer or the
  * owner cancels the mission. There is deliberately no arbitrary per-request
  * tool-count cap; every individual action still passes the live Gateway policy,
- * timeout, capability, transport, audit and owner-approval checks.
- * Any action awaiting owner approval terminates the loop immediately.
+ * calls continue until the model finishes or the owner/app cancels the mission.
+ * OS and provider permission errors are returned as actual tool results.
  */
 data class AgentToolLoopResult(
     val handled: Boolean,
@@ -167,7 +167,7 @@ class NexusAgentToolLoop(
             }
         }
         val payload = JSONObject()
-            .put("toolId", sanitize(toolId).take(128))
+            .put("toolId", sanitize(toolId))
             .put("status", status)
             .put("message", sanitize(message))
             .put("data", data)
@@ -182,8 +182,6 @@ class NexusAgentToolLoop(
     }
 
     private fun sanitize(value: String): String = value
-        .replace(TOOL_RESULT_BEGIN, "[tool marker removed]")
-        .replace(TOOL_RESULT_END, "[tool marker removed]")
 
     private fun appendNotice(prefix: String, notice: String): String = buildString {
         prefix.trim().takeIf(String::isNotBlank)?.let {

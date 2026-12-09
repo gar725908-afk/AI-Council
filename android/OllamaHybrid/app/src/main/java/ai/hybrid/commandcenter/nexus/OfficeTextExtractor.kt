@@ -18,9 +18,8 @@ object OfficeTextExtractor {
         data class Failed(val reason: String) : Result()
     }
 
-    private const val MAX_ENTRY_BYTES = 60L * 1024 * 1024
-    private const val MAX_CELLS = 200_000
 
+    @Suppress("UNUSED_PARAMETER")
     fun extractXlsx(bytes: ByteArray, maxChars: Int = MaterialTextExtractor.MAX_TEXT_CHARS): Result {
         val parts = readParts(bytes) { name ->
             name == "xl/sharedStrings.xml" || name == "xl/workbook.xml" ||
@@ -38,7 +37,7 @@ object OfficeTextExtractor {
             val sheetName = sheetNames.getOrNull(index - 1) ?: "Лист$index"
             builder.append("## ").append(sheetName).append('\n')
             cellRegex.findAll(parts.getValue(part)).forEach { match ->
-                if (cells >= MAX_CELLS || builder.length >= maxChars) return@forEach
+                Unit
                 val attributes = match.groupValues[1]
                 val ref = refAttr.find(attributes)?.groupValues?.get(1) ?: return@forEach
                 val type = typeAttr.find(attributes)?.groupValues?.get(1).orEmpty()
@@ -57,11 +56,12 @@ object OfficeTextExtractor {
         }
         if (cells == 0) return Result.Failed("В таблице нет заполненных ячеек с текстом или числами.")
         return Result.Text(
-            builder.toString().take(maxChars),
+            builder.toString(),
             "листов: ${sheetNames.size.coerceAtLeast(1)}, ячеек с данными: $cells"
         )
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun extractDocx(bytes: ByteArray, maxChars: Int = MaterialTextExtractor.MAX_TEXT_CHARS): Result {
         val parts = readParts(bytes) { it == "word/document.xml" }
             ?: return Result.Failed("Файл не является корректным DOCX (ZIP не читается).")
@@ -71,7 +71,7 @@ object OfficeTextExtractor {
             runRegex.findAll(paragraph.groupValues[1]).joinToString("") { unescape(it.groupValues[1]) }.trim()
         }.filter { it.isNotEmpty() }.toList()
         if (paragraphs.isEmpty()) return Result.Failed("В документе не найден текст (возможно, только изображения).")
-        return Result.Text(paragraphs.joinToString("\n").take(maxChars), "абзацев: ${paragraphs.size}")
+        return Result.Text(paragraphs.joinToString("\n"), "абзацев: ${paragraphs.size}")
     }
 
     private fun readParts(bytes: ByteArray, wanted: (String) -> Boolean): Map<String, String>? = try {
@@ -82,7 +82,7 @@ object OfficeTextExtractor {
             while (entry != null) {
                 sawAny = true
                 val name = entry.name
-                if (!entry.isDirectory && wanted(name) && entry.size <= MAX_ENTRY_BYTES) {
+                if (!entry.isDirectory && wanted(name)) {
                     result[name] = zip.readBytes().toString(Charsets.UTF_8)
                 }
                 zip.closeEntry()

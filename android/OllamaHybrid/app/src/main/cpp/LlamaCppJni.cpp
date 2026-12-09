@@ -178,9 +178,11 @@ static jlong finish_create(JNIEnv * env, StatePtr state, jint context_size, jint
     }
     state->vocab = llama_model_get_vocab(state->model);
     llama_context_params context_params = llama_context_default_params();
-    int32_t n_ctx = std::max(512, static_cast<int>(context_size));
     const int32_t trained = llama_model_n_ctx_train(state->model);
+    int32_t n_ctx = static_cast<int>(context_size);
+    if (n_ctx <= 0) n_ctx = trained > 0 ? trained : 4096;
     if (trained > 0) n_ctx = std::min(n_ctx, trained);
+    n_ctx = std::max(512, n_ctx);
     context_params.n_ctx = static_cast<uint32_t>(n_ctx);
     context_params.n_batch = 512;
     state->context = llama_init_from_model(state->model, context_params);
@@ -238,7 +240,7 @@ static bool has_cpu_backend(JNIEnv * env) {
 
 static llama_model_params cpu_model_params() {
     llama_model_params model_params = llama_model_default_params();
-    model_params.n_gpu_layers = 0;
+    model_params.n_gpu_layers = -1;
     return model_params;
 }
 
@@ -419,7 +421,7 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
         throw_java(env, "Запрос слишком длинный для контекста модели. Начни новый чат.");
         return;
     }
-    const int limit = std::min(std::clamp(static_cast<int>(max_tokens), 1, 2048), static_cast<int>(room));
+    const int limit = std::min(std::max(1, static_cast<int>(max_tokens)), static_cast<int>(room));
 
     llama_batch_ext * batch = llama_batch_ext_init(state->context);
     if (batch == nullptr) {
