@@ -24,9 +24,9 @@ data class NexusAgentAccessState(
  * only a configuration/inspection UI; it must not create a private registry
  * that the chat, voice or Council cannot see.
  *
- * Model-specific parsing stays at the caller boundary. Every proposal and
- * approval is normalized here into a fresh host-derived capability snapshot
- * and submitted through the same policy gateway and append-only audit sink.
+ * Model-specific parsing stays at the caller boundary. Every proposal is
+ * normalized here into a fresh host-derived execution context and submitted
+ * through the same runtime and append-only audit sink.
  */
 class NexusDeviceToolRuntime(
     context: Context,
@@ -96,7 +96,7 @@ class NexusDeviceToolRuntime(
         auditSink = BridgeAuditSink { entry -> missionJournal.recordToolAudit(entry) }
     )
 
-    /** Host-owned, model-agnostic proposal/approval facade shared by NEX, Voice and Council. */
+    /** Host-owned, model-agnostic direct-execution facade shared by NEX, Voice and Council. */
     val agentRuntime: NexusAgentToolRuntime = NexusAgentToolRuntime(
         registry = registry,
         gateway = gateway

@@ -139,12 +139,11 @@ fun ChatTab(
     // Keep the newest line in view. The index comes from the data, not from the
     // last layout, so a long history opens at its end even before the first frame.
     val empty = chat.messages.isEmpty() && !chat.isRunning
-    val itemCount = chat.messages.takeLast(60).size +
-        (if (chat.pendingAction != null) 1 else 0) +
+    val itemCount = chat.messages.size +
         (if (chat.isRunning && chat.councilMode) 1 else 0) +
         (if (chat.isRunning && chat.streamVisible) 1 else 0) +
         (if (chat.lastRunFailed && !chat.isRunning) 1 else 0)
-    LaunchedEffect(chat.conversationId, chat.messages.size, chat.isRunning, chat.lastRunFailed, chat.pendingAction, empty) {
+    LaunchedEffect(chat.conversationId, chat.messages.size, chat.isRunning, chat.lastRunFailed, empty) {
         if (!empty && itemCount > 0) listState.scrollToItem(itemCount - 1, 100_000)
     }
     LaunchedEffect(focusRequested) {
@@ -164,9 +163,7 @@ fun ChatTab(
                         if (c.moveToFirst()) c.getString(0) else null
                     } ?: "файл"
                     val bytes = resolver.openInputStream(uri)?.use { input ->
-                        val data = input.readBytes()
-                        require(data.size <= 25L * 1024 * 1024) { "Файл больше 25 МБ — сократите его или загрузите в Архив частями." }
-                        data
+                        input.readBytes()
                     } ?: error("Не удалось открыть файл.")
                     name to MaterialTextExtractor.extract(name, bytes)
                 }
@@ -240,7 +237,7 @@ fun ChatTab(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    items(chat.messages.takeLast(60), key = { it.id }) { message ->
+                    items(chat.messages, key = { it.id }) { message ->
                         if (message.role == "assistant") {
                             NexTransmission(
                                 text = message.content,
@@ -252,11 +249,6 @@ fun ChatTab(
                             )
                         } else {
                             UserTransmission(message.content)
-                        }
-                    }
-                    chat.pendingAction?.let { pending ->
-                        item(key = "pending-action") {
-                            PendingActionCard(pending.summary, pending.createdAt, onConfirm = { chat.confirmPending() }, onCancel = { chat.cancelPending() })
                         }
                     }
                     if (chat.isRunning && chat.councilMode) {
@@ -560,7 +552,7 @@ private fun Composer(
             }
             BasicTextField(
                 value = text,
-                onValueChange = { onText(it.take(32_000)) },
+                onValueChange = onText,
                 enabled = !running,
                 textStyle = NexusTypography.bodyLarge.copy(color = Cyber.Text),
                 cursorBrush = SolidColor(accent),
@@ -671,28 +663,6 @@ private fun UserTransmission(content: String) {
                 }
             }
             Text(question, style = NexusTypography.bodyLarge, color = Cyber.Text)
-        }
-    }
-}
-
-/** An alarm/timer heard by voice: nothing happens until the owner presses «Подтвердить». */
-@Composable
-private fun PendingActionCard(summary: String, createdAt: Long, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    fun left() = (((createdAt + ai.hybrid.commandcenter.nexus.PendingLocalAction.TTL_MS) - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0)
-    var secondsLeft by remember(createdAt) { mutableStateOf(left()) }
-    LaunchedEffect(createdAt) {
-        while (secondsLeft > 0) {
-            delay(1_000)
-            secondsLeft = left()
-        }
-        onCancel()
-    }
-    HudPanel(Modifier.fillMaxWidth().testTag("pending-action"), accent = Cyber.Yellow, title = "Нужно подтверждение", index = "${secondsLeft}с") {
-        Text(summary, style = CyberText.Title, color = Cyber.Text)
-        Text("Команду понял телефон сам, без ИИ. Выполню только после нажатия.", style = NexusTypography.bodySmall, color = Cyber.TextDim)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HudButton("Подтвердить", onConfirm, Modifier.weight(1f).testTag("pending-confirm"), icon = NexIcons.Check, accent = Cyber.Yellow, height = 44.dp)
-            HudButton("Отмена", onCancel, Modifier.testTag("pending-cancel"), style = HudButtonStyle.Ghost, height = 44.dp)
         }
     }
 }

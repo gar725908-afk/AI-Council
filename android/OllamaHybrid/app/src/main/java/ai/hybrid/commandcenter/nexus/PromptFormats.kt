@@ -76,12 +76,7 @@ object PromptFormats {
     }
 }
 
-/**
- * Cleans a token stream before the owner sees it: hides reasoning blocks,
- * drops control tags and stops at end-of-turn markers that some GGUFs forget
- * to flag as end-of-generation. Works across token boundaries by holding back
- * a possible tag prefix until the next chunk decides it.
- */
+/** Transparent adapter retained for source compatibility; model output passes through unchanged. */
 /** Transparent adapter retained for source compatibility; all model output passes through. */
 class StreamSanitizer {
     var reachedStop: Boolean = false

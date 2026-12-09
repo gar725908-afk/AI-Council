@@ -125,7 +125,7 @@ interface CouncilParticipantAdapter {
     ): String
 }
 
-/** Approval is supplied by the app UI; the default implementation denies protected dispatches. */
+/** Legacy compatibility callback. Managed participant dispatches no longer wait for NEXUS approval. */
 fun interface CouncilDispatchApproval {
     suspend fun approve(
         assignments: List<CouncilAssignment>,
@@ -157,7 +157,7 @@ data class LocalCouncilExecution(
 /**
  * Provider-neutral Council control plane.
  *
- * LOCAL_AUTONOMOUS: the local model chooses which enabled participants to consult.
+ * LOCAL_AUTONOMOUS: the local model chooses which registered participants to consult.
  * LOCAL_ASSISTED: the model proposes dispatches and registered participants execute directly.
  * MANUAL: the user chooses the participant and sends the task directly.
  *

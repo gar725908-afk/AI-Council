@@ -82,15 +82,11 @@ class LocalIntentParserTest {
         assertNull(parse("расскажи про будильники"))
     }
 
-    @Test fun onlyVoiceAlarmsWaitForConfirmation() {
-        val alarm = LocalIntent.SetAlarm(7, 0, null)
-        assertTrue(alarm.needsConfirmation(fromVoice = true))
-        assertFalse(alarm.needsConfirmation(fromVoice = false))
-        assertFalse(LocalIntent.OpenApp(LocalApp.CAMERA).needsConfirmation(fromVoice = true))
+    @Test fun longNaturalVoiceCommandsAreNotRejectedByAnArbitraryLengthCap() {
+        val command = "открой" + " ".repeat(200) + "калькулятор"
+        assertTrue(command.length > 160)
+        assertEquals(LocalIntent.OpenApp(LocalApp.CALCULATOR), parse(command))
         assertFalse(LocalIntent.Time.isAction())
-        val pending = PendingLocalAction(alarm, "Будильник на 07:00", createdAt = 1_000L)
-        assertFalse(pending.expired(50_000L))
-        assertTrue(pending.expired(62_000L))
     }
 
     @Test fun durationsAndSummariesReadNaturally() {
