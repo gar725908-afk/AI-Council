@@ -54,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -102,7 +101,7 @@ private fun CouncilCommandCenter(
                 val routeLabels = agents.associate { agent ->
                     agent.id to routeLabel(routingStore, agent.id)
                 }
-                val recent = journal.getRecentMissions(10)
+                val recent = journal.getRecentMissions(Int.MAX_VALUE)
                 Triple(routeLabels, recent, recent.firstOrNull()?.let { journal.getAgentResults(it.id) }.orEmpty())
             }
             routes = snapshot.first
@@ -143,10 +142,10 @@ private fun CouncilCommandCenter(
         item {
             SectionCard(title = "Оркестратор", icon = NexIcons.Waypoints, accent = NexusColors.NeonCyan) {
                 InfoLine("Исполнителей в составе", agents.size.toString())
-                InfoLine("Параллельно", "до 3 агентов")
-                InfoLine("Таймаут агента / синтеза", "120 с / 120 с")
+                InfoLine("Параллельно", "без лимита NEXUS")
+                InfoLine("Таймаут агента / синтеза", "без тайм-аута NEXUS; действуют ограничения провайдера")
                 Text(
-                    "Параметры совпадают с кодом оркестратора. Живой прогресс не рисуется — только события из журнала.",
+                    "Оркестратор не ограничивает число параллельных агентов и длительность выполнения. Живой прогресс не рисуется — только события из журнала.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary
                 )
@@ -238,8 +237,6 @@ private fun MissionCard(
                     mission.goal,
                     style = MaterialTheme.typography.titleSmall,
                     color = NexusColors.TextPrimary,
-                    maxLines = if (expanded) 4 else 2,
-                    overflow = TextOverflow.Ellipsis
                 )
                 Text(timeLabel(mission.updatedAt), style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
             }
