@@ -56,7 +56,7 @@ data class LocalCouncilProfile(
         if (mode != CouncilControlMode.MANUAL && managerModelId.isNullOrBlank()) {
             add("Для автоматического режима выберите локальную модель-координатор.")
         }
-        if (maxManagerTurns < 1) add("Заданный лимит ходов Manager должен быть положительным.")
+        // maxManagerTurns is retained as a legacy hint; it never caps execution.
         if (maxParallelParticipants < 1) add("Параллелизм должен быть положительным.")
         if (participants.any { it.id.isBlank() }) add("У каждого участника должен быть непустой ID.")
         if (participants.map { it.id }.distinct().size != participants.size) {
