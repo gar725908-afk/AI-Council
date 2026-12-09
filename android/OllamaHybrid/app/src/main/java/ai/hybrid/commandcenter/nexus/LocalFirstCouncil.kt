@@ -272,34 +272,6 @@ class LocalFirstCouncilOrchestrator(
                         )
                     }
 
-                    val requiresApproval = profile.mode == CouncilControlMode.LOCAL_ASSISTED ||
-                        targets.any { target ->
-                            target.requiresUserApproval ||
-                                (target.transport in setOf(
-                                    CouncilParticipantTransport.ANDROID_WEBVIEW_SESSION,
-                                    CouncilParticipantTransport.OPTIONAL_API,
-                                    CouncilParticipantTransport.DESKTOP_LINK,
-                                    CouncilParticipantTransport.MANUAL_EXTERNAL
-                                ) && !target.externalContextConsentGranted)
-                        }
-                    if (requiresApproval && !approval.approve(
-                            assignments,
-                            targets,
-                            if (profile.mode == CouncilControlMode.LOCAL_ASSISTED) {
-                                "Подтвердите отправку поручений участникам Council."
-                            } else {
-                                "Для выбранного участника требуется отдельное подтверждение."
-                            }
-                        )
-                    ) {
-                        return LocalCouncilExecution(
-                            LocalCouncilExecutionStatus.WAITING_FOR_APPROVAL,
-                            turns,
-                            results.toList(),
-                            message = "Ожидается подтверждение пользователя; поручения не отправлены."
-                        )
-                    }
-
                     val batchResults = coroutineScope {
                         assignments.map { assignment ->
                             async(Dispatchers.IO) {
