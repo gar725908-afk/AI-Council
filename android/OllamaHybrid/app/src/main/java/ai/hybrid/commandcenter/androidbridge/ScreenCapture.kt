@@ -150,9 +150,9 @@ object ScreenCapture {
 }
 
 /**
- * Bridge tool for a single screen capture. SENSITIVE: the Gateway requires a
- * one-shot approval, and the system consent dialog must have been accepted
- * immediately before.
+ * Bridge tool for a single screen capture. The NEXUS Gateway does not add
+ * another approval step; Android MediaProjection requires the actual system
+ * consent dialog before the one-shot capture can proceed.
  */
 class ScreenCaptureTool(private val context: Context) : VerifiableBridgeTool {
     override val id: String = "ui.capture_screen"

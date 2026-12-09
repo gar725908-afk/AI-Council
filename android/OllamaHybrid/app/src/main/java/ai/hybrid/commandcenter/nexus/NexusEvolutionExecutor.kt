@@ -66,7 +66,7 @@ class NexusEvolutionExecutor(context: Context) {
 
         require(payload.isNotBlank()) { "Пустое содержимое изменения нельзя предложить." }
         require(payload.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
-            "Изменение превышает допустимый размер 16 МБ."
+            "Изменение превышает максимально представимый размер содержимого."
         }
         validatePayload(kind, payload)
         val current = activeVersion()
@@ -266,7 +266,7 @@ class NexusEvolutionExecutor(context: Context) {
         val record = readRecord(file) ?: return false
         if (record.status != NexusEvolutionProposalStatus.PENDING) return false
         saveRecord(record.copy(status = NexusEvolutionProposalStatus.REJECTED))
-        appendAudit("PROPOSAL_REJECTED", proposalId, activeVersion(), activeVersion(), reason.take(500))
+        appendAudit("PROPOSAL_REJECTED", proposalId, activeVersion(), activeVersion(), reason)
         return true
     }
 
@@ -442,6 +442,6 @@ class NexusEvolutionExecutor(context: Context) {
             .joinToString("") { "%02x".format(it) }
 
     companion object {
-        private const val MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
+        private const val MAX_PAYLOAD_BYTES = Int.MAX_VALUE
     }
 }

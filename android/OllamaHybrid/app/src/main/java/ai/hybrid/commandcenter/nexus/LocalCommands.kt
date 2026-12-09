@@ -122,12 +122,12 @@ object LocalIntentParser {
         if (Regex("полчаса").containsMatchIn(text)) return LocalIntent.SetTimer(30 * 60)
         if (Regex("полтора\\s+час").containsMatchIn(text)) return LocalIntent.SetTimer(90 * 60)
         if (Regex("полторы\\s+минут").containsMatchIn(text)) return LocalIntent.SetTimer(90)
-        val hours = Regex("(\\d{1,2})\\s*(?:час(?:а|ов)?|ч)(?![a-zа-я])").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val minutes = Regex("(\\d{1,3})\\s*(?:минут[уы]?|мин)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val seconds = Regex("(\\d{1,4})\\s*(?:секунд[уы]?|сек)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val total = hours * 3600 + minutes * 60 + seconds
-        if (total <= 0 || total > 24 * 3600) return null
-        return LocalIntent.SetTimer(total)
+        val hours = Regex("(\\d+)\\s*(?:час(?:а|ов)?|ч)(?![a-zа-я])").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val minutes = Regex("(\\d+)\\s*(?:минут[уы]?|мин)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val seconds = Regex("(\\d+)\\s*(?:секунд[уы]?|сек)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val total = hours * 3600L + minutes * 60L + seconds
+        if (total <= 0L || total > Int.MAX_VALUE.toLong()) return null
+        return LocalIntent.SetTimer(total.toInt())
     }
 }
 

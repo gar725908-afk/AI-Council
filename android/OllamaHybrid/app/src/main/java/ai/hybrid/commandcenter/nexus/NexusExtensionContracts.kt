@@ -28,7 +28,7 @@ data class NexusExtensionManifest(
 ) {
     companion object {
         const val CURRENT_API_VERSION = 1
-        const val MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+        const val MAX_MANIFEST_BYTES = Int.MAX_VALUE
         private val ID_PATTERN = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
         private val VERSION_PATTERN = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$")
         private val ALLOWED_CAPABILITIES = setOf("open_url", "clipboard_write", "show_message")
@@ -36,7 +36,7 @@ data class NexusExtensionManifest(
 
         fun parse(json: String): NexusExtensionManifest {
             require(json.toByteArray(Charsets.UTF_8).size <= MAX_MANIFEST_BYTES) {
-                "Манифест расширения превышает 4 МБ."
+                "Манифест расширения превышает максимально представимый размер."
             }
             val root = JSONObject(json)
             val id = root.optString("id").trim()
@@ -221,7 +221,7 @@ class NexusExtensionRuntime(private val store: NexusExtensionStore) {
 
 /** .nex is a ZIP containing only manifest.json and an optional README.md. */
 object NexusExtensionPackageReader {
-    const val MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
+    const val MAX_ARCHIVE_BYTES = Long.MAX_VALUE
 
     fun readManifest(input: InputStream): String {
         val manifestBytes = ByteArrayOutputStream()
@@ -242,7 +242,7 @@ object NexusExtensionPackageReader {
                     if (count < 0) break
                     totalBytes += count.toLong()
                     require(totalBytes <= MAX_ARCHIVE_BYTES.toLong()) {
-                        "Распакованный пакет превышает 16 МБ."
+                        "Распакованный пакет превышает максимально представимый размер."
                     }
                     if (entry.name == "manifest.json") {
                         require(manifestBytes.size().toLong() + count.toLong() <=

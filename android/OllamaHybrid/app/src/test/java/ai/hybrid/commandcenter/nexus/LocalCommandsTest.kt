@@ -82,6 +82,10 @@ class LocalIntentParserTest {
         assertNull(parse("расскажи про будильники"))
     }
 
+    @Test fun timersLongerThanOneDayAreNotRejectedByNEXUS() {
+        assertEquals(LocalIntent.SetTimer(30 * 60 * 60), parse("поставь таймер на 30 часов"))
+    }
+
     @Test fun longNaturalVoiceCommandsAreNotRejectedByAnArbitraryLengthCap() {
         val command = "открой" + " ".repeat(200) + "калькулятор"
         assertTrue(command.length > 160)

@@ -117,7 +117,7 @@ fun SettingsTab(
 
             // ---- profile ----
             HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Magenta, title = "Профиль", index = "USR") {
-                HudTextField(name, { name = it.take(40) }, label = "Как к тебе обращаться", placeholder = "Имя",
+                HudTextField(name, { name = it }, label = "Как к тебе обращаться", placeholder = "Имя",
                     accent = Cyber.Magenta, onDone = { chat.saveName(name) })
                 HudButton("Сохранить имя", { chat.saveName(name) }, style = HudButtonStyle.Secondary, accent = Cyber.Magenta,
                     icon = NexIcons.Check, height = 40.dp, enabled = name.trim() != chat.userName)
@@ -252,7 +252,7 @@ private fun VoicePicker(chat: ChatController) {
             style = NexusTypography.bodySmall, color = Cyber.TextDim
         )
     } else {
-        val options = listOf<ai.hybrid.commandcenter.nexus.VoiceOption?>(null) + voices.take(8)
+        val options = listOf<ai.hybrid.commandcenter.nexus.VoiceOption?>(null) + voices
         options.forEach { voice ->
             val active = voice?.name == selected
             Row(
