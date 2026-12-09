@@ -106,15 +106,15 @@ class CouncilOrchestratorTest {
     }
 
     @Test
-    fun oneAgentTimeoutDoesNotCancelOtherAgentsOrSynthesis() = runBlocking {
+    fun slowAgentCompletesWithoutNexusExecutionTimeout() = runBlocking {
         val timeoutGateway = object : ModelGateway {
             override fun stream(request: CompletionRequest): Flow<String> = flow {
                 val system = request.messages.firstOrNull()?.content.orEmpty()
                 when {
                     system.contains("Manager и Synthesizer") -> emit("Сводный итог.")
                     system.contains("медленный исполнитель") -> {
-                        delay(2_000)
-                        emit("Слишком поздний ответ.")
+                        delay(700)
+                        emit("Полный ответ медленного агента.")
                     }
                     else -> emit("Быстрый ответ.")
                 }
@@ -128,29 +128,31 @@ class CouncilOrchestratorTest {
         val result = CouncilOrchestrator(
             gateway = timeoutGateway,
             maxParallelAgents = 2,
-            agentTimeoutMillis = 500,
-            synthesisTimeoutMillis = 2_000
+            agentTimeoutMillis = 50,
+            synthesisTimeoutMillis = 50
         ).run(
-            goal = "Проверить изоляцию тайм-аутов",
+            goal = "Проверить отсутствие искусственного тайм-аута",
             endpoint = "https://example.invalid/v1",
             model = "test-model",
             apiKey = "",
             agents = agents
         )
 
-        assertEquals(AgentRunStatus.FAILED, result.agentResults.first { it.agent.id == "slow" }.status)
+        assertEquals(AgentRunStatus.COMPLETED, result.agentResults.first { it.agent.id == "slow" }.status)
+        assertEquals("Полный ответ медленного агента.", result.agentResults.first { it.agent.id == "slow" }.output)
         assertEquals(AgentRunStatus.COMPLETED, result.agentResults.first { it.agent.id == "fast" }.status)
         assertEquals("Сводный итог.", result.synthesis)
         assertTrue(result.completed)
     }
 
     @Test
-    fun synthesisTimeoutReturnsStructuredFailure() = runBlocking {
+    fun slowSynthesisCompletesWithoutNexusExecutionTimeout() = runBlocking {
         val gateway = object : ModelGateway {
             override fun stream(request: CompletionRequest): Flow<String> = flow {
                 val system = request.messages.firstOrNull()?.content.orEmpty()
                 if (system.contains("Manager и Synthesizer")) {
-                    delay(2_000)
+                    delay(700)
+                    emit("Медленный синтез завершён полностью.")
                 } else {
                     emit("Результат агента.")
                 }
@@ -159,10 +161,10 @@ class CouncilOrchestratorTest {
 
         val result = CouncilOrchestrator(
             gateway = gateway,
-            agentTimeoutMillis = 1_000,
-            synthesisTimeoutMillis = 500
+            agentTimeoutMillis = 50,
+            synthesisTimeoutMillis = 50
         ).run(
-            goal = "Проверить тайм-аут синтеза",
+            goal = "Проверить отсутствие искусственного тайм-аута синтеза",
             endpoint = "https://example.invalid/v1",
             model = "test-model",
             apiKey = "",
@@ -171,9 +173,9 @@ class CouncilOrchestratorTest {
             )
         )
 
-        assertTrue(!result.completed)
-        assertTrue(result.synthesis == null)
-        assertTrue(result.error?.contains("Синтез превысил лимит времени") == true)
+        assertTrue(result.completed)
+        assertEquals("Медленный синтез завершён полностью.", result.synthesis)
+        assertEquals(null, result.error)
     }
 
     @Test
