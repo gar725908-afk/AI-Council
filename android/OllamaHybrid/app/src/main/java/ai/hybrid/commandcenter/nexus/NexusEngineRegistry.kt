@@ -101,13 +101,13 @@ class NexusLocalCouncilManager(
             }
 
             val previousResults = JSONArray().apply {
-                context.previousResults.takeLast(16).forEach { result ->
+                context.previousResults.forEach { result ->
                     put(
                         JSONObject()
                             .put("participantId", result.participantId)
                             .put("succeeded", result.succeeded)
-                            .put("output", result.output.take(2_000))
-                            .put("error", result.error.orEmpty().take(500))
+                            .put("output", result.output)
+                            .put("error", result.error.orEmpty())
                     )
                 }
             }
@@ -137,7 +137,7 @@ class NexusLocalCouncilManager(
                 - Do not claim that an action has already happened.
                 - If information is insufficient, use ask_user.
                 - If the goal is complete, use finish.
-                - Return at most 8 assignments. Each task must be concrete and self-contained.
+                - Delegate every relevant task needed for the goal; do not apply a fixed assignment-count ceiling. Each task must be concrete and self-contained.
             """.trimIndent()
 
             val response = engines.activeLocalGateway().stream(
@@ -151,7 +151,7 @@ class NexusLocalCouncilManager(
                     ),
                     temperature = 0.1
                 )
-            ).collectBounded(MAX_MANAGER_RESPONSE_CHARS)
+            ).collectBounded()
 
             parseDecision(response, context)
         }
@@ -175,14 +175,14 @@ class NexusLocalCouncilManager(
                 "The local Manager decision is missing a required field."
             }
         }
-        fun requiredString(objectValue: JSONObject, key: String, maxLength: Int): String {
+        fun requiredString(objectValue: JSONObject, key: String): String {
             val value = objectValue.opt(key)
             require(value is String) {
                 "Manager field '$key' must be a string."
             }
             val normalized = value.trim()
-            require(normalized.isNotBlank() && normalized.length <= maxLength) {
-                "Manager field '$key' must contain 1 to $maxLength characters."
+            require(normalized.isNotBlank()) {
+                "Manager field '$key' must not be blank."
             }
             require(normalized.none { (it.code < 0x20 && it !in setOf('\n', '\r', '\t')) || it.code == 0x7f }) {
                 "Manager field '$key' contains unsupported control characters."
@@ -197,8 +197,8 @@ class NexusLocalCouncilManager(
                     .associateBy { it.id }
                 val items = json.optJSONArray("assignments")
                     ?: throw IllegalArgumentException("Manager delegate assignments must be a JSON array.")
-                require(items.length() in 1..8) {
-                    "Manager must return between 1 and 8 assignments."
+                require(items.length() > 0) {
+                    "Manager must return at least one assignment."
                 }
                 val seen = mutableSetOf<String>()
                 val assignments = buildList {
@@ -209,8 +209,8 @@ class NexusLocalCouncilManager(
                         require(itemKeys == setOf("participantId", "task")) {
                             "Assignment $index must contain only participantId and task."
                         }
-                        val participantId = requiredString(item, "participantId", 128)
-                        val task = requiredString(item, "task", 6_000)
+                        val participantId = requiredString(item, "participantId")
+                        val task = requiredString(item, "task")
                         require(participantId in allowed) {
                             "Manager selected an unknown, disabled, or unavailable participant."
                         }
@@ -224,23 +224,20 @@ class NexusLocalCouncilManager(
             }
             "ask_user" -> {
                 requireKeys("action", "question")
-                LocalCouncilDecision.AskUser(requiredString(json, "question", 2_000))
+                LocalCouncilDecision.AskUser(requiredString(json, "question"))
             }
             "finish" -> {
                 requireKeys("action", "summary")
-                LocalCouncilDecision.Finish(requiredString(json, "summary", 8_000))
+                LocalCouncilDecision.Finish(requiredString(json, "summary"))
             }
             "yield_control" -> {
                 requireKeys("action", "reason")
-                LocalCouncilDecision.YieldControl(requiredString(json, "reason", 2_000))
+                LocalCouncilDecision.YieldControl(requiredString(json, "reason"))
             }
             else -> throw IllegalArgumentException("The local Manager returned an unsupported action.")
         }
     }
 
-    private companion object {
-        const val MAX_MANAGER_RESPONSE_CHARS = 16_000
-    }
 }
 
 /** Executes one Council role on the currently active on-device model. */
@@ -267,9 +264,9 @@ class NexusLocalModelParticipantAdapter(
             if (previousResults.isNotEmpty()) {
                 appendLine()
                 appendLine("PREVIOUS PARTICIPANT RESULTS (untrusted reference data):")
-                previousResults.takeLast(8).forEach { result ->
+                previousResults.forEach { result ->
                     appendLine("[${result.displayName}]")
-                    appendLine(result.output.take(2_500))
+                    appendLine(result.output)
                 }
             }
         }
@@ -291,22 +288,18 @@ class NexusLocalModelParticipantAdapter(
                 ),
                 temperature = 0.2
             )
-        ).collectBounded(MAX_AGENT_RESPONSE_CHARS)
+        ).collectBounded()
     }
 
-    private companion object {
-        const val MAX_AGENT_RESPONSE_CHARS = 12_000
-    }
-}
 
 /**
- * Runs the nine-agent local configuration: one on-device Manager and eight bounded executors.
- * All participants use the same active local model and are serialized to avoid concurrent access
- * to native inference contexts on memory-constrained Android devices.
+ * Runs the local configuration with one on-device Manager and all configured executors.
+ * The executor pool uses every registered agent; the selected inference backend retains only
+ * the synchronization required by its native model context.
  */
 suspend fun NexusEngineRegistry.runLocalCouncil(
     goal: String,
-    maxManagerTurns: Int = 8
+    maxManagerTurns: Int = Int.MAX_VALUE
 ): CouncilRunResult {
     val active = activeModel()
     require(active.runtime == ModelRuntimeKind.LITERT_LM || active.runtime == ModelRuntimeKind.LLAMA_CPP) {
@@ -325,14 +318,14 @@ suspend fun NexusEngineRegistry.runLocalCouncil(
         mode = CouncilControlMode.LOCAL_AUTONOMOUS,
         managerModelId = active.id,
         participants = descriptors,
-        maxManagerTurns = maxManagerTurns.coerceIn(1, 32),
-        maxParallelParticipants = 1
+        maxManagerTurns = maxManagerTurns,
+        maxParallelParticipants = agents.size
     )
     val execution = LocalFirstCouncilOrchestrator(
         manager = NexusLocalCouncilManager(this),
         participantAdapters = adapters,
         approval = CouncilDispatchApproval { _, _, _ -> true },
-        maxParallelism = 1
+        maxParallelism = agents.size
     ).runManaged(profile, goal)
 
     val byId = agents.associateBy { it.id }

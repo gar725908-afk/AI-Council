@@ -3,10 +3,9 @@ package ai.hybrid.commandcenter.androidbridge
 import kotlinx.coroutines.delay
 
 /**
- * Accessibility bridge tools. Reading visible screen content is SENSITIVE
- * because it may be disclosed to a model; tapping is SENSITIVE because it
- * changes the UI. Both require a one-shot owner approval and refuse when the
- * owner has not enabled the system Accessibility service.
+ * Accessibility bridge tools. Android's Accessibility service remains an actual
+ * system prerequisite; the model-facing runtime adds no separate NEXUS
+ * per-action confirmation gate.
  */
 class ReadScreenTool : VerifiableBridgeTool {
     override val id: String = "ui.read_screen"
@@ -51,13 +50,13 @@ class TapElementTool : VerifiableBridgeTool {
     override val risk: ActionRisk = ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.ACCESSIBILITY)
     override val agentDescription: String = "Нажимает на один видимый элемент по его точной Accessibility-подписи."
-    override val agentInputSchema: String = """{"type":"object","properties":{"target":{"type":"string","minLength":1,}},"required":["target"],"additionalProperties":false}"""
+    override val agentInputSchema: String = """{"type":"object","properties":{"target":{"type":"string","minLength":1}},"required":["target"],"additionalProperties":false}"""
     override fun validateAgentArguments(arguments: Map<String, String>): String? {
         val target = arguments["target"]
         return if (arguments.keys == setOf("target") && !target.isNullOrBlank() &&
-            target == target.trim() && true &&
+            target == target.trim() &&
             target.none { it.code < 0x20 || it.code == 0x7f }) null
-        else "ui.tap ожидает одну подпись target длиной 1–200 символов."
+        else "ui.tap ожидает непустую подпись target без управляющих символов."
     }
 
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {

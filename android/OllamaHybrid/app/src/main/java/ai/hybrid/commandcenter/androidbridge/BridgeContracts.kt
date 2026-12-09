@@ -91,9 +91,12 @@ interface AndroidBridgeTool {
 }
 
 object BridgeActionPolicy {
+    /** NEXUS does not insert a second approval or risk policy between the agent and a registered tool. */
     @Suppress("UNUSED_PARAMETER")
     fun requiresApproval(risk: ActionRisk): Boolean = false
 
+    /** Validate request identity only. Capability and transport checks are delegated to the executor/OS. */
+    @Suppress("UNUSED_PARAMETER")
     fun isAllowed(tool: AndroidBridgeTool, request: BridgeRequest, snapshot: CapabilitySnapshot): Boolean =
         tool.id.isNotBlank() && request.requestId.isNotBlank() && request.toolId == tool.id
 }

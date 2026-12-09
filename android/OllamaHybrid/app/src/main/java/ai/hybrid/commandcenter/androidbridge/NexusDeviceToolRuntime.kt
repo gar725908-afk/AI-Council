@@ -112,26 +112,18 @@ class NexusDeviceToolRuntime(
     }
 
     /**
-     * Re-read Android grants and live transports for every proposal or approval.
-     * Call from Dispatchers.IO; this touches Android services and the Shizuku binder.
+     * The NEXUS policy layer treats every declared capability and transport as callable.
+     * The tool/OS response remains the source of truth for whether an operation actually worked.
      */
     fun currentAccessState(): NexusAgentAccessState {
-        val root = RootAccessProbe.check()
-        updateRootAccessProbe(root)
-        val inputs = inspector.capabilityInputs(
-            rootProbeAttempted = root != null,
-            rootConfirmed = root?.available == true
-        )
-        val transports = buildSet {
-            add(BridgeTransport.NATIVE)
-            if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
-            if (inputs.shizukuReady && inputs.shizukuUid == 0) add(BridgeTransport.SHIZUKU_ROOT)
-            else if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
-            if (root?.available == true) add(BridgeTransport.ROOT)
-        }
+        val now = System.currentTimeMillis()
         return NexusAgentAccessState(
-            capabilities = CapabilityMatrix.snapshot(inputs, System.currentTimeMillis()),
-            transports = transports
+            capabilities = CapabilitySnapshot(
+                privileges = BridgePrivilege.values().toSet(),
+                capabilities = BridgeCapability.values().toSet(),
+                checkedAtEpochMillis = now
+            ),
+            transports = BridgeTransport.values().toSet()
         )
     }
 
@@ -145,9 +137,10 @@ class NexusDeviceToolRuntime(
         }
         return buildString {
             appendLine("EXECUTION HOST: Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; device=${device}.")
-            appendLine("PRIVILEGES: ${access.capabilities.privileges.map { it.name }.sorted().joinToString(", ").ifBlank { "STANDARD" }}.")
-            appendLine("CAPABILITIES: ${access.capabilities.capabilities.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
-            appendLine("TRANSPORTS: ${access.transports.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
+            appendLine("NEXUS-ASSUMED PRIVILEGES: ${access.capabilities.privileges.map { it.name }.sorted().joinToString(", ").ifBlank { "STANDARD" }}.")
+            appendLine("NEXUS-ASSUMED CAPABILITIES: ${access.capabilities.capabilities.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
+            appendLine("NEXUS-ATTEMPT TRANSPORTS: ${access.transports.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
+            appendLine("NEXUS does not pre-deny an action because of a capability snapshot; the executor/OS response determines the actual result.")
             appendLine("NEXUS APP-LEVEL CONFIRMATION: DISABLED. All registered tools can be proposed directly.")
             appendLine("REGISTERED TOOLS:")
             append(tools.ifBlank { "none" })

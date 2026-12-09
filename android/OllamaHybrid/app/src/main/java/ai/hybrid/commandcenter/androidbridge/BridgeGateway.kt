@@ -6,8 +6,8 @@ import kotlinx.coroutines.CancellationException
 /**
  * The single execution pipeline for bridge tools (handoff section 6.5):
  * models and screens never call a transport directly. Every request passes
- * registered-tool lookup → transport selection → execution → audit. The
- * gateway does not apply NEXUS risk approvals, capability gates or time limits.
+ * registered-tool lookup → transport selection → execution → optional postcondition → audit.
+ * The gateway does not add NEXUS risk approvals, capability gates, output caps or time limits.
  *
  * Tools that implement VerifiableBridgeTool get their postconditions checked
  * after a successful execute; the audit entry says which checks actually ran.
@@ -105,14 +105,42 @@ class BridgeGateway(
             }
         )
 
-        return if (bounded.success) {
-            val auditId = audit(request, tool, transport, initiator, "SUCCESS", bounded.message)
-            GatewayOutcome.Success(bounded, auditId)
-        } else {
+        if (!bounded.success) {
             val reason = bounded.errorCode?.let { "$it: ${bounded.message}" } ?: bounded.message
             val auditId = audit(request, tool, transport, initiator, "FAILED", reason)
-            GatewayOutcome.Failed(GatewayOutcome.Stage.EXECUTION, reason, auditId)
+            return GatewayOutcome.Failed(GatewayOutcome.Stage.EXECUTION, reason, auditId)
         }
+
+        if (tool is VerifiableBridgeTool) {
+            val verification = try {
+                tool.verify(request, bounded)
+            } catch (cancelled: CancellationException) {
+                audit(request, tool, transport, initiator, "CANCELLED", "Проверка результата отменена.")
+                throw cancelled
+            } catch (error: Exception) {
+                VerifiableBridgeTool.Verification.Failed(
+                    error.message ?: error::class.java.simpleName
+                )
+            }
+            if (verification is VerifiableBridgeTool.Verification.Failed) {
+                val auditId = audit(
+                    request, tool, transport, initiator, "VERIFY_FAILED", verification.reason
+                )
+                return GatewayOutcome.Failed(
+                    GatewayOutcome.Stage.VERIFICATION,
+                    verification.reason,
+                    auditId
+                )
+            }
+        }
+
+        val auditId = audit(
+            request, tool, transport, initiator, "SUCCESS",
+            if (tool is VerifiableBridgeTool) {
+                "${bounded.message} Постусловия проверены."
+            } else bounded.message
+        )
+        return GatewayOutcome.Success(bounded, auditId)
     }
 
     private fun denied(
