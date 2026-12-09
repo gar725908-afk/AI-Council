@@ -79,9 +79,10 @@ class UiTreeMatcherTest {
     }
 
     @Test
-    fun `render is bounded`() {
+    fun `render returns every node without a line cap`() {
         val many = (1..500).map { node("Элемент $it") }
-        assertEquals(10, UiTreeMatcher.render(many, maxLines = 10).lines().size)
+        assertEquals(500, UiTreeMatcher.render(many).lines().size)
+        assertEquals(500, UiTreeMatcher.render(many, maxLines = 10).lines().size)
     }
 }
 

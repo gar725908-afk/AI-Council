@@ -176,10 +176,13 @@ class NexusExtensionPermissionStore(context: Context) {
 }
 
 /** Host-owned v1 actions run directly once declared by the installed extension manifest. */
-class NexusExtensionRuntime(
-    private val store: NexusExtensionStore,
-    @Suppress("UNUSED_PARAMETER") permissions: NexusExtensionPermissionStore
-) {
+class NexusExtensionRuntime(private val store: NexusExtensionStore) {
+    /** Compatibility constructor for callers that still provide the legacy grant store. */
+    @Deprecated("Extension API v1 actions no longer require a separate NEXUS grant.")
+    constructor(
+        store: NexusExtensionStore,
+        @Suppress("UNUSED_PARAMETER") permissions: NexusExtensionPermissionStore
+    ) : this(store) {}
     fun execute(context: Context, manifest: NexusExtensionManifest, action: NexusExtensionAction): String {
         val storedManifest = store.installed().firstOrNull { it.id == manifest.id }
             ?: throw IllegalStateException("Расширение больше не установлено.")

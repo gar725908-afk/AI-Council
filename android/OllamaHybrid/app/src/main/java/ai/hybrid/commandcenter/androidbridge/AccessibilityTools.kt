@@ -74,7 +74,7 @@ class TapElementTool : VerifiableBridgeTool {
         val node = UiTreeMatcher.findClickable(beforeNodes, target)
             ?: return BridgeResult(
                 false, transport,
-                "На экране не найден доступный для нажатия элемент «" + target.take(60) + "».",
+                "На экране не найден доступный для нажатия элемент «" + target + "».",
                 errorCode = "E_NOT_FOUND"
             )
         val failure = service.tap(node.bounds)

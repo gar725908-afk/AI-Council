@@ -25,10 +25,10 @@ data class UiNode(
 /**
  * Accessibility transport for NEXUS Bridge (handoff section 7).
  *
- * The service does nothing on its own: it never reacts to events, never
- * records the screen and performs no action unless a Gateway-approved tool
- * asks for one. The user enables it in system settings and can revoke it
- * there at any time; `isRunning` reflects that real state.
+ * The service does nothing on its own: it never reacts to events or records
+ * the screen. A registered NEXUS Bridge tool reads the tree or dispatches a
+ * gesture on demand. Android system settings remain authoritative for whether
+ * the service is enabled; `isRunning` reflects that real state.
  */
 class NexusAccessibilityService : AccessibilityService() {
 
@@ -46,29 +46,30 @@ class NexusAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun readTree(maxNodes: Int = Int.MAX_VALUE): List<UiNode> {
         val root = rootInActiveWindow ?: return emptyList()
         val collected = ArrayList<UiNode>()
-        collect(root, 0, collected, maxNodes.coerceAtLeast(1))
+        collect(root, 0, collected)
         return collected
     }
 
-    private fun collect(node: AccessibilityNodeInfo?, depth: Int, into: MutableList<UiNode>, max: Int) {
-        if (node == null || into.size >= max) return
+    private fun collect(node: AccessibilityNodeInfo?, depth: Int, into: MutableList<UiNode>) {
+        if (node == null) return
         val bounds = Rect().also(node::getBoundsInScreen)
         into.add(
             UiNode(
                 depth = depth,
                 className = node.className?.toString()?.substringAfterLast('.').orEmpty(),
                 text = node.text?.toString().orEmpty(),
-                contentDescription = node.contentDescription?.toString().orEmpty().take(200),
+                contentDescription = node.contentDescription?.toString().orEmpty(),
                 viewId = node.viewIdResourceName.orEmpty(),
                 clickable = node.isClickable,
                 bounds = bounds
             )
         )
         for (index in 0 until node.childCount) {
-            collect(node.getChild(index), depth + 1, into, max)
+            collect(node.getChild(index), depth + 1, into)
         }
     }
 
@@ -126,10 +127,9 @@ object UiTreeMatcher {
             ?: clickable.firstOrNull { it.label.lowercase().contains(needle) }
     }
 
-    /** Compact, model-friendly rendering of the tree: only nodes that carry meaning. */
+    /** Full model-friendly rendering of every node in the accessibility tree. */
+    @Suppress("UNUSED_PARAMETER")
     fun render(nodes: List<UiNode>, maxLines: Int = Int.MAX_VALUE): String = nodes
-        .filter { it.label.isNotBlank() || it.clickable }
-        .take(maxLines.coerceAtLeast(1))
         .joinToString("\n") { node ->
             buildString {
                 repeat(node.depth) { append("  ") }

@@ -21,7 +21,7 @@ class NexusExtensionRuntimeTest {
 
         try {
             assertFalse(permissions.isGranted(manifest.id, "show_message"))
-            val result = NexusExtensionRuntime(store, permissions).execute(
+            val result = NexusExtensionRuntime(store).execute(
                 context,
                 manifest,
                 manifest.actions.single()
