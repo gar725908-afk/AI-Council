@@ -140,11 +140,11 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
             PanelCard(title = "Добавить сервер", accent = Cyan) {
                 Text(
                     "Укажите адрес MCP-сервера (Streamable HTTP). Инструменты только для чтения выполняются сразу, " +
-                        "изменяющие — после вашего подтверждения. Каждый вызов записывается в аудит.",
+                        "NEXUS не вставляет собственную очередь подтверждения; результат каждого вызова записывается в аудит.",
                     color = SecondaryText, fontSize = 11.sp
                 )
-                OutlinedTextField(value = newName, onValueChange = { newName = it.take(60) }, label = { Text("Имя") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = newUrl, onValueChange = { newUrl = it.take(2048) }, label = { Text("URL, например https://host/mcp") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Имя") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = newUrl, onValueChange = { newUrl = it }, label = { Text("URL, например https://host/mcp") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedButton(
                     onClick = {
                         val problem = store.add(newName, newUrl)
@@ -172,7 +172,7 @@ fun McpConnectorsPanel(modifier: Modifier = Modifier) {
             Surface(color = SurfaceDeep, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(server.name, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(server.url.take(80), color = SecondaryText, fontSize = 10.sp)
+                    Text(server.url, color = SecondaryText, fontSize = 10.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { discover(server) },

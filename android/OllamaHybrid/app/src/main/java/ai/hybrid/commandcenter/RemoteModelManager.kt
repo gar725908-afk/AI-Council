@@ -151,7 +151,7 @@ fun RemoteModelManager(chat: ChatController?) {
 
     OutlinedTextField(
         value = endpoint,
-        onValueChange = { endpoint = it.take(2_048) },
+        onValueChange = { endpoint = it },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         label = { Text(if (isOllama) "Адрес Ollama на компьютере" else if (isCustom) "Свой API endpoint" else "Endpoint") },
@@ -161,7 +161,7 @@ fun RemoteModelManager(chat: ChatController?) {
     if (!isOllama) {
         OutlinedTextField(
             value = apiKey,
-            onValueChange = { apiKey = it.take(16_384) },
+            onValueChange = { apiKey = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
@@ -230,13 +230,13 @@ fun RemoteModelManager(chat: ChatController?) {
     if (models.isNotEmpty()) {
         OutlinedTextField(
             value = filter,
-            onValueChange = { filter = it.take(80) },
+            onValueChange = { filter = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("Фильтр моделей · ${models.size} доступно") }
         )
         Text("Доступные модели", style = NexusTypography.bodyMedium, color = Cyber.Text)
-        val visibleModels = models.filter { filter.isBlank() || it.contains(filter.trim(), ignoreCase = true) }.take(100)
+        val visibleModels = models.filter { filter.isBlank() || it.contains(filter.trim(), ignoreCase = true) }
         visibleModels.forEach { modelId ->
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { selectedModel = modelId }.padding(vertical = 3.dp),
@@ -277,7 +277,7 @@ fun RemoteModelManager(chat: ChatController?) {
 
         OutlinedTextField(
             value = customPullTag,
-            onValueChange = { customPullTag = it.take(256) },
+            onValueChange = { customPullTag = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("Скачать по тегу Ollama") },

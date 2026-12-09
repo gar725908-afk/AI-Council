@@ -547,7 +547,7 @@ private fun Composer(
                 }
                 BasicTextField(
                     value = task,
-                    onValueChange = { task = it.take(32_000) },
+                    onValueChange = { task = it },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = NexusColors.TextPrimary),
                     cursorBrush = SolidColor(NexusColors.NeonCyan),
                     maxLines = 6,
@@ -834,7 +834,7 @@ private fun RecentOperations(deck: DeckState, onNavigate: (DeckTarget) -> Unit) 
         return
     }
     GlassCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), spacing = 0.dp) {
-        val rows = deck.missions.take(3)
+        val rows = deck.missions
         rows.forEachIndexed { index, mission ->
             val (label, color) = missionStatusLabel(mission.status)
             ListRow(
