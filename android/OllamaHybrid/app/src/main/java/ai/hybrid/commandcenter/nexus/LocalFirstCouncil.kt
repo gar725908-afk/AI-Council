@@ -304,14 +304,8 @@ class LocalFirstCouncilOrchestrator(
                         }.awaitAll()
                     }
                     results += batchResults
-                    if (turns >= profile.maxManagerTurns) {
-                        return LocalCouncilExecution(
-                            LocalCouncilExecutionStatus.MANAGER_TURN_LIMIT,
-                            turns,
-                            results.toList(),
-                            message = "Достигнут заданный владельцем лимит ходов Manager. Миссия сохранена для продолжения."
-                        )
-                    }
+                    // No NEXUS-imposed manager-turn ceiling: continue until the Manager
+                    // finishes, asks the owner, yields control, or the owner cancels the mission.
                 }
 
                 is LocalCouncilDecision.AskUser -> return LocalCouncilExecution(
