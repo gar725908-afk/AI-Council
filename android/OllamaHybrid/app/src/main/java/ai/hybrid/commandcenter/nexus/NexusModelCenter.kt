@@ -307,15 +307,18 @@ sealed interface EvolutionApproval {
 data class EvolutionActivation(val proposalId: String, val activeVersion: Long, val rollbackToVersion: Long)
 
 object NexusEvolutionPolicy {
-    fun activate(proposal: EvolutionProposal, approval: EvolutionApproval): Result<EvolutionActivation> {
+    fun activate(proposal: EvolutionProposal): Result<EvolutionActivation> {
         val errors = proposal.validationErrors()
         if (errors.isNotEmpty()) return Result.failure(IllegalArgumentException(errors.joinToString(" ")))
-        if (approval !is EvolutionApproval.Approved) {
-            val reason = (approval as EvolutionApproval.Rejected).reason.ifBlank { "Изменение отклонено пользователем." }
-            return Result.failure(IllegalStateException(reason))
-        }
         return Result.success(EvolutionActivation(proposal.id, proposal.proposedVersion, proposal.beforeVersion))
     }
+
+    /** Compatibility overload: policy validation is authoritative, not an app approval flag. */
+    @Deprecated("Evolution activation is automatic after validation.")
+    @Suppress("UNUSED_PARAMETER")
+    fun activate(proposal: EvolutionProposal, approval: EvolutionApproval): Result<EvolutionActivation> =
+        activate(proposal)
+
     /** Weight fine-tuning/replacement is never part of silent self-evolution. */
     fun allowsSilentWeightMutation(): Boolean = false
 }

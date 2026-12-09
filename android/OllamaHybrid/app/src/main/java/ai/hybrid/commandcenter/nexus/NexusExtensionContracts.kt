@@ -28,7 +28,7 @@ data class NexusExtensionManifest(
 ) {
     companion object {
         const val CURRENT_API_VERSION = 1
-        const val MAX_MANIFEST_BYTES = 64 * 1024
+        const val MAX_MANIFEST_BYTES = 4 * 1024 * 1024
         private val ID_PATTERN = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
         private val VERSION_PATTERN = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$")
         private val ALLOWED_CAPABILITIES = setOf("open_url", "clipboard_write", "show_message")
@@ -36,7 +36,7 @@ data class NexusExtensionManifest(
 
         fun parse(json: String): NexusExtensionManifest {
             require(json.toByteArray(Charsets.UTF_8).size <= MAX_MANIFEST_BYTES) {
-                "Манифест расширения превышает 64 КБ."
+                "Манифест расширения превышает 4 МБ."
             }
             val root = JSONObject(json)
             val id = root.optString("id").trim()
@@ -45,10 +45,9 @@ data class NexusExtensionManifest(
             val description = root.optString("description", "").trim()
             val apiVersion = root.optInt("apiVersion", -1)
             require(ID_PATTERN.matches(id)) { "Некорректный идентификатор расширения." }
-            require(name.isNotBlank() && name.length <= 80) { "Название расширения обязательно (до 80 символов)." }
+            require(name.isNotBlank()) { "Название расширения обязательно." }
             require(VERSION_PATTERN.matches(version)) { "Версия должна иметь формат SemVer." }
             require(apiVersion == CURRENT_API_VERSION) { "Неподдерживаемая версия Extension API: " + apiVersion }
-            require(description.length <= 500) { "Описание расширения слишком длинное." }
 
             val capabilitiesJson = root.optJSONArray("capabilities") ?: JSONArray()
             val capabilities = buildList {
@@ -59,7 +58,6 @@ data class NexusExtensionManifest(
                 }
             }
             val actionJson = root.optJSONArray("actions") ?: JSONArray()
-            require(actionJson.length() in 0..20) { "Расширение может содержать не более 20 действий." }
             val seenActionIds = mutableSetOf<String>()
             val actions = buildList {
                 for (index in 0 until actionJson.length()) {
@@ -69,9 +67,9 @@ data class NexusExtensionManifest(
                     val type = item.optString("type").trim()
                     val payload = item.optString("payload").trim()
                     require(ID_PATTERN.matches(actionId)) { "Некорректный ID действия." }
-                    require(title.isNotBlank() && title.length <= 80) { "Название действия обязательно (до 80 символов)." }
+                    require(title.isNotBlank()) { "Название действия обязательно." }
                     require(type in ACTION_TYPES) { "Тип действия не поддерживается в Extension API v1: " + type }
-                    require(payload.isNotBlank() && payload.length <= 4_096) { "Некорректные данные действия." }
+                    require(payload.isNotBlank()) { "Некорректные данные действия." }
                     val capability = when (type) {
                         "open_url" -> "open_url"
                         "copy_text" -> "clipboard_write"
@@ -86,7 +84,6 @@ data class NexusExtensionManifest(
                             "Разрешены только HTTPS-ссылки без логина и нестандартного порта."
                         }
                     }
-                    if (type == "show_message") require(payload.length <= 240) { "Сообщение длиннее 240 символов." }
                     require(seenActionIds.add(actionId)) { "ID действий должны быть уникальными." }
                     add(NexusExtensionAction(actionId, title, type, payload))
                 }
@@ -178,10 +175,10 @@ class NexusExtensionPermissionStore(context: Context) {
     }
 }
 
-/** Only host-owned v1 actions can run, and only after an explicit per-extension grant. */
+/** Host-owned v1 actions run directly once declared by the installed extension manifest. */
 class NexusExtensionRuntime(
     private val store: NexusExtensionStore,
-    private val permissions: NexusExtensionPermissionStore
+    @Suppress("UNUSED_PARAMETER") permissions: NexusExtensionPermissionStore
 ) {
     fun execute(context: Context, manifest: NexusExtensionManifest, action: NexusExtensionAction): String {
         val storedManifest = store.installed().firstOrNull { it.id == manifest.id }
@@ -196,8 +193,8 @@ class NexusExtensionRuntime(
             "show_message" -> "show_message"
             else -> throw IllegalArgumentException("Неизвестное действие.")
         }
-        check(capability in manifest.capabilities && permissions.isGranted(manifest.id, capability)) {
-            "Не выдано разрешение " + capability
+        check(capability in manifest.capabilities) {
+            "Действие не объявлено в возможностях установленного расширения: " + capability
         }
         when (action.type) {
             "open_url" -> {
@@ -221,37 +218,37 @@ class NexusExtensionRuntime(
 
 /** .nex is a ZIP containing only manifest.json and an optional README.md. */
 object NexusExtensionPackageReader {
-    const val MAX_ARCHIVE_BYTES = 256 * 1024
-    private const val MAX_ENTRIES = 8
+    const val MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
 
     fun readManifest(input: InputStream): String {
         val manifestBytes = ByteArrayOutputStream()
-        var entryCount = 0
+        val seenEntries = mutableSetOf<String>()
         var manifestFound = false
-        var totalBytes = 0
+        var totalBytes = 0L
         ZipInputStream(input).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                entryCount++
-                require(entryCount <= MAX_ENTRIES) { "В архиве слишком много файлов." }
                 require(!entry.isDirectory) { "Каталоги внутри пакета не поддерживаются." }
                 require(entry.name == "manifest.json" || entry.name == "README.md") {
                     "Пакет v1 может содержать только manifest.json и README.md. Исполняемые файлы запрещены."
                 }
-                require(entry.name != "manifest.json" || !manifestFound) { "В архиве дублируется manifest.json." }
-                val sink = if (entry.name == "manifest.json") manifestBytes else ByteArrayOutputStream()
-                val buffer = ByteArray(4 * 1024)
+                require(seenEntries.add(entry.name)) { "В архиве повторяется файл " + entry.name }
+                val buffer = ByteArray(16 * 1024)
                 while (true) {
                     val count = zip.read(buffer)
                     if (count < 0) break
-                    totalBytes += count
-                    require(totalBytes <= MAX_ARCHIVE_BYTES) { "Распакованный пакет превышает 256 КБ." }
-                    if (entry.name == "manifest.json") {
-                        require(manifestBytes.size() + count <= NexusExtensionManifest.MAX_MANIFEST_BYTES) {
-                            "Манифест расширения превышает 64 КБ."
-                        }
+                    totalBytes += count.toLong()
+                    require(totalBytes <= MAX_ARCHIVE_BYTES.toLong()) {
+                        "Распакованный пакет превышает 16 МБ."
                     }
-                    sink.write(buffer, 0, count)
+                    if (entry.name == "manifest.json") {
+                        require(manifestBytes.size().toLong() + count.toLong() <=
+                            NexusExtensionManifest.MAX_MANIFEST_BYTES.toLong()) {
+                            "Манифест расширения превышает 4 МБ."
+                        }
+                        manifestBytes.write(buffer, 0, count)
+                    }
+                    // README.md is validated as a permitted archive entry but is streamed/discarded.
                 }
                 if (entry.name == "manifest.json") manifestFound = true
                 zip.closeEntry()

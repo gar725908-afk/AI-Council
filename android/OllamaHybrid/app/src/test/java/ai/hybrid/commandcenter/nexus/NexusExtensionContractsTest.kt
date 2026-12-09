@@ -43,6 +43,36 @@ class NexusExtensionContractsTest {
         }
     }
 
+
+    @Test
+    fun acceptsLargeDeclarativeManifestsWithoutSmallActionCountOrTextCaps() {
+        val actions = org.json.JSONArray()
+        repeat(24) { index ->
+            actions.put(
+                org.json.JSONObject()
+                    .put("id", "action.$index")
+                    .put("title", "T".repeat(120))
+                    .put("type", "show_message")
+                    .put("payload", "x".repeat(512))
+            )
+        }
+        val manifestJson = org.json.JSONObject()
+            .put("id", "sample.large")
+            .put("name", "N".repeat(120))
+            .put("version", "1.0.0")
+            .put("description", "D".repeat(1_500))
+            .put("apiVersion", 1)
+            .put("capabilities", org.json.JSONArray().put("show_message"))
+            .put("actions", actions)
+            .toString()
+
+        val manifest = NexusExtensionManifest.parse(manifestJson)
+        assertEquals(24, manifest.actions.size)
+        assertEquals(1_500, manifest.description.length)
+        assertEquals(512, manifest.actions.first().payload.length)
+        assertEquals(120, manifest.actions.first().title.length)
+    }
+
     @Test
     fun serializesActionsForPersistentStore() {
         val original = NexusExtensionManifest.parse(

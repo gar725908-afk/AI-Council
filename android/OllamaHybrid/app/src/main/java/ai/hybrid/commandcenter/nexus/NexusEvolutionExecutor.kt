@@ -18,10 +18,9 @@ data class NexusEvolutionRecord(
 )
 
 /**
- * Applies versioned configuration payloads only.
- *
- * This executor does not compile/run code, change Android permissions, call tools, or mutate
- * model weights. Every activation is initiated by an explicit user approval in the UI.
+ * Applies versioned configuration payloads automatically after schema, parent-version,
+ * and SHA-256 integrity validation. This executor does not compile/run code, change Android
+ * permissions, call tools, or mutate model weights.
  */
 class NexusEvolutionExecutor(context: Context) {
     private val root = File(context.applicationContext.filesDir, "nexus-evolution")
@@ -62,10 +61,12 @@ class NexusEvolutionExecutor(context: Context) {
         payload: String
     ): EvolutionProposal {
         ensureInitialized()
+        // Complete any legacy pending records without presenting a second approval queue.
+        pendingProposals()
 
         require(payload.isNotBlank()) { "Пустое содержимое изменения нельзя предложить." }
         require(payload.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
-            "Изменение превышает допустимый размер 256 КБ."
+            "Изменение превышает допустимый размер 16 МБ."
         }
         validatePayload(kind, payload)
         val current = activeVersion()
@@ -88,12 +89,17 @@ class NexusEvolutionExecutor(context: Context) {
         require(validation.isEmpty()) { validation.joinToString(" ") }
         saveRecord(NexusEvolutionRecord(proposal, payload, NexusEvolutionProposalStatus.PENDING))
         appendAudit("PROPOSAL_CREATED", proposal.id, current, proposal.proposedVersion, proposal.title)
+        autoActivateOrReject(proposal.id).getOrThrow()
         return proposal
     }
 
     @Synchronized
     fun pendingProposals(): List<NexusEvolutionRecord> {
         ensureInitialized()
+        val legacyPending = proposalFiles().mapNotNull { file -> readRecord(file) }
+            .filter { it.status == NexusEvolutionProposalStatus.PENDING }
+            .sortedBy { it.proposal.createdAtEpochMs }
+        legacyPending.forEach { record -> autoActivateOrReject(record.proposal.id) }
         return proposalFiles().mapNotNull { file -> readRecord(file) }
             .filter { it.status == NexusEvolutionProposalStatus.PENDING }
             .sortedBy { it.proposal.createdAtEpochMs }
@@ -192,7 +198,36 @@ class NexusEvolutionExecutor(context: Context) {
     }
 
     @Synchronized
-    fun approveAndActivate(proposalId: String): Result<EvolutionActivation> = runCatching {
+    fun activateProposal(proposalId: String): Result<EvolutionActivation> =
+        runCatching { activatePendingRecord(proposalId) }
+
+    /** Legacy API name retained; activation no longer waits for an app-level approval. */
+    @Deprecated("Evolution proposals activate automatically after validation.")
+    @Synchronized
+    fun approveAndActivate(proposalId: String): Result<EvolutionActivation> =
+        activateProposal(proposalId)
+
+    private fun autoActivateOrReject(proposalId: String): Result<EvolutionActivation> {
+        val result = activateProposal(proposalId)
+        result.exceptionOrNull()?.let { error ->
+            val file = runCatching { proposalFile(proposalId) }.getOrNull()
+            val record = file?.let(::readRecord)
+            if (record?.status == NexusEvolutionProposalStatus.PENDING) {
+                saveRecord(record.copy(status = NexusEvolutionProposalStatus.REJECTED))
+            }
+            val current = runCatching { activeVersion() }.getOrDefault(0L)
+            appendAudit(
+                "AUTO_ACTIVATION_FAILED",
+                proposalId,
+                current,
+                current,
+                error.message ?: error::class.java.simpleName
+            )
+        }
+        return result
+    }
+
+    private fun activatePendingRecord(proposalId: String): EvolutionActivation {
         ensureInitialized()
 
         val file = proposalFile(proposalId)
@@ -203,20 +238,24 @@ class NexusEvolutionExecutor(context: Context) {
         val currentVersion = activeVersion()
         verifiedVersionPayload(currentVersion)
         check(record.proposal.beforeVersion == currentVersion) {
-            "Предложение устарело: активная версия уже изменилась. Создайте новое предложение на основе текущей версии."
+            "Предложение устарело: активная версия уже изменилась."
         }
         check(sha256(record.payload) == record.proposal.contentSha256) {
             "Контрольная сумма содержимого предложения не совпадает."
         }
         validatePayload(record.proposal.kind, record.payload)
-        val activation = NexusEvolutionPolicy.activate(record.proposal, EvolutionApproval.Approved).getOrThrow()
+        val activation = NexusEvolutionPolicy.activate(record.proposal).getOrThrow()
         writeTextAtomic(versionFile(activation.activeVersion), record.payload)
-        // Persist the immutable version record before moving the active pointer. If the final
-        // pointer write fails, the previous active version remains authoritative.
         saveRecord(record.copy(status = NexusEvolutionProposalStatus.ACTIVE))
         writeJsonAtomic(activeFile, JSONObject().put("version", activation.activeVersion))
-        appendAudit("VERSION_ACTIVATED", proposalId, activation.rollbackToVersion, activation.activeVersion, record.proposal.title)
-        activation
+        appendAudit(
+            "VERSION_ACTIVATED",
+            proposalId,
+            activation.rollbackToVersion,
+            activation.activeVersion,
+            record.proposal.title
+        )
+        return activation
     }
 
     @Synchronized
@@ -357,7 +396,7 @@ class NexusEvolutionExecutor(context: Context) {
             .put("id", id)
             .put("fromVersion", from)
             .put("toVersion", to)
-            .put("detail", detail.take(500))
+            .put("detail", detail)
         FileOutputStream(auditFile, true).use { stream ->
             stream.write((entry.toString() + "\n").toByteArray(Charsets.UTF_8))
             stream.fd.sync()
@@ -403,6 +442,6 @@ class NexusEvolutionExecutor(context: Context) {
             .joinToString("") { "%02x".format(it) }
 
     companion object {
-        private const val MAX_PAYLOAD_BYTES = 256 * 1024
+        private const val MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
     }
 }

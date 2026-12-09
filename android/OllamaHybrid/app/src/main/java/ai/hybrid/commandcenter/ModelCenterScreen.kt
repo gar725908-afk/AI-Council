@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import ai.hybrid.commandcenter.nexus.EvolutionChangeKind
 import ai.hybrid.commandcenter.nexus.InstalledNexusModel
 import ai.hybrid.commandcenter.nexus.NexusEvolutionExecutor
-import ai.hybrid.commandcenter.nexus.NexusEvolutionRecord
 import ai.hybrid.commandcenter.nexus.NexusModelCatalog
 import ai.hybrid.commandcenter.nexus.NexusModelDescriptor
 import ai.hybrid.commandcenter.nexus.NexusModelStorage
@@ -68,7 +67,6 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
     var tab by remember { mutableStateOf(ModelCenterTab.MODELS) }
     var installed by remember { mutableStateOf(emptyList<InstalledNexusModel>()) }
     var activeId by remember { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf(emptyList<NexusEvolutionRecord>()) }
     var versions by remember { mutableStateOf(emptyList<Long>()) }
     var activeEvolutionVersion by remember { mutableStateOf(0L) }
     var auditEvents by remember { mutableStateOf(emptyList<String>()) }
@@ -86,14 +84,13 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 Triple(
-                    Triple(storage.listInstalled(), storage.activeModel()?.id, evolution.pendingProposals()),
+                    Pair(storage.listInstalled(), storage.activeModel()?.id),
                     evolution.activeVersion(),
                     evolution.availableVersions()
                 )
             }
             installed = loaded.first.first
             activeId = loaded.first.second
-            pending = loaded.first.third
             activeEvolutionVersion = loaded.second
             versions = loaded.third
             activeModelLine = loaded.first.first.firstOrNull { it.id == loaded.first.second }?.let {
@@ -127,7 +124,7 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
             deviceProfile = hardware.first
             inferenceStatus = hardware.second.first
             inferenceAccent = hardware.second.second
-            auditEvents = withContext(Dispatchers.IO) { evolution.auditTrail().takeLast(8).reversed() }
+            auditEvents = withContext(Dispatchers.IO) { evolution.auditTrail().asReversed() }
         }
     }
 
@@ -172,9 +169,9 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
             GlassSurface(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Контролируемое саморазвитие", fontWeight = FontWeight.Bold,
+                    Text("Автономное саморазвитие", fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary)
-                    Text("Evolution создаёт версии промптов, навыков, маршрутов и конфигураций. Изменение сначала сохраняется как предложение; активация выполняется только после вашего подтверждения. Веса нейросетей и системные разрешения этим механизмом не изменяются.",
+                    Text("Evolution автоматически создаёт и активирует версии промптов, навыков, маршрутов и конфигураций после проверки схемы, родительской версии и SHA-256. Отдельная очередь подтверждений NEXUS отключена. Системные разрешения Android и веса моделей этим механизмом не изменяются.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -225,54 +222,25 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
                                 evolution.createProposal(proposalKind, proposalTitle, proposalReason, proposalPayload)
                             }
                         }.onSuccess {
-                            status = "Предложение Evolution создано. Для активации требуется отдельное подтверждение."
+                            val activeVersion = withContext(Dispatchers.IO) { evolution.activeVersion() }
+                            status = "Evolution автоматически активировал версию v$activeVersion."
                             proposalTitle = ""; proposalReason = ""; proposalPayload = ""; refresh()
-                        }.onFailure { status = it.message ?: "Не удалось создать предложение." }
+                        }.onFailure { status = it.message ?: "Не удалось активировать изменение Evolution." }
                     }
                 }, modifier = Modifier.fillMaxWidth()
             ) { Text("Создать предложение Evolution") }
 
-            Text("Ожидают подтверждения", fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary)
-            if (pending.isEmpty()) Text("Нет ожидающих предложений.", style = MaterialTheme.typography.bodySmall)
-            pending.forEach { record ->
-                GlassSurface(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(record.proposal.title, fontWeight = FontWeight.SemiBold)
-                        Text(record.proposal.kind.name + " • v" + record.proposal.beforeVersion +
-                            " → v" + record.proposal.proposedVersion, style = MaterialTheme.typography.labelSmall)
-                        Text(record.proposal.rationale, style = MaterialTheme.typography.bodySmall)
-                        Text("SHA-256: " + record.proposal.contentSha256, style = MaterialTheme.typography.labelSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                scope.launch {
-                                    status = "Проверяю целостность и активирую Evolution…"
-                                    val result = withContext(Dispatchers.IO) {
-                                        evolution.approveAndActivate(record.proposal.id)
-                                    }
-                                    result.onSuccess { status = "Evolution активировал версию " + it.activeVersion; refresh() }
-                                        .onFailure { status = it.message ?: "Активация отклонена." }
-                                }
-                            }) { Text("Применить") }
-                            TextButton(onClick = {
-                                scope.launch {
-                                    val rejected = withContext(Dispatchers.IO) {
-                                        evolution.reject(record.proposal.id, "Отклонено пользователем.")
-                                    }
-                                    if (rejected) { status = "Предложение отклонено."; refresh() }
-                                }
-                            }) { Text("Отклонить") }
-                        }
-                    }
-                }
-            }
+            Text(
+                "Изменения применяются автоматически после проверки целостности и совместимости.",
+                style = MaterialTheme.typography.bodySmall
+            )
 
             Text("Версии и откат", fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary)
             Text("Текущая версия: v" + activeEvolutionVersion,
                 style = MaterialTheme.typography.bodyMedium)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                versions.filter { it < activeEvolutionVersion }.take(6).forEach { version ->
+                versions.filter { it < activeEvolutionVersion }.forEach { version ->
                     OutlinedButton(onClick = {
                         scope.launch {
                             status = "Проверяю историю версий и выполняю откат…"
