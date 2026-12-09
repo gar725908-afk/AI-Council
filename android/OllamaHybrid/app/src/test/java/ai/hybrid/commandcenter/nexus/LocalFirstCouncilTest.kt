@@ -263,7 +263,8 @@ class LocalFirstCouncilTest {
         val profile = LocalCouncilProfile(
             mode = CouncilControlMode.LOCAL_AUTONOMOUS,
             managerModelId = "local",
-            participants = listOf(participant)
+            participants = listOf(participant),
+            maxManagerTurns = 1
         )
         val result = LocalFirstCouncilOrchestrator(
             manager,
