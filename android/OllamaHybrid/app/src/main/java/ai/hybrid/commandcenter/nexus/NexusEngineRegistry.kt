@@ -198,7 +198,6 @@ class NexusLocalCouncilManager(
                 require(items.length() > 0) {
                     "Manager must return at least one assignment."
                 }
-                val seen = mutableSetOf<String>()
                 val assignments = buildList {
                     for (index in 0 until items.length()) {
                         val item = items.optJSONObject(index)
@@ -211,9 +210,6 @@ class NexusLocalCouncilManager(
                         val task = requiredString(item, "task")
                         require(participantId in allowed) {
                             "Manager selected an unknown, disabled, or unavailable participant."
-                        }
-                        require(seen.add(participantId)) {
-                            "Manager returned duplicate assignments for participant $participantId."
                         }
                         add(CouncilAssignment(participantId, task))
                     }

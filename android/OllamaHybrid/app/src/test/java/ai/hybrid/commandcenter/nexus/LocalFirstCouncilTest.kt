@@ -311,6 +311,42 @@ class LocalFirstCouncilTest {
         assertEquals(listOf("First task", "Second task"), adapter.tasks)
     }
 
+    @Test
+    fun managerMayAssignSeveralTasksToTheSameRegisteredParticipant() = runBlocking {
+        val participant = CouncilParticipantDescriptor(
+            "agent", "Agent", CouncilParticipantTransport.ON_DEVICE_LOCAL_MODEL
+        )
+        val adapter = RecordingAdapter(participant)
+        val manager = QueueManager(
+            "local",
+            listOf(
+                LocalCouncilDecision.Delegate(
+                    listOf(
+                        CouncilAssignment("agent", "First independent task"),
+                        CouncilAssignment("agent", "Second independent task")
+                    )
+                ),
+                LocalCouncilDecision.Finish("Both tasks completed")
+            )
+        )
+        val profile = LocalCouncilProfile(
+            mode = CouncilControlMode.LOCAL_AUTONOMOUS,
+            managerModelId = "local",
+            participants = listOf(participant),
+            maxManagerTurns = 0,
+            maxParallelParticipants = 0
+        )
+        val result = LocalFirstCouncilOrchestrator(
+            manager,
+            listOf(adapter),
+            CouncilDispatchApproval { _, _, _ -> false }
+        ).runManaged(profile, "Run both tasks")
+
+        assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
+        assertEquals(2, result.results.size)
+        assertEquals(listOf("First independent task", "Second independent task"), adapter.tasks)
+    }
+
     private class QueueManager(
         modelId: String,
         private val decisions: List<LocalCouncilDecision>,

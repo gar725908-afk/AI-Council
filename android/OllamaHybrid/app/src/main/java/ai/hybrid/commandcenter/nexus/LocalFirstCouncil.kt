@@ -57,8 +57,6 @@ data class LocalCouncilProfile(
         if (mode != CouncilControlMode.MANUAL && managerModelId.isNullOrBlank()) {
             add("Для автоматического режима выберите локальную модель-координатор.")
         }
-        // maxManagerTurns is retained as a legacy hint; it never caps execution.
-        if (maxParallelParticipants < 1) add("Параллелизм должен быть положительным.")
         if (participants.any { it.id.isBlank() }) add("У каждого участника должен быть непустой ID.")
         if (participants.map { it.id }.distinct().size != participants.size) {
             add("ID участников должны быть уникальными.")
@@ -245,10 +243,7 @@ class LocalFirstCouncilOrchestrator(
             when (decision) {
                 is LocalCouncilDecision.Delegate -> {
                     val assignments = decision.assignments
-                    if (assignments.isEmpty() ||
-                        assignments.any { it.task.isBlank() } ||
-                        assignments.map { it.participantId }.distinct().size != assignments.size
-                    ) {
+                    if (assignments.isEmpty() || assignments.any { it.task.isBlank() }) {
                         return LocalCouncilExecution(
                             LocalCouncilExecutionStatus.FAILED,
                             turns,
