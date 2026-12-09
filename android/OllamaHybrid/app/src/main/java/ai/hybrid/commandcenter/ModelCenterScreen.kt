@@ -228,7 +228,7 @@ fun ModelCenterScreen(modifier: Modifier = Modifier, chat: ChatController? = nul
                         }.onFailure { status = it.message ?: "Не удалось активировать изменение Evolution." }
                     }
                 }, modifier = Modifier.fillMaxWidth()
-            ) { Text("Создать предложение Evolution") }
+            ) { Text("Создать и активировать изменение") }
 
             Text(
                 "Изменения применяются автоматически после проверки целостности и совместимости.",

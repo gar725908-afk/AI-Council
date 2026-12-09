@@ -53,8 +53,8 @@ class NexusAgentToolLoop(
         var toolCalls = 0
 
         while (true) {
-            // Count attempted proposals too: malformed/denied/failed actions must not
-            // allow the model to evade the per-request budget.
+            // Count every attempted proposal, including denied and failed executions,
+            // so the returned audit summary reflects the actual number of attempts.
             toolCalls++
             val submission = try {
                 proposeTool(parsed.proposal, origin)
