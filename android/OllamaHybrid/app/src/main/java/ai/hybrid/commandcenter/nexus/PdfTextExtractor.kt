@@ -36,7 +36,7 @@ object PdfTextExtractor {
             val text = try {
                 stripper.getText(doc)
             } catch (error: Exception) {
-                return Result.Failed("Текстовый слой не прочитан: " + (error.message ?: error.javaClass.simpleName).take(120))
+                return Result.Failed("Текстовый слой не прочитан: " + (error.message ?: error.javaClass.simpleName))
             }
             if (text.isBlank()) {
                 return Result.Failed(

@@ -9,7 +9,7 @@ import android.content.Context
 /**
  * GitHub as bridge tools, so the on-device Council can work the way a human
  * engineer does — read the failing source, then propose a fix — while every
- * call still passes through the Gateway with approvals and audit.
+ * call passes through the shared Agent Runtime and records its actual result.
  *
  * Reading is READ_ONLY. Proposing a fix is SENSITIVE and can only ever
  * create a branch and a pull request: the default branch is never written
@@ -114,7 +114,7 @@ class GitHubProposeFixTool(private val context: Context) : VerifiableBridgeTool 
         val body = request.arguments["body"].orEmpty()
 
         if (!GitHubPaths.isSafe(path)) {
-            return BridgeResult(false, transport, "Недопустимый путь: " + path.take(60), errorCode = "E_BAD_PATH")
+            return BridgeResult(false, transport, "Недопустимый путь: " + path, errorCode = "E_BAD_PATH")
         }
         if (sha.isEmpty()) {
             return BridgeResult(false, transport, "Нет sha исходного файла — сначала прочитайте файл.", errorCode = "E_NO_BASE")

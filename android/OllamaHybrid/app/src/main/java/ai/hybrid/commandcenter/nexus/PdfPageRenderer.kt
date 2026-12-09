@@ -21,7 +21,7 @@ object PdfPageRenderer {
         renderer.use { doc ->
             if (pageIndex !in 0 until doc.pageCount) return null
             doc.openPage(pageIndex).use { page ->
-                val width = targetWidthPx.coerceIn(200, 2400)
+                val width = targetWidthPx.coerceAtLeast(1)
                 val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(Color.WHITE)

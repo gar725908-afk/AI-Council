@@ -15,8 +15,6 @@ object PdfOperations {
         data class Failed(val reason: String) : Result()
     }
 
-    private const val MAX_PAGES = 2_000
-
     /** 1-based inclusive page range into a new document. */
     fun extractPages(source: ByteArray, fromPage: Int, toPage: Int): Result {
         val document = load(source) ?: return Result.Failed("Исходный PDF не открывается.")
@@ -26,7 +24,6 @@ object PdfOperations {
             if (fromPage < 1 || toPage < fromPage || toPage > total) {
                 return Result.Failed("Диапазон страниц $fromPage–$toPage вне документа (всего $total).")
             }
-            if (toPage - fromPage + 1 > MAX_PAGES) return Result.Failed("Слишком большой диапазон.")
             val target = PDDocument()
             try {
                 for (index in (fromPage - 1) until toPage) {
@@ -51,7 +48,6 @@ object PdfOperations {
                 opened += doc
                 if (doc.isEncrypted) return Result.Failed("PDF №${index + 1} зашифрован — объединение недоступно.")
                 for (page in 0 until doc.numberOfPages) {
-                    if (pages >= MAX_PAGES) return Result.Failed("Превышен лимит страниц объединения.")
                     target.importPage(doc.getPage(page))
                     pages++
                 }
