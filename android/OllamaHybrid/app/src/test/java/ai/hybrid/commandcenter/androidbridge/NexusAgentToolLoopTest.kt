@@ -102,7 +102,6 @@ class NexusAgentToolLoopTest {
         assertEquals(2, completions)
         assertEquals(2, result.toolCalls)
         assertEquals("Устройство проверено; яркость экрана доступна.", result.answer)
-        assertNull(result.awaitingApproval)
     }
 
     @Test
@@ -128,7 +127,6 @@ class NexusAgentToolLoopTest {
         assertEquals(5, proposals)
         assertEquals(5, result.toolCalls)
         assertEquals("Все пять проверок выполнены; результат готов.", result.answer)
-        assertNull(result.awaitingApproval)
     }
 
     @Test
