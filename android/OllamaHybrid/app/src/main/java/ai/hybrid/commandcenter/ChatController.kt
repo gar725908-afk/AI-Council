@@ -73,7 +73,7 @@ object NexusProfile {
 
     fun saveName(context: Context, name: String) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("name", name.trim().take(40).filter { it.code >= 0x20 }).apply()
+            .putString("name", name.trim().filter { it.code >= 0x20 }).apply()
     }
 
     /** True once the setup wizard has been shown automatically (first launch only). */
@@ -367,15 +367,15 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
     }
 
     fun saveModelOverride(agentId: String, value: String) {
-        val bounded = value.take(200).filter { ch -> ch.code >= 0x20 && ch.code != 0x7f }
-        agentModelOverrides = agentModelOverrides + (agentId to bounded)
-        routingStore.saveModelOverride(agentId, bounded)
+        val fullValue = value.filter { ch -> ch.code >= 0x20 && ch.code != 0x7f }
+        agentModelOverrides = agentModelOverrides + (agentId to fullValue)
+        routingStore.saveModelOverride(agentId, fullValue)
     }
 
     // ---- conversation ----
 
     suspend fun conversations(): List<ChatConversationRecord> =
-        withContext(Dispatchers.IO) { journal.getRecentConversations(40) }
+        withContext(Dispatchers.IO) { journal.getRecentConversations(Int.MAX_VALUE) }
 
     fun newChat() {
         if (isRunning) return
@@ -585,7 +585,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             useOnDeviceModel = usesOnDeviceModel,
                             onAgentEvent = { event ->
                                 liveAgentEvents = liveAgentEvents + (event.agentId to event)
-                                agentEventLog = (agentEventLog + event).takeLast(40)
+                                agentEventLog = agentEventLog + event
                             }
                         )
                     )

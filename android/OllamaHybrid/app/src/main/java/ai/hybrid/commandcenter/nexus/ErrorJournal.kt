@@ -46,17 +46,14 @@ class ErrorJournal(context: Context) : SQLiteOpenHelper(
             "INSERT INTO errors (kind, summary, details, app_version, android_release, device, occurred_at) " +
                 "VALUES (?,?,?,?,?,?,?)",
             arrayOf(
-                kind.take(40),
-                ErrorReport.redact(summary).take(300),
-                ErrorReport.redact(details).take(MAX_DETAILS_CHARS),
-                appVersion.take(40),
+                kind,
+                ErrorReport.redact(summary),
+                ErrorReport.redact(details),
+                appVersion,
                 Build.VERSION.RELEASE.orEmpty() + " (API " + Build.VERSION.SDK_INT + ")",
-                (Build.MANUFACTURER + " " + Build.MODEL).take(80),
+                (Build.MANUFACTURER + " " + Build.MODEL),
                 System.currentTimeMillis()
             )
-        )
-        writableDatabase.execSQL(
-            "DELETE FROM errors WHERE id NOT IN (SELECT id FROM errors ORDER BY occurred_at DESC, id DESC LIMIT $MAX_ROWS)"
         )
     }
 
@@ -70,11 +67,11 @@ class ErrorJournal(context: Context) : SQLiteOpenHelper(
         )
     }
 
-    fun recent(limit: Int = 50): List<ErrorEntry> =
+    fun recent(limit: Int = Int.MAX_VALUE): List<ErrorEntry> =
         readableDatabase.rawQuery(
             "SELECT id, kind, summary, details, app_version, android_release, device, occurred_at " +
                 "FROM errors ORDER BY occurred_at DESC, id DESC LIMIT ?",
-            arrayOf(limit.coerceIn(1, 500).toString())
+            arrayOf(limit.coerceAtLeast(0).toString())
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
@@ -102,10 +99,7 @@ class ErrorJournal(context: Context) : SQLiteOpenHelper(
         writableDatabase.execSQL("DELETE FROM errors")
     }
 
-    private companion object {
-        const val MAX_ROWS = 300
-        const val MAX_DETAILS_CHARS = 20_000
-    }
+
 }
 
 /** Builds the report text and the GitHub issue link. Pure, so it is fully tested. */

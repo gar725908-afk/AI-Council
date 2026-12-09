@@ -128,6 +128,17 @@ class ErrorJournalTest {
     }
 
     @Test
+    fun `journal preserves large stack traces and more than 300 entries`() {
+        val j = journal()
+        val fullTrace = "stack-frame-".repeat(2_500)
+        j.record("crash", "large error", fullTrace, "1.0")
+        assertEquals(fullTrace, j.recent().single().details)
+
+        repeat(320) { index -> j.record("crash", "entry-$index", "trace-$index", "1.0") }
+        assertEquals(321, j.recent(Int.MAX_VALUE).size)
+    }
+
+    @Test
     fun `journal can be cleared by the user`() {
         val j = journal()
         j.record("tool", "x", "y", "1.0")
