@@ -153,7 +153,9 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         val config = ConversationConfig(
             systemInstruction = Contents.of(systemText),
             initialMessages = initial,
-            samplerConfig = SamplerConfig(topK = 40, topP = 0.9, temperature = request.temperature)
+            // Do not truncate the token distribution at the NEXUS layer.
+            // LiteRT-LM requires a positive topK; Int.MAX_VALUE exceeds any practical model vocabulary.
+            samplerConfig = SamplerConfig(topK = Int.MAX_VALUE, topP = 1.0, temperature = request.temperature)
         )
         conversation = checkNotNull(engine).createConversation(config)
     }
