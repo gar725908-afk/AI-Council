@@ -19,10 +19,10 @@ class BrowserTabsTest {
     }
 
     @Test
-    fun `open adds and selects a new tab up to the limit`() {
+    fun `open adds and selects tabs without a fixed count cap`() {
         var tabs = BrowserTabs()
-        repeat(20) { tabs = tabs.open() }
-        assertEquals(BrowserTabs.MAX_TABS, tabs.tabs.size)
+        repeat(500) { tabs = tabs.open() }
+        assertEquals(501, tabs.tabs.size)
         assertEquals(tabs.tabs.last().id, tabs.selectedId)
     }
 

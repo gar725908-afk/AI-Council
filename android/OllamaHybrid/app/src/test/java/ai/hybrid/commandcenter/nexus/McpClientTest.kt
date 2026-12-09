@@ -39,8 +39,11 @@ class McpProtocolTest {
                 {"name":""}
             ]}}"""
         )
+        val longToolName = "remote_tool_" + "x".repeat(140)
+        json.getJSONObject("result").getJSONArray("tools")
+            .put(JSONObject().put("name", longToolName))
         val tools = McpProtocol.parseTools(json)
-        assertEquals(listOf("read_file", "write_file"), tools.map { it.name })
+        assertEquals(listOf("read_file", "write_file", longToolName), tools.map { it.name })
         assertTrue(tools[0].readOnlyHint)
         assertTrue(!tools[1].readOnlyHint)
     }

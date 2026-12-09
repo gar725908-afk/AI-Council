@@ -35,6 +35,12 @@ class BrowserUrlPolicyTest {
     }
 
     @Test
+    fun `long http urls are not truncated by NEXUS`() {
+        val url = "https://example.com/" + "a".repeat(3_000)
+        assertEquals(url, BrowserUrlPolicy.normalize(url))
+    }
+
+    @Test
     fun `localhost gets plain http`() {
         assertEquals("http://localhost:8080", BrowserUrlPolicy.normalize("localhost:8080"))
     }

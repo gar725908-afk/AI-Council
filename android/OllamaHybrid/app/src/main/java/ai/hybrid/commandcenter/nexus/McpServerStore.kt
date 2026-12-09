@@ -23,11 +23,11 @@ class McpServerStore(context: Context) {
 
     /** Returns a reason when the server cannot be added. */
     fun add(name: String, url: String): String? {
-        val cleanName = name.trim().take(60)
+        val cleanName = name.trim()
         val cleanUrl = url.trim()
         if (cleanName.isEmpty()) return "Укажите имя сервера."
         if (!(cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://"))) return "URL должен начинаться с https:// (или http:// для локальной сети)."
-        if (cleanUrl.length > 2048 || cleanUrl.any { it.code < 0x20 || it == ' ' }) return "Некорректный URL."
+        if (cleanUrl.any { it.code < 0x20 || it == ' ' }) return "Некорректный URL."
         val current = list()
         if (current.any { it.name.equals(cleanName, ignoreCase = true) }) return "Сервер с таким именем уже есть."
         save(current + McpServer(cleanName, cleanUrl))

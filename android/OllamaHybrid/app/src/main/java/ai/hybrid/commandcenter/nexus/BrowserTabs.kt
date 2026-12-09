@@ -16,7 +16,6 @@ data class BrowserTabs(
     val selected: BrowserTab get() = tabs.first { it.id == selectedId }
 
     fun open(): BrowserTabs {
-        if (tabs.size >= MAX_TABS) return this
         val tab = BrowserTab()
         return copy(tabs = tabs + tab, selectedId = tab.id)
     }
@@ -38,7 +37,4 @@ data class BrowserTabs(
         }
     )
 
-    companion object {
-        const val MAX_TABS = 12
-    }
 }

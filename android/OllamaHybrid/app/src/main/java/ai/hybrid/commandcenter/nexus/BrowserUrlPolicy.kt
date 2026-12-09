@@ -11,7 +11,7 @@ object BrowserUrlPolicy {
 
     fun normalize(input: String): String? {
         val trimmed = input.trim()
-        if (trimmed.isEmpty() || trimmed.length > 2048) return null
+        if (trimmed.isEmpty()) return null
         if (trimmed.any { it.code < 0x20 || it == ' ' }) return null
         val lower = trimmed.lowercase()
         return when {
@@ -33,5 +33,5 @@ object BrowserUrlPolicy {
     }
 
     fun displayHost(url: String): String =
-        url.substringAfter("://", url).substringBefore('/').take(80)
+        url.substringAfter("://", url).substringBefore('/')
 }

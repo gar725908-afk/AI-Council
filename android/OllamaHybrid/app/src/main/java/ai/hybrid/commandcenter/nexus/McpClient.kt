@@ -79,7 +79,7 @@ object McpProtocol {
             for (index in 0 until tools.length()) {
                 val tool = tools.optJSONObject(index) ?: continue
                 val name = tool.optString("name").trim()
-                if (name.isEmpty() || name.length > 128) continue
+                if (name.isEmpty()) continue
                 add(
                     McpTool(
                         name = name,
