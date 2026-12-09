@@ -73,7 +73,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `missing capability in snapshot does not add a Nexus execution block` = runBlocking {
+    fun `missing capability in snapshot does not add a Nexus execution block`() = runBlocking {
         val sink = RecordingSink()
         val outcome = gateway(sink, FakeTool()).execute(
             BridgeRequest("req-1", "test.readonly"),
@@ -83,7 +83,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `sensitive tool without approval is attempted directly` = runBlocking {
+    fun `sensitive tool without approval is attempted directly`() = runBlocking {
         val sink = RecordingSink()
         val tool = FakeTool(id = "test.sensitive", risk = ActionRisk.SENSITIVE)
         val outcome = gateway(sink, tool).execute(
@@ -107,7 +107,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `expired grant metadata does not block an attempted operation` = runBlocking {
+    fun `expired grant metadata does not block an attempted operation`() = runBlocking {
         val sink = RecordingSink()
         val tool = FakeTool(id = "test.sensitive", risk = ActionRisk.SENSITIVE)
         val staleGrant = ApprovalGrant(
@@ -121,7 +121,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `grant bound to another request is ignored by direct execution` = runBlocking {
+    fun `grant bound to another request is ignored by direct execution`() = runBlocking {
         val sink = RecordingSink()
         val tool = FakeTool(id = "test.sensitive", risk = ActionRisk.SENSITIVE)
         val foreignGrant = ApprovalGrant("other-request", "test.sensitive", System.currentTimeMillis())
@@ -133,7 +133,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `a different host transport does not cause a NEXUS pre-denial` = runBlocking {
+    fun `a different host transport does not cause a NEXUS pre-denial`() = runBlocking {
         val sink = RecordingSink()
         val outcome = gateway(sink, FakeTool()).execute(
             BridgeRequest("req-1", "test.readonly"),
@@ -144,7 +144,7 @@ class BridgeGatewayTest {
     }
 
     @Test
-    fun `slow tool is not cut off by a Nexus execution timeout` = runBlocking {
+    fun `slow tool is not cut off by a Nexus execution timeout`() = runBlocking {
         val sink = RecordingSink()
         val slow = FakeTool(behavior = { _, transport ->
             delay(50)
