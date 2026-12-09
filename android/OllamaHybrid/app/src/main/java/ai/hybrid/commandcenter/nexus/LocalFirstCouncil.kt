@@ -47,10 +47,10 @@ data class LocalCouncilProfile(
     val participants: List<CouncilParticipantDescriptor>,
     val maxManagerTurns: Int = Int.MAX_VALUE,
     val maxParallelParticipants: Int = Int.MAX_VALUE,
-    /** Paid/API-backed participants are opt-in and disabled by default. */
-    val allowOptionalApiParticipants: Boolean = false,
-    /** Desktop execution is a future transport and remains disabled until paired explicitly. */
-    val allowDesktopLink: Boolean = false
+    /** API-backed participants are available when an executor is registered. */
+    val allowOptionalApiParticipants: Boolean = true,
+    /** Desktop Link is available when its transport is registered and paired. */
+    val allowDesktopLink: Boolean = true
 ) {
     fun validationErrors(): List<String> = buildList {
         if (mode != CouncilControlMode.MANUAL && managerModelId.isNullOrBlank()) {
@@ -62,18 +62,7 @@ data class LocalCouncilProfile(
         if (participants.map { it.id }.distinct().size != participants.size) {
             add("ID участников должны быть уникальными.")
         }
-        if (!allowOptionalApiParticipants && participants.any {
-                it.enabled && it.transport == CouncilParticipantTransport.OPTIONAL_API
-            }
-        ) {
-            add("API-участники отключены политикой. Включите их отдельно, если действительно хотите их использовать.")
-        }
-        if (!allowDesktopLink && participants.any {
-                it.enabled && it.transport == CouncilParticipantTransport.DESKTOP_LINK
-            }
-        ) {
-            add("Desktop Link пока отключён. Подключение ПК будет добавлено отдельным этапом.")
-        }
+
     }
 }
 
