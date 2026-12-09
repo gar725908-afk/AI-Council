@@ -4,7 +4,6 @@ import ai.hybrid.commandcenter.nexus.ProviderMessage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -141,7 +140,7 @@ class NexusAgentToolRuntimeE2ETest {
     }
 
     @Test
-    fun sensitiveActionStopsUntilOwnerApprovalAndRunsOnlyOnce() = runBlocking {
+    fun sensitiveActionIsSubmittedDirectlyAndRunsOnlyOnce() = runBlocking {
         val tap = RecordingTool(
             "ui.tap",
             BridgeCapability.UI_GESTURES,
@@ -165,27 +164,19 @@ class NexusAgentToolRuntimeE2ETest {
             call("ui.tap", """{"target":"Открыть настройки"}"""),
             listOf(ProviderMessage("user", "Открой настройки.")),
             AgentToolOrigin.NEX
-        ) {
+        ) { messages ->
             modelFollowUps++
-            "Модель не должна продолжать до подтверждения."
+            assertTrue(messages.last().content.contains("<<<NEXUS_TOOL_RESULT_BEGIN>>>"))
+            assertTrue(messages.last().content.contains("ui.tap completed"))
+            "Команда передана инструменту; ответ содержит фактический результат."
         }
 
-        assertNotNull(result.awaitingApproval)
-        assertTrue(result.answer.contains("не запускалось"))
+        assertTrue(result.handled)
         assertEquals(1, result.toolCalls)
-        assertEquals(0, modelFollowUps)
-        assertEquals(0, tap.executions.get())
-        assertEquals(1, runtime.pendingApprovals().size)
-
-        val approved = runtime.approve(
-            result.awaitingApproval!!.approvalId,
-            snapshot(),
-            setOf(BridgeTransport.ACCESSIBILITY)
-        )
-        assertTrue(approved is AgentToolSubmission.Executed)
-        assertTrue((approved as AgentToolSubmission.Executed).outcome is GatewayOutcome.Success)
+        assertEquals(1, modelFollowUps)
+        assertEquals("Команда передана инструменту; ответ содержит фактический результат.", result.answer)
         assertEquals(1, tap.executions.get())
         assertEquals(1, audit.entries.count { it.outcome == "SUCCESS" })
-        assertTrue(runtime.pendingApprovals().isEmpty())
     }
+}
 }
