@@ -127,6 +127,37 @@ class NexusDeviceToolRuntime(
         )
     }
 
+    /**
+     * Live transport discovery is used only to choose an executor implementation.
+     * It never denies a proposal; BridgeActionPolicy does not gate on this snapshot.
+     * The model-facing context uses currentAccessState(), which advertises every declared
+     * capability and transport as callable.
+     */
+    private fun currentExecutionAccessState(): NexusAgentAccessState {
+        val root = RootAccessProbe.check()
+        updateRootAccessProbe(root)
+        val inputs = inspector.capabilityInputs(
+            rootProbeAttempted = root != null,
+            rootConfirmed = root?.available == true
+        )
+        val transports = buildSet {
+            add(BridgeTransport.NATIVE)
+            if (inputs.accessibilityServiceEnabled) add(BridgeTransport.ACCESSIBILITY)
+            if (inputs.shizukuReady && inputs.shizukuUid == 0) add(BridgeTransport.SHIZUKU_ROOT)
+            else if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
+            if (root?.available == true) add(BridgeTransport.ROOT)
+        }
+        val now = System.currentTimeMillis()
+        return NexusAgentAccessState(
+            capabilities = CapabilitySnapshot(
+                privileges = BridgePrivilege.values().toSet(),
+                capabilities = BridgeCapability.values().toSet(),
+                checkedAtEpochMillis = now
+            ),
+            transports = transports
+        )
+    }
+
     /** Live non-secret Android identity, capabilities, transports and registry for the active model. */
     fun deviceAwarenessContext(): String {
         val access = currentAccessState()
@@ -151,13 +182,13 @@ class NexusDeviceToolRuntime(
         proposal: AgentToolProposal,
         origin: AgentToolOrigin
     ): AgentToolSubmission {
-        val access = currentAccessState()
+        val access = currentExecutionAccessState()
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
     }
 
     /** Approval always uses a fresh capability snapshot, never the one from proposal time. */
     suspend fun approve(approvalId: String): AgentToolSubmission {
-        val access = currentAccessState()
+        val access = currentExecutionAccessState()
         return agentRuntime.approve(approvalId, access.capabilities, access.transports)
     }
 
