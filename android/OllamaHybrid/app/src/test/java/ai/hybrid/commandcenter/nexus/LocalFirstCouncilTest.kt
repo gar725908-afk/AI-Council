@@ -274,6 +274,7 @@ class LocalFirstCouncilTest {
         assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
         assertEquals(34, result.managerTurns)
         assertEquals(33, result.results.size)
+        assertEquals(Int.MAX_VALUE, manager.contexts.first().maxManagerTurns)
     }
 
     @Test
