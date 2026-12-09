@@ -172,7 +172,6 @@ class LocalFirstCouncilOrchestrator(
     maxParallelism: Int = Int.MAX_VALUE
 ) {
     private val adapters = participantAdapters.associateBy { it.descriptor.id }
-    private val configuredMaxParallelism = maxParallelism.coerceAtLeast(1)
 
     suspend fun runManaged(
         profile: LocalCouncilProfile,
@@ -218,9 +217,7 @@ class LocalFirstCouncilOrchestrator(
         }
 
         val results = mutableListOf<CouncilParticipantResult>()
-        val missionParallelism = Semaphore(
-            minOf(configuredMaxParallelism, profile.maxParallelParticipants, adapters.size.coerceAtLeast(1))
-        )
+        val missionParallelism = Semaphore(adapters.size.coerceAtLeast(1))
         var turns = 0
         while (true) {
             val decision = try {
@@ -370,12 +367,6 @@ class LocalFirstCouncilOrchestrator(
                 LocalCouncilExecutionStatus.NO_AVAILABLE_PARTICIPANTS,
                 message = "Для участника ещё не подключён транспорт."
             )
-        if (adapter.descriptor != descriptor) {
-            return LocalCouncilExecution(
-                LocalCouncilExecutionStatus.INVALID_PROFILE,
-                message = "Описание участника не совпадает с зарегистрированным адаптером."
-            )
-        }
         return try {
             val output = adapter.execute(CouncilAssignment(participantId, task), emptyList())
             LocalCouncilExecution(
