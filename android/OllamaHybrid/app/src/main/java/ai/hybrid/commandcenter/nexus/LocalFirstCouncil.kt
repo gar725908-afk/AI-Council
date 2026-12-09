@@ -277,7 +277,9 @@ class LocalFirstCouncilOrchestrator(
                             target.requiresUserApproval ||
                                 (target.transport in setOf(
                                     CouncilParticipantTransport.ANDROID_WEBVIEW_SESSION,
-                                    CouncilParticipantTransport.OPTIONAL_API
+                                    CouncilParticipantTransport.OPTIONAL_API,
+                                    CouncilParticipantTransport.DESKTOP_LINK,
+                                    CouncilParticipantTransport.MANUAL_EXTERNAL
                                 ) && !target.externalContextConsentGranted)
                         }
                     if (requiresApproval && !approval.approve(
