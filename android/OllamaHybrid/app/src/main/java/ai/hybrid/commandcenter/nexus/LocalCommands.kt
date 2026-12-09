@@ -42,7 +42,7 @@ object LocalIntentParser {
 
     fun parse(raw: String): LocalIntent? {
         val text = raw.trim().lowercase(Locale("ru")).replace('ё', 'е').trimEnd('.', '!', '?', ' ')
-        if (text.isEmpty() || text.length > 160) return null
+        if (text.isEmpty()) return null
         if (QUOTES.containsMatchIn(raw)) return null
         if (COMPOUND.containsMatchIn(" $text ")) return null
 
@@ -131,15 +131,6 @@ object LocalIntentParser {
     }
 }
 
-/** An action waiting for the owner's explicit «Подтвердить»; it expires after a minute. */
-data class PendingLocalAction(val intent: LocalIntent, val summary: String, val createdAt: Long) {
-    fun expired(now: Long): Boolean = now - createdAt > TTL_MS
-
-    companion object {
-        const val TTL_MS = 60_000L
-    }
-}
-
 object LocalCommandText {
     private val WEEKDAYS = listOf("воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота")
     private val MONTHS = listOf("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря")
@@ -173,12 +164,6 @@ object LocalCommandText {
             ", " + WEEKDAYS[now.get(Calendar.DAY_OF_WEEK) - 1] + "."
 
     fun weekday(now: Calendar = Calendar.getInstance()): String = "Сегодня " + WEEKDAYS[now.get(Calendar.DAY_OF_WEEK) - 1] + "."
-}
-
-/** Actions that change something on the phone. Facts and arithmetic never need confirmation. */
-fun LocalIntent.needsConfirmation(fromVoice: Boolean): Boolean = when (this) {
-    is LocalIntent.SetAlarm, is LocalIntent.SetTimer -> fromVoice
-    else -> false
 }
 
 fun LocalIntent.isAction(): Boolean =

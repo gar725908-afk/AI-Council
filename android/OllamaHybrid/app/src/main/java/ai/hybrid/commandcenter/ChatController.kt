@@ -24,9 +24,7 @@ import ai.hybrid.commandcenter.nexus.LocalCommandExecutor
 import ai.hybrid.commandcenter.nexus.LocalCommandText
 import ai.hybrid.commandcenter.nexus.LocalIntentParser
 import ai.hybrid.commandcenter.nexus.NexPetStore
-import ai.hybrid.commandcenter.nexus.PendingLocalAction
 import ai.hybrid.commandcenter.nexus.isAction
-import ai.hybrid.commandcenter.nexus.needsConfirmation
 import ai.hybrid.commandcenter.nexus.NexusModelStorage
 import ai.hybrid.commandcenter.nexus.PetEvent
 import ai.hybrid.commandcenter.nexus.PetRules
@@ -149,8 +147,6 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
 
     // ---- local commands: answered by the phone itself, no model involved ----
     private val localExecutor = LocalCommandExecutor(appContext)
-    /** An alarm/timer understood from speech, waiting for the owner's explicit confirmation. */
-    var pendingAction by mutableStateOf<PendingLocalAction?>(null); private set
     var speaking by mutableStateOf(false); private set
     var speakError by mutableStateOf<String?>(null); private set
     var councilMode by mutableStateOf(false)
@@ -390,7 +386,6 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             streamingAnswer = ""
             lastRunFailed = false
             lastError = null
-            pendingAction = null
             status = "Новый чат"
         }
     }
@@ -411,34 +406,10 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         activeRun?.cancel()
     }
 
-    private fun isYes(text: String) = text.lowercase().trim('.', '!', ' ') in setOf("да", "ага", "угу", "давай", "конечно", "подтверждаю", "yes")
-    private fun isNo(text: String) = text.lowercase().trim('.', '!', ' ') in setOf("нет", "отмена", "не надо", "отмени", "стоп", "no")
-
-    /** Returns true when the phone answered (or queued a confirmation) without any model. */
+    /** Returns true when the phone handles a native command without invoking a model. */
     private fun handleLocally(text: String, fromVoice: Boolean): Boolean {
-        val now = System.currentTimeMillis()
-        pendingAction?.let { pending ->
-            if (pending.expired(now)) {
-                pendingAction = null
-            } else if (isYes(text)) {
-                // A bare «да» repeats the parameters; only the button performs the action.
-                replyLocally(text, pending.summary + ". Чтобы выполнить, нажми «Подтвердить» на карточке.", fromVoice)
-                return true
-            } else if (isNo(text)) {
-                pendingAction = null
-                replyLocally(text, "Отменил: " + pending.summary.replaceFirstChar { it.lowercase() } + ".", fromVoice)
-                return true
-            }
-        }
         val intent = LocalIntentParser.parse(text) ?: return false
-        val answer = if (intent.isAction() && intent.needsConfirmation(fromVoice)) {
-            val summary = LocalCommandText.summary(intent)
-            pendingAction = PendingLocalAction(intent, summary, now)
-            "$summary? Подтверди кнопкой ниже — без подтверждения ничего не произойдёт. Жду минуту."
-        } else {
-            localExecutor.answer(intent)
-        }
-        replyLocally(text, answer, fromVoice)
+        replyLocally(text, localExecutor.answer(intent), fromVoice)
         return true
     }
 
@@ -456,34 +427,6 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             status = "Ответил сам телефон — без ИИ"
             if (fromVoice && NexusProfile.speakVoiceAnswers(appContext)) speak(answer)
             petEvent(if (fromVoice) PetEvent.VOICE_ANSWER else PetEvent.ANSWER)
-        }
-    }
-
-    /** The owner pressed «Подтвердить» on the pending alarm/timer card. */
-    fun confirmPending() {
-        val pending = pendingAction ?: return
-        pendingAction = null
-        val result = if (pending.expired(System.currentTimeMillis())) {
-            "Время на подтверждение вышло — повтори команду."
-        } else localExecutor.perform(pending.intent)
-        scope.launch {
-            val chatId = conversationId ?: return@launch
-            messages = withContext(Dispatchers.IO) {
-                journal.appendChatMessage(chatId, "assistant", result)
-                journal.getChatMessages(chatId, Int.MAX_VALUE)
-            }
-        }
-    }
-
-    fun cancelPending() {
-        val pending = pendingAction ?: return
-        pendingAction = null
-        scope.launch {
-            val chatId = conversationId ?: return@launch
-            messages = withContext(Dispatchers.IO) {
-                journal.appendChatMessage(chatId, "assistant", "Отменил: " + pending.summary.replaceFirstChar { it.lowercase() } + ".")
-                journal.getChatMessages(chatId, Int.MAX_VALUE)
-            }
         }
     }
 
