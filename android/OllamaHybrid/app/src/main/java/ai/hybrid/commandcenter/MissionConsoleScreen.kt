@@ -177,10 +177,10 @@ fun MissionConsoleScreen(
                     color = NexusColors.TextPrimary
                 )
                 mission.result?.takeIf { it.isNotBlank() }?.let {
-                    Text("Результат: " + it.take(260), style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
+                    Text("Результат: " + it, style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
                 }
                 mission.error?.takeIf { it.isNotBlank() }?.let {
-                    Text("Ошибка: " + it.take(220), style = MaterialTheme.typography.bodySmall, color = NexusColors.SignalRed)
+                    Text("Ошибка: " + it, style = MaterialTheme.typography.bodySmall, color = NexusColors.SignalRed)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,7 +262,7 @@ fun MissionConsoleScreen(
                         }
                         Tag(event.outcome, auditColor(event.outcome))
                     }
-                    Text(event.detail.take(180), style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
+                    Text(event.detail, style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
                     if (index < events.lastIndex) HairlineDivider()
                 }
             }
@@ -273,15 +273,15 @@ fun MissionConsoleScreen(
             if (missions.isEmpty()) {
                 Text("История пока пуста.", style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
             } else {
-                missions.take(8).forEachIndexed { index, item ->
+                missions.forEachIndexed { index, item ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(item.goal, style = MaterialTheme.typography.bodyMedium, color = NexusColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(item.goal, style = MaterialTheme.typography.bodyMedium, color = NexusColors.TextPrimary)
                             Text(timeLabel(item.updatedAt), style = MaterialTheme.typography.labelSmall, color = NexusColors.TextMuted)
                         }
                         Tag(missionStatusLabel(item.status), missionStatusColor(item.status))
                     }
-                    if (index < missions.take(8).lastIndex) HairlineDivider()
+                    if (index < missions.lastIndex) HairlineDivider()
                 }
             }
         }
@@ -298,7 +298,7 @@ fun MissionConsoleScreen(
 }
 
 private fun loadMissionConsoleSnapshot(app: NexusApplication): MissionConsoleSnapshot {
-    val missions = app.missionJournal.getRecentMissions(12)
+    val missions = app.missionJournal.getRecentMissions()
     val activeStatuses = setOf(
         MissionStatus.QUEUED, MissionStatus.RUNNING, MissionStatus.VERIFYING, MissionStatus.AWAITING_INPUT
     )
@@ -309,7 +309,7 @@ private fun loadMissionConsoleSnapshot(app: NexusApplication): MissionConsoleSna
         missions = missions,
         selectedMission = selected,
         agents = agents,
-        audit = app.missionJournal.getRecentToolAudit(12),
+        audit = app.missionJournal.getRecentToolAudit(),
         activeModel = storage.activeModel(),
         installedModelCount = storage.listInstalled().size,
         readAtMillis = System.currentTimeMillis()
@@ -324,7 +324,7 @@ private fun AgentResultRow(agent: AgentJournalRecord) {
             Text(agent.role + " · " + timeLabel(agent.createdAt), style = MaterialTheme.typography.labelSmall, color = NexusColors.TextMuted)
             val detail = agent.error?.takeIf { it.isNotBlank() } ?: agent.output
             detail?.takeIf { it.isNotBlank() }?.let {
-                Text(it.take(220), style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(it, style = MaterialTheme.typography.bodySmall, color = NexusColors.TextSecondary)
             }
         }
         Tag(agentStatusLabel(agent.status), agentStatusColor(agent.status))

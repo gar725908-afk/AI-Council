@@ -156,6 +156,8 @@ class LocalFirstCouncilTest {
             "web",
             "Web session",
             CouncilParticipantTransport.ANDROID_WEBVIEW_SESSION,
+            enabled = false,
+            sessionReady = false,
             externalContextConsentGranted = false
         )
         val adapter = RecordingAdapter(web)
@@ -278,7 +280,7 @@ class LocalFirstCouncilTest {
     }
 
     @Test
-    fun explicitlyConfiguredManagerTurnLimitStillWorks() = runBlocking {
+    fun legacyManagerTurnHintDoesNotCapExecution() = runBlocking {
         val participant = CouncilParticipantDescriptor(
             "agent", "Agent", CouncilParticipantTransport.ON_DEVICE_LOCAL_MODEL
         )
@@ -301,12 +303,12 @@ class LocalFirstCouncilTest {
             manager,
             listOf(adapter),
             CouncilDispatchApproval { _, _, _ -> true }
-        ).runManaged(profile, "Respect explicit owner limit")
+        ).runManaged(profile, "Continue until complete")
 
-        assertEquals(LocalCouncilExecutionStatus.MANAGER_TURN_LIMIT, result.status)
-        assertEquals(1, result.managerTurns)
-        assertEquals(1, result.results.size)
-        assertEquals("First task", adapter.tasks.single())
+        assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
+        assertEquals(3, result.managerTurns)
+        assertEquals(2, result.results.size)
+        assertEquals(listOf("First task", "Second task"), adapter.tasks)
     }
 
     private class QueueManager(

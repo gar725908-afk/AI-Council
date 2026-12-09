@@ -192,9 +192,7 @@ class NexusLocalCouncilManager(
         return when (actionValue) {
             "delegate" -> {
                 requireKeys("action", "assignments")
-                val allowed = context.availableParticipants
-                    .filter { it.enabled && it.sessionReady }
-                    .associateBy { it.id }
+                val allowed = context.availableParticipants.associateBy { it.id }
                 val items = json.optJSONArray("assignments")
                     ?: throw IllegalArgumentException("Manager delegate assignments must be a JSON array.")
                 require(items.length() > 0) {

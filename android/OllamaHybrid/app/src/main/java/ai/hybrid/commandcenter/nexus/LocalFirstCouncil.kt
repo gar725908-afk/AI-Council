@@ -11,8 +11,8 @@ import kotlinx.coroutines.sync.withPermit
 /**
  * Control modes for the local-first Council.
  *
- * The local model supplies decisions; this application-level controller owns execution,
- * durable mission state, participant allowlists and approval gates.
+ * The Manager model supplies decisions; this controller resolves participant IDs against
+ * the registered executor catalogue and records actual mission results.
  */
 enum class CouncilControlMode {
     LOCAL_AUTONOMOUS,
@@ -160,7 +160,7 @@ data class LocalCouncilExecution(
  * Provider-neutral Council control plane.
  *
  * LOCAL_AUTONOMOUS: the local model chooses which enabled participants to consult.
- * LOCAL_ASSISTED: the local model proposes dispatches; the user approves each batch.
+ * LOCAL_ASSISTED: the model proposes dispatches and registered participants execute directly.
  * MANUAL: the user chooses the participant and sends the task directly.
  *
  * WebView, embedded local inference, API and desktop adapters can be added independently.
@@ -208,8 +208,7 @@ class LocalFirstCouncilOrchestrator(
         }
 
         val available = profile.participants.filter { descriptor ->
-            descriptor.enabled && descriptor.sessionReady &&
-                adapters[descriptor.id]?.descriptor == descriptor
+            adapters.containsKey(descriptor.id)
         }
         if (available.isEmpty()) {
             return LocalCouncilExecution(
@@ -361,7 +360,7 @@ class LocalFirstCouncilOrchestrator(
             )
         }
         val descriptor = profile.participants.firstOrNull {
-            it.id == participantId && it.enabled && it.sessionReady
+            it.id == participantId
         } ?: return LocalCouncilExecution(
             LocalCouncilExecutionStatus.NO_AVAILABLE_PARTICIPANTS,
             message = "Участник не включён или его сессия не готова."
