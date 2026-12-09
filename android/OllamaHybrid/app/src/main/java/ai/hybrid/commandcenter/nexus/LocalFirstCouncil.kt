@@ -45,6 +45,7 @@ data class LocalCouncilProfile(
     /** Local/on-device model identifier used as the Council Manager. Null until configured. */
     val managerModelId: String? = null,
     val participants: List<CouncilParticipantDescriptor>,
+    /** Legacy compatibility field; NEXUS does not impose a manager-turn ceiling. */
     val maxManagerTurns: Int = Int.MAX_VALUE,
     val maxParallelParticipants: Int = Int.MAX_VALUE,
     /** API-backed participants are available when an executor is registered. */
@@ -228,7 +229,7 @@ class LocalFirstCouncilOrchestrator(
                     LocalCouncilContext(
                         goal = goal,
                         managerTurn = if (turns == Int.MAX_VALUE) Int.MAX_VALUE else turns + 1,
-                        maxManagerTurns = profile.maxManagerTurns,
+                        maxManagerTurns = Int.MAX_VALUE,
                         availableParticipants = available,
                         previousResults = results.toList()
                     )
