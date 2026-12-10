@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - nexus/genesis-foundation
+      - nexus/local-android-experiment
     paths:
       - "android/OllamaHybrid/**"
       - ".github/workflows/nexus-android-debug.yml"
