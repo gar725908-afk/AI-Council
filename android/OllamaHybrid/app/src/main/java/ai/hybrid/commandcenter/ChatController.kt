@@ -643,7 +643,6 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
                             registry = runtime.registry,
-                            persistentAutonomyEnabled = runtime.autonomyStore.isEnabled(),
                             deviceAwarenessContext = liveContext
                         )
                     }
