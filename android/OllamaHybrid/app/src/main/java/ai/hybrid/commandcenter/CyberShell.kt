@@ -8,6 +8,7 @@ import ai.hybrid.commandcenter.ui.HudButton
 import ai.hybrid.commandcenter.ui.HudButtonStyle
 import ai.hybrid.commandcenter.ui.HudIconButton
 import ai.hybrid.commandcenter.ui.HudLabel
+import ai.hybrid.commandcenter.ui.HudShapes
 import ai.hybrid.commandcenter.ui.HudTile
 import ai.hybrid.commandcenter.ui.LocalEffects
 import ai.hybrid.commandcenter.ui.MarkdownParser
@@ -30,13 +31,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -63,9 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -75,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,7 +105,7 @@ enum class ModulePage(val title: String, val subtitle: String, @DrawableRes val 
     MISSIONS("Миссии", "Текущая задача, агенты и журнал действий", NexIcons.Activity, Cyber.Violet)
 }
 
-/** Bottom dock: five primary spaces around the central voice action. */
+/** Bottom dock with a separate touch area for every destination and voice. */
 @Composable
 fun CyberDock(
     selected: AppTab,
@@ -115,53 +114,49 @@ fun CyberDock(
     onCore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.fillMaxWidth().height(76.dp)) {
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(60.dp)
-                .drawBehind {
-                    drawRect(Color(0xF2030712))
-                    drawRect(
-                        Brush.horizontalGradient(
-                            listOf(Color.Transparent, Cyber.Cyan.copy(alpha = 0.24f), Color.Transparent)
-                        ),
-                        size = Size(size.width, 1.dp.toPx())
-                    )
-                },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            DockItem(AppTab.HOME, selected == AppTab.HOME, Modifier.weight(1f)) { onSelect(AppTab.HOME) }
-            DockItem(AppTab.CHAT, selected == AppTab.CHAT, Modifier.weight(1f)) { onSelect(AppTab.CHAT) }
-            DockItem(AppTab.COUNCIL, selected == AppTab.COUNCIL, Modifier.weight(1f)) { onSelect(AppTab.COUNCIL) }
-            Spacer(Modifier.width(60.dp))
-            DockItem(AppTab.MODULES, selected == AppTab.MODULES, Modifier.weight(1f)) { onSelect(AppTab.MODULES) }
-            DockItem(AppTab.SETTINGS, selected == AppTab.SETTINGS, Modifier.weight(1f)) { onSelect(AppTab.SETTINGS) }
+    val shape = HudShapes.Card
+    BoxWithConstraints(
+        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Cyber.PanelHigh, Cyber.Panel)))
+            .border(1.dp, Cyber.Cyan.copy(alpha = 0.22f), shape)
+            .padding(horizontal = 3.dp, vertical = 5.dp)
+    ) {
+        val compact = maxWidth < 355.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.18f
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            AppTab.entries.forEach { tab ->
+                if (tab == AppTab.COUNCIL) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { CoreButton(coreState, onCore) }
+                }
+                DockItem(tab, selected == tab, compact, Modifier.weight(1f)) { onSelect(tab) }
+            }
         }
-        CoreButton(coreState, onCore, Modifier.align(Alignment.TopCenter))
     }
 }
 
 @Composable
-private fun DockItem(tab: AppTab, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val color by animateColorAsState(if (active) Cyber.Cyan else Cyber.TextFaint, tween(160), label = "dock")
+private fun DockItem(tab: AppTab, active: Boolean, compact: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color by animateColorAsState(if (active) Cyber.Cyan else Cyber.TextDim, tween(160), label = "dock")
+    val shape = HudShapes.Small
     Column(
         modifier
-            .fillMaxSize()
+            .heightIn(min = 54.dp)
+            .clip(shape)
+            .background(if (active) Cyber.Cyan.copy(alpha = 0.13f) else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onClick)
             .testTag("tab-" + tab.name.lowercase())
-            .semantics { contentDescription = tab.label },
+            .semantics {
+                contentDescription = tab.label
+                selected = active
+            }
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
     ) {
-        Box(Modifier.width(22.dp).height(2.dp).background(if (active) Cyber.Cyan else Color.Transparent))
-        Spacer(Modifier.height(7.dp))
         NexIcon(tab.icon, tint = color, size = 21.dp)
-        Spacer(Modifier.height(4.dp))
-        Text(tab.label, style = CyberText.Label.copy(fontSize = 10.5.sp, letterSpacing = 0.1.sp), color = color, maxLines = 1)
-        ai.hybrid.commandcenter.ui.ThemeCaptions.tab(tab.label)?.let { caption ->
-            Text(caption, style = ai.hybrid.commandcenter.ui.JpLabel.copy(fontSize = 7.5.sp, letterSpacing = 0.5.sp), color = color.copy(alpha = 0.7f), maxLines = 1)
+        if (!compact || active) {
+            Text(tab.label, style = CyberText.Label.copy(fontSize = 10.sp, letterSpacing = 0.sp), color = color,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }
@@ -176,15 +171,15 @@ private fun CoreButton(state: NexState, onClick: () -> Unit, modifier: Modifier 
         else -> Cyber.Cyan
     }
     Box(
-        modifier.size(54.dp).clip(CircleShape)
-            .background(Cyber.Panel)
-            .border(1.dp, accent.copy(alpha = 0.38f), CircleShape)
+        modifier.size(48.dp).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.32f), Cyber.PanelHigh)))
+            .border(1.dp, accent.copy(alpha = 0.55f), CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("voice-core")
             .semantics { contentDescription = "Голос: говорить с NEX" },
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(42.dp).clip(CircleShape).background(accent.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
             NexIcon(NexIcons.Mic, tint = Cyber.Text, size = 22.dp)
         }
     }

@@ -31,9 +31,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 /** Targets other screens may ask the shell to open. */
 enum class DeckTarget { STUDIO, COUNCIL, MODELS, DEVICE, BROWSER, ARCHIVE, REPAIRS, SETTINGS, MISSIONS }
+
+internal class NexusDraftState : ViewModel() {
+    val text = mutableStateOf("")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,7 +71,7 @@ fun NexusApp(
         var module by remember { mutableStateOf(startModule) }
         var setupOpen by remember { mutableStateOf(startSetup) }
         var voiceOpen by remember { mutableStateOf(startVoice) }
-        var draft by rememberSaveable { mutableStateOf("") }
+        var draft by viewModel<NexusDraftState>().text
         // A Command Deck submission is a one-shot intent, not just text to prefill Studio.
         // Keep it transient so process recreation can never replay a device action.
         var pendingDeckSubmission by remember { mutableStateOf<String?>(null) }
@@ -81,7 +87,7 @@ fun NexusApp(
         }
 
         fun toChat(text: String? = null, council: Boolean = false) {
-            if (text != null) draft = text.take(32_000)
+            if (text != null) draft = text
             if (council) chat.councilMode = true
             module = null
             tab = AppTab.CHAT

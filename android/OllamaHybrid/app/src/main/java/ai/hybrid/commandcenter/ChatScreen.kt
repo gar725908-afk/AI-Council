@@ -281,14 +281,17 @@ fun ChatTab(
             }
             attachment?.let { att ->
                 Row(
-                    Modifier.hud(Cyber.Cyan, cut = 6.dp, accents = false).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.fillMaxWidth().hud(Cyber.Cyan, cut = 6.dp, accents = false)
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     NexIcon(NexIcons.Paperclip, tint = Cyber.Cyan, size = 16.dp)
-                    Text(att.name, style = NexusTypography.labelLarge, color = Cyber.Text, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
-                    Text("${att.text.length / 1000} тыс. знаков", style = CyberText.Label, color = Cyber.TextFaint)
+                    Column(Modifier.weight(1f)) {
+                        Text(att.name, style = NexusTypography.labelLarge, color = Cyber.Text, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("${att.text.length} знаков", style = CyberText.Label, color = Cyber.TextDim)
+                    }
                     HudIconButton(NexIcons.X, { attachment = null }, size = 30.dp, tint = Cyber.TextDim, contentDescription = "Убрать файл")
                 }
             }
@@ -496,9 +499,9 @@ private fun HomeHero(
 
 @Composable
 private fun ModeSwitch(council: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        ModeChip("NEX · один ответ", NexIcons.Sparkles, !council, Cyber.Cyan, enabled, Modifier.testTag("mode-nex")) { onChange(false) }
-        ModeChip("Совет · 8 агентов", NexIcons.Users, council, Cyber.Magenta, enabled, Modifier.testTag("mode-council")) { onChange(true) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        ModeChip("Чат NEX", NexIcons.Sparkles, !council, Cyber.Cyan, enabled, Modifier.weight(1f).testTag("mode-nex")) { onChange(false) }
+        ModeChip("Совет", NexIcons.Users, council, Cyber.Magenta, enabled, Modifier.weight(1f).testTag("mode-council")) { onChange(true) }
     }
 }
 
@@ -507,16 +510,18 @@ private fun ModeChip(label: String, @DrawableRes icon: Int, active: Boolean, acc
     val shape = HudShapes.Small
     Row(
         modifier
+            .heightIn(min = 40.dp)
             .clip(shape)
-            .background(if (active) accent.copy(alpha = 0.16f) else Color(0xB3060C19))
-            .border(1.dp, if (active) accent.copy(alpha = 0.8f) else Cyber.Line, shape)
+            .background(if (active) accent.copy(alpha = 0.16f) else Cyber.Panel)
+            .border(1.dp, if (active) accent.copy(alpha = 0.55f) else Cyber.Line, shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
         NexIcon(icon, tint = if (active) accent else Cyber.TextFaint, size = 14.dp)
-        Text(label.uppercase(), style = CyberText.Label, color = if (active) accent else Cyber.TextFaint, maxLines = 1)
+        Text(label, style = NexusTypography.labelLarge, color = if (active) accent else Cyber.TextDim, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -537,7 +542,7 @@ private fun Composer(
     Row(
         Modifier
             .fillMaxWidth()
-            .hud(accent, cut = 12.dp, fill = Color(0xF4161A22), borderAlpha = 0.16f)
+            .hud(accent, cut = 12.dp, fill = Cyber.PanelHigh, borderAlpha = 0.22f)
             .padding(6.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -562,7 +567,8 @@ private fun Composer(
         }
         when {
             running -> HudIconButton(NexIcons.Square, onStop, size = 44.dp, tint = Cyber.Red, contentDescription = "Остановить")
-            text.isBlank() && !hasAttachment -> HudIconButton(NexIcons.ArrowUp, onSend, size = 44.dp, tint = Cyber.TextFaint, enabled = false, contentDescription = "Введите сообщение")
+            text.isBlank() && !hasAttachment -> HudIconButton(NexIcons.Mic, onVoice, size = 44.dp, tint = accent,
+                contentDescription = "Голосовой помощник")
             else -> HudIconButton(
                 NexIcons.ArrowUp, onSend, size = 44.dp, tint = accent, filled = true,
                 contentDescription = if (council) "Запустить совет" else "Отправить",

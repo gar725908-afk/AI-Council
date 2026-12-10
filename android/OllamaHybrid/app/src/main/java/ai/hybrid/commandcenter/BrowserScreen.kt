@@ -1,6 +1,7 @@
 package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.ui.CircleIconButton
+import ai.hybrid.commandcenter.ui.Cyber
 import ai.hybrid.commandcenter.ui.Dot
 import ai.hybrid.commandcenter.ui.ListRow
 import ai.hybrid.commandcenter.ui.NexIcon
@@ -70,6 +71,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -106,6 +109,7 @@ fun BrowserScreen(
     onSendToCouncil: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val history = remember { BrowserHistoryStore(context.applicationContext) }
 
@@ -138,6 +142,7 @@ fun BrowserScreen(
         }
         statusLine = null
         showHistory = false
+        focus.clearFocus()
         webViews[current.id]?.loadUrl(url)
     }
 
@@ -246,11 +251,11 @@ fun BrowserScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    NexIcon(NexIcons.Globe, tint = if (selected) Color.White else SecondaryText, size = 15.dp)
+                    NexIcon(NexIcons.Globe, tint = if (selected) Cyber.OnNeon else SecondaryText, size = 15.dp)
                     Text(
                         (tab.title.ifBlank { tab.url?.let(BrowserUrlPolicy::displayHost) ?: "Новая вкладка" }).take(18),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Color.White else SecondaryText,
+                        color = if (selected) Cyber.OnNeon else SecondaryText,
                         maxLines = 1
                     )
                 }
@@ -334,46 +339,41 @@ fun BrowserScreen(
             Spacer(Modifier.height(10.dp))
         }
 
-        // Page title and actions
+        // Keep the address and page controls on separate lines.
+        Text(
+            current.title.ifBlank { current.url?.let(BrowserUrlPolicy::displayHost) ?: "Новая вкладка" },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = PrimaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .glass(NexusShapes.Panel).padding(horizontal = 8.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    current.title.ifBlank { current.url?.let(BrowserUrlPolicy::displayHost) ?: "Страница не открыта" },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = PrimaryText,
-                    maxLines = 1
-                )
-                Text(
-                    current.url?.let(BrowserUrlPolicy::displayHost) ?: "Введите адрес выше",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryText,
-                    maxLines = 1
-                )
-            }
             CircleIconButton(
                 NexIcons.ArrowLeft,
                 onClick = { currentWebView?.let { if (it.canGoBack()) it.goBack() } },
-                size = 38.dp,
+                size = 44.dp,
                 tint = SecondaryText,
                 contentDescription = "Назад"
             )
             CircleIconButton(
-                NexIcons.RefreshCw,
-                onClick = { currentWebView?.reload() },
-                size = 38.dp,
-                tint = SecondaryText,
-                contentDescription = "Обновить"
-            )
-            CircleIconButton(
                 NexIcons.ChevronRight,
                 onClick = { currentWebView?.let { if (it.canGoForward()) it.goForward() } },
-                size = 38.dp,
+                size = 44.dp,
                 tint = SecondaryText,
                 contentDescription = "Вперёд"
+            )
+            CircleIconButton(
+                NexIcons.RefreshCw,
+                onClick = { currentWebView?.reload() },
+                size = 44.dp,
+                tint = SecondaryText,
+                contentDescription = "Обновить"
             )
             CircleIconButton(
                 NexIcons.History,
@@ -381,7 +381,7 @@ fun BrowserScreen(
                     showHistory = !showHistory
                     if (showHistory) loadHistory()
                 },
-                size = 38.dp,
+                size = 44.dp,
                 tint = if (showHistory) Cyan else SecondaryText,
                 contentDescription = "История"
             )

@@ -66,8 +66,6 @@ private val SignalRed = Color(0xFFFF3B5C)
 private val PrimaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.Text
 private val SecondaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.TextDim
 
-private const val MAX_IMPORT_BYTES = 8_000_000
-private const val MAX_OCR_PAGES = 30
 
 /**
  * Archive / Material Library per handoff section 4.7: import through the
@@ -119,9 +117,6 @@ fun ArchiveScreen(
                 }.getOrNull()
                 when {
                     bytes == null -> LibraryImportResult.Rejected("Не удалось прочитать файл.")
-                    bytes.size > MAX_IMPORT_BYTES -> LibraryImportResult.Rejected(
-                        "Файл больше 8 МБ — такой объём пока не импортируется."
-                    )
                     else -> library.import(name, bytes)
                 }
             }
@@ -189,7 +184,7 @@ fun ArchiveScreen(
             ArchiveCard(title = "Поиск по материалам", accent = Violet) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it.take(200) },
+                    onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Запрос") },
                     minLines = 1
@@ -431,28 +426,27 @@ private fun MaterialViewer(
                                 opStatus = "Распознавание…"
                                 opError = false
                                 scope.launch {
-                                    val pages = withContext(Dispatchers.IO) {
-                                        val total = PdfPageRenderer.pageCount(item.originalPath!!)
-                                            .coerceAtMost(MAX_OCR_PAGES)
-                                        (0 until total).mapNotNull { index ->
-                                            PdfPageRenderer.render(item.originalPath, index, 1_600)
-                                        }.mapIndexed { index, bitmap -> index + 1 to bitmap }
-                                    }
-                                    if (pages.isEmpty()) {
-                                        opStatus = "Не удалось отрисовать страницы для распознавания."
-                                        opError = true
-                                        ocrRunning = false
-                                        return@launch
-                                    }
+                                    val path = item.originalPath!!
+                                    val total = withContext(Dispatchers.IO) { PdfPageRenderer.pageCount(path) }
                                     val recognised = mutableListOf<Pair<Int, String>>()
-                                    var failure: String? = null
-                                    for ((number, bitmap) in pages) {
-                                        when (val result = OcrEngine.recognize(bitmap)) {
-                                            is OcrEngine.Result.Text -> recognised += number to result.text
-                                            is OcrEngine.Result.Empty -> Unit
-                                            is OcrEngine.Result.Failed -> failure = result.reason
+                                    var failure = if (total == 0) "Не удалось открыть PDF для распознавания." else null
+                                    for (index in 0 until total) {
+                                        val page = index + 1
+                                        opStatus = "Распознавание · $page из $total"
+                                        val bitmap = withContext(Dispatchers.IO) { PdfPageRenderer.render(path, index, 1_600) }
+                                        if (bitmap == null) {
+                                            failure = "Не удалось отрисовать страницу $page."
+                                            break
                                         }
-                                        bitmap.recycle()
+                                        try {
+                                            when (val result = OcrEngine.recognize(bitmap)) {
+                                                is OcrEngine.Result.Text -> recognised += page to result.text
+                                                is OcrEngine.Result.Empty -> Unit
+                                                is OcrEngine.Result.Failed -> failure = result.reason
+                                            }
+                                        } finally {
+                                            bitmap.recycle()
+                                        }
                                         if (failure != null) break
                                     }
                                     when {
@@ -480,11 +474,11 @@ private fun MaterialViewer(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
-                                value = rangeFrom, onValueChange = { rangeFrom = it.filter(Char::isDigit).take(5) },
+                                value = rangeFrom, onValueChange = { rangeFrom = it.filter(Char::isDigit) },
                                 label = { Text("с") }, singleLine = true, modifier = Modifier.weight(1f)
                             )
                             OutlinedTextField(
-                                value = rangeTo, onValueChange = { rangeTo = it.filter(Char::isDigit).take(5) },
+                                value = rangeTo, onValueChange = { rangeTo = it.filter(Char::isDigit) },
                                 label = { Text("по") }, singleLine = true, modifier = Modifier.weight(1f)
                             )
                             OutlinedButton(
@@ -511,7 +505,7 @@ private fun MaterialViewer(
                             Text("Объединение: добавьте в Архив второй PDF.", color = SecondaryText, fontSize = 11.sp)
                         } else {
                             Text("Объединить с (добавится после текущего):", color = SecondaryText, fontSize = 11.sp)
-                            otherPdfs.take(8).forEach { other ->
+                            otherPdfs.forEach { other ->
                                 OutlinedButton(
                                     onClick = {
                                         scope.launch {

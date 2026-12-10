@@ -382,9 +382,9 @@ private fun Hero(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(Modifier.size(48.dp).clip(NexusShapes.Card)
-                .background(NexusColors.RaisedSurface)
-                .border(1.dp, nexState.color.copy(alpha = 0.24f), NexusShapes.Card),
+            Box(Modifier.size(52.dp).clip(NexusShapes.Card)
+                .background(Brush.linearGradient(listOf(nexState.color.copy(alpha = 0.23f), NexusColors.RaisedSurface)))
+                .border(1.dp, nexState.color.copy(alpha = 0.38f), NexusShapes.Card),
                 contentAlignment = Alignment.Center
             ) { Text("N", style = MaterialTheme.typography.titleLarge, color = NexusColors.TextPrimary) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -780,7 +780,7 @@ private fun RouteCard(
 
 @Composable
 private fun QuickActions(deck: DeckState, onNavigate: (DeckTarget) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         QuickAction(NexIcons.Sparkles, "Чат", NexusColors.NeonViolet) { onNavigate(DeckTarget.STUDIO) }
         QuickAction(NexIcons.Archive, "Архив", NexusColors.NeonCyan) { onNavigate(DeckTarget.ARCHIVE) }
         QuickAction(NexIcons.Boxes, "Модели", NexusColors.NeonMagenta) { onNavigate(DeckTarget.MODELS) }
@@ -793,15 +793,16 @@ private fun QuickActions(deck: DeckState, onNavigate: (DeckTarget) -> Unit) {
 @Composable
 private fun RowScope.QuickAction(@DrawableRes icon: Int, label: String, accent: Color, badge: Int? = null, onClick: () -> Unit) {
     Column(
-        Modifier.weight(1f).clip(NexusShapes.Card).clickable(onClick = onClick).padding(vertical = 4.dp),
+        Modifier.weight(1f).glass(NexusShapes.Card, accent = accent).clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box {
             Box(
-                Modifier.size(60.dp).glass(NexusShapes.Card, accent = accent),
+                Modifier.size(42.dp).clip(NexusShapes.Card).background(accent.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center
-            ) { NexIcon(icon, tint = accent, size = 24.dp) }
+            ) { NexIcon(icon, tint = accent, size = 22.dp) }
             if (badge != null) {
                 Text(
                     if (badge > 99) "99+" else badge.toString(),
@@ -815,7 +816,8 @@ private fun RowScope.QuickAction(@DrawableRes icon: Int, label: String, accent: 
                 )
             }
         }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = NexusColors.TextSecondary, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = NexusColors.TextPrimary,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
