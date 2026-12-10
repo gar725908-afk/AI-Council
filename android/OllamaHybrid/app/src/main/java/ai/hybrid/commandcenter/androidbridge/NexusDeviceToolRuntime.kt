@@ -80,6 +80,11 @@ class NexusDeviceToolRuntime(
     val registry: BridgeToolRegistry = BridgeToolRegistry().apply {
         register(DeviceDiagnosticsTool(inspector))
         register(FlashlightTool(appContext))
+        register(MediaVolumeTool(appContext))
+        register(ListLaunchableAppsTool(appContext))
+        register(OpenLaunchableAppTool(appContext))
+        register(SharedStorageTool(readText = false))
+        register(SharedStorageTool(readText = true))
         register(PrivilegedShellTool(appContext))
         register(ReadScreenTool())
         register(TapElementTool())

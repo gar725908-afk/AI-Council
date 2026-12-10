@@ -270,11 +270,16 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
     var listening by remember { mutableStateOf(false) }
     var level by remember { mutableFloatStateOf(0f) }
     var asked by remember { mutableStateOf(false) }
+    var pendingPhrase by remember { mutableStateOf(false) }
+    var completedPhrase by remember { mutableStateOf("") }
     val smooth by animateFloatAsState(level, tween(120), label = "mic")
 
     fun submit(text: String) {
         val question = text.trim()
         if (question.isBlank()) return
+        pendingPhrase = false
+        listening = false
+        voice.stop()
         if (!chat.send(question, fromVoice = true)) {
             onClose()
             onNeedSetup()
@@ -283,30 +288,48 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
         asked = true
     }
 
-    fun start() {
-        transcript = ""
+    fun listen(continuePhrase: Boolean = false) {
+        if (!continuePhrase) {
+            transcript = ""
+            completedPhrase = ""
+        }
         asked = false
         voice.start { event ->
             when (event) {
                 VoiceInput.Event.Listening -> { line = "Слушаю…"; listening = true }
+                VoiceInput.Event.SpeechStarted -> pendingPhrase = false
                 is VoiceInput.Event.Level -> level = ((event.rmsDb + 2f) / 12f).coerceIn(0f, 1f)
-                is VoiceInput.Event.Partial -> transcript = event.text
-                is VoiceInput.Event.Final -> {
-                    transcript = event.text
-                    listening = false
-                    level = 0f
-                    submit(event.text)
+                is VoiceInput.Event.Partial -> {
+                    pendingPhrase = false
+                    transcript = listOf(completedPhrase, event.text).filter(String::isNotBlank).joinToString(" ")
                 }
-                is VoiceInput.Event.Error -> { line = event.reason; listening = false; level = 0f }
-                VoiceInput.Event.Ended -> { listening = false; level = 0f }
+                is VoiceInput.Event.Final -> {
+                    level = 0f
+                    completedPhrase = listOf(completedPhrase, event.text).filter(String::isNotBlank).joinToString(" ")
+                    transcript = completedPhrase
+                    pendingPhrase = true
+                    listen(continuePhrase = true)
+                }
+                is VoiceInput.Event.Error -> {
+                    line = event.reason
+                    level = 0f
+                    if (transcript.isBlank()) listening = false else pendingPhrase = true
+                }
+                VoiceInput.Event.Ended -> { level = 0f }
             }
         }
     }
+    LaunchedEffect(pendingPhrase, completedPhrase) {
+        if (pendingPhrase) {
+            kotlinx.coroutines.delay(3_500)
+            submit(transcript)
+        }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) start() else line = "Без доступа к микрофону голос не работает. Разреши его в настройках Android."
+        if (granted) listen() else line = "Без доступа к микрофону голос не работает. Разреши его в настройках Android."
     }
     LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     DisposableEffect(Unit) { onDispose { voice.stop() } }
@@ -375,7 +398,7 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
                 textAlign = TextAlign.Center
             )
             if (asked) {
-                val shown = MarkdownParser.plain(answer).takeLast(600)
+                val shown = MarkdownParser.plain(answer)
                 Column(
                     Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -393,12 +416,11 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     listening -> HudButton("Готово", {
-                        voice.stop()
                         if (transcript.isNotBlank()) submit(transcript)
                     }, icon = NexIcons.Check)
                     chat.isRunning -> HudButton("Стоп", { chat.cancel() }, style = HudButtonStyle.Danger, icon = NexIcons.Square)
                     chat.speaking -> HudButton("Тише", { chat.stopSpeaking() }, style = HudButtonStyle.Secondary, icon = NexIcons.Square)
-                    else -> HudButton(if (asked) "Ещё вопрос" else "Говорить", { start() }, icon = NexIcons.Mic, accent = Cyber.Magenta)
+                    else -> HudButton(if (asked) "Ещё вопрос" else "Говорить", { listen() }, icon = NexIcons.Mic, accent = Cyber.Magenta)
                 }
             }
         }

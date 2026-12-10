@@ -41,7 +41,7 @@ enum class ModelTier(val title: String, val range: String) {
  * template engine does not know every new family, so the catalog states it.
  */
 enum class PromptStyle {
-    /** Qwen3 / Qwen3.5 family: ChatML with an empty think block (answer without reasoning). */
+    /** Qwen3 / Qwen3.5 metadata identifier retained for saved models; uses plain ChatML. */
     QWEN_NOTHINK,
     /** Plain ChatML (Qwen2.5, Vikhr and other ChatML fine-tunes). */
     CHATML,

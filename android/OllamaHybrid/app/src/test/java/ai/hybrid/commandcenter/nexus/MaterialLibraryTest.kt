@@ -85,12 +85,10 @@ class LibrarySearchTest {
     }
 
     @Test
-    fun `snippet is an exact quote with ellipses only at real cuts`() {
+    fun `snippet includes the full matching text`() {
         val longText = "начало " + "x".repeat(300) + " ИСКОМОЕ " + "y".repeat(300) + " конец"
         val snippet = LibrarySearch.snippetAt(longText, longText.indexOf("ИСКОМОЕ"))
-        assertTrue(snippet.startsWith("…"))
-        assertTrue(snippet.endsWith("…"))
-        assertTrue(snippet.contains("ИСКОМОЕ"))
+        assertEquals(longText, snippet)
     }
 
     @Test

@@ -7,6 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserUrlPolicyTest {
+    @Test fun searchAcceptsWordsWithoutOpeningUnsupportedSchemes() {
+        assertEquals("https://duckduckgo.com/?q=nexus+android", BrowserUrlPolicy.navigationOrSearch("nexus android"))
+        assertEquals("https://example.com", BrowserUrlPolicy.navigationOrSearch("example.com"))
+        assertNull(BrowserUrlPolicy.navigationOrSearch("file:///sdcard/test.txt"))
+        assertNull(BrowserUrlPolicy.navigationOrSearch("javascript:alert(1)"))
+    }
+
 
     @Test
     fun `bare domain becomes https`() {

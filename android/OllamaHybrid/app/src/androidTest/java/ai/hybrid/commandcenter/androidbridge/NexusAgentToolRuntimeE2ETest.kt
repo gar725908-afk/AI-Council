@@ -179,4 +179,3 @@ class NexusAgentToolRuntimeE2ETest {
         assertEquals(1, audit.entries.count { it.outcome == "SUCCESS" })
     }
 }
-}

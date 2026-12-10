@@ -1,3 +1,8 @@
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -19,9 +24,59 @@ val nexusSigningConfigured = listOf(
 // preloads it. Android runs wrap.sh for debuggable apps only; phone APKs never set this.
 val nexusAsan = providers.gradleProperty("nexus.asan").orNull == "true"
 
+val voiceLibrary = layout.buildDirectory.file("nexus-voice/sherpa-onnx.aar")
+val voiceAssets = layout.buildDirectory.dir("generated/nexusVoiceAssets")
+val prepareOfflineVoice by tasks.registering {
+    val engineUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-static-link-onnxruntime-1.12.40.aar"
+    val engineSha = "f6c225258b8528ab7537ff92fbb452df4c68d31632c19f45c8ddb9b56eea238d"
+    val modelUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-dmitri-medium.tar.bz2"
+    val modelSha = "c86d0803737de13d441923ff3b3f309482fab8d7af3ec85949942809eb9a3660"
+    inputs.property("voiceSources", listOf(engineUrl, engineSha, modelUrl, modelSha))
+    outputs.file(voiceLibrary)
+    outputs.dir(voiceAssets)
+
+    doLast {
+        fun downloadVerified(url: String, checksum: String, destination: File) {
+            fun hash(file: File): String {
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { stream ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                return digest.digest().joinToString("") { "%02x".format(it) }
+            }
+            if (destination.isFile && hash(destination) == checksum) return
+            destination.parentFile.mkdirs()
+            val temporary = File(destination.parentFile, destination.name + ".download")
+            val connection = URI.create(url).toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }
+            connection.getInputStream().use { source -> temporary.outputStream().use { source.copyTo(it) } }
+            check(hash(temporary) == checksum) { "Unexpected SHA-256 for ${destination.name}" }
+            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+
+        val library = voiceLibrary.get().asFile
+        val archive = File(library.parentFile, "dmitri.tar.bz2")
+        downloadVerified(engineUrl, engineSha, library)
+        downloadVerified(modelUrl, modelSha, archive)
+        val assetsDir = voiceAssets.get().asFile
+        assetsDir.mkdirs()
+        val extract = ProcessBuilder("tar", "-xf", archive.absolutePath, "-C", assetsDir.absolutePath)
+            .inheritIO().start()
+        check(extract.waitFor() == 0) { "Could not extract the offline Russian voice" }
+    }
+}
+
 android {
     namespace = "ai.hybrid.commandcenter"
     compileSdk = 36
+    sourceSets.getByName("main").assets.srcDir(voiceAssets)
 
     defaultConfig {
         applicationId = "ai.hybrid.commandcenter"
@@ -121,6 +176,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
+tasks.named("preBuild") { dependsOn(prepareOfflineVoice) }
+
 if (nexusAsan) {
     // The sanitizer runtime must come from the NDK that compiled the engine.
     val copyAsanRuntime by tasks.registering(Copy::class) {
@@ -162,6 +219,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation(files(voiceLibrary).builtBy(prepareOfflineVoice))
     robolectricAndroidAll("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     implementation(platform("androidx.compose:compose-bom:2025.05.00"))
     implementation("androidx.activity:activity-compose:1.10.1")

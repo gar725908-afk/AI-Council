@@ -26,7 +26,7 @@ class NexusEvolutionExecutorTest {
 
         try {
             val executor = NexusEvolutionExecutor(context)
-            val payload = """{"version":1,"routes":{"research":"Openai"}}"""
+            val payload = """{"version":1,"routes":{"research":"${ProviderKind.OPENAI.name}"}}"""
             val proposal = executor.createProposal(
                 EvolutionChangeKind.ROUTING_POLICY,
                 "Automatic route update",

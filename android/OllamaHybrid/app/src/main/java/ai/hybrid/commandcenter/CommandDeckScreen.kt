@@ -509,6 +509,7 @@ private fun Composer(
         voice.start { event ->
             when (event) {
                 VoiceInput.Event.Listening -> { setListening(true); voiceStatus = "Слушаю…" }
+                VoiceInput.Event.SpeechStarted -> Unit
                 is VoiceInput.Event.Partial -> task = event.text
                 is VoiceInput.Event.Level -> Unit
                 is VoiceInput.Event.Final -> { task = event.text; setListening(false); voiceStatus = null }

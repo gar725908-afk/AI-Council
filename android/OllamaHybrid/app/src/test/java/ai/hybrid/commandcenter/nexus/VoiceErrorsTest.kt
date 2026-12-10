@@ -1,10 +1,19 @@
 package ai.hybrid.commandcenter.nexus
 
 import android.speech.SpeechRecognizer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceErrorsTest {
+    @Test
+    fun `long response is split without losing words or splitting emoji`() {
+        val answer = "Короткая фраза. ".repeat(300) + "abcdefg😊заключение"
+        val chunks = speechChunks(answer, 8).toList()
+        assertEquals(answer, chunks.joinToString(""))
+        assertTrue(chunks.all { it.length <= 8 && !Character.isHighSurrogate(it.last()) })
+    }
+
 
     @Test
     fun `known recognizer errors map to human reasons`() {

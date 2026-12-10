@@ -6,12 +6,14 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,8 +70,7 @@ class FlashlightTool(private val context: Context) : VerifiableBridgeTool {
             try {
                 manager.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
                 manager.setTorchMode(cameraId, enabled)
-                latch.await()
-                val callbackReceived = true
+                val callbackReceived = runInterruptible { latch.await(4, TimeUnit.SECONDS) }
                 val actual = observed.get()
                 if (!callbackReceived || actual != enabled) {
                     failure(transport, "Android не подтвердил состояние вспышки.", "E_TORCH_UNVERIFIED")
@@ -108,4 +109,43 @@ class FlashlightTool(private val context: Context) : VerifiableBridgeTool {
 
     private fun failure(transport: BridgeTransport, message: String, code: String) =
         BridgeResult(false, transport, message, errorCode = code)
+}
+
+/** Controls media volume using the local Android audio service. */
+class MediaVolumeTool(private val context: Context) : AndroidBridgeTool {
+    override val id = "hardware.media_volume"
+    override val capability = BridgeCapability.HARDWARE_CONTROL
+    override val risk = ActionRisk.REVERSIBLE
+    override val supportedTransports = setOf(BridgeTransport.NATIVE)
+    override val agentDescription = "Читает громкость мультимедиа или устанавливает её в процентах. Без процента только читает."
+    override val agentInputSchema = """{"type":"object","properties":{"percent":{"type":"integer","minimum":0,"maximum":100}},"additionalProperties":false}"""
+
+    override fun validateAgentArguments(arguments: Map<String, String>): String? {
+        if (arguments.isEmpty()) return null
+        val percent = arguments["percent"]?.toIntOrNull()
+        return if (arguments.keys == setOf("percent") && percent != null && percent in 0..100) null
+        else "Укажите целое число percent от 0 до 100."
+    }
+
+    override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
+        validateAgentArguments(request.arguments)?.let { return BridgeResult(false, transport, it, errorCode = "E_ARGUMENT") }
+        val manager = context.getSystemService(AudioManager::class.java)
+            ?: return BridgeResult(false, transport, "AudioManager недоступен.", errorCode = "E_AUDIO_SERVICE")
+        val stream = AudioManager.STREAM_MUSIC
+        val max = manager.getStreamMaxVolume(stream)
+        val min = if (android.os.Build.VERSION.SDK_INT >= 28) manager.getStreamMinVolume(stream) else 0
+        val requested = request.arguments["percent"]?.toIntOrNull()?.let { min + ((max - min) * it + 50) / 100 }
+        if (requested != null) {
+            if (manager.isVolumeFixed) return BridgeResult(false, transport, "Android зафиксировал громкость.", errorCode = "E_VOLUME_FIXED")
+            manager.setStreamVolume(stream, requested, 0)
+        }
+        val actual = manager.getStreamVolume(stream)
+        return BridgeResult(
+            success = requested == null || requested == actual,
+            transport = transport,
+            message = "Громкость мультимедиа: $actual из $max.",
+            data = mapOf("level" to actual.toString(), "min" to min.toString(), "max" to max.toString()),
+            errorCode = if (requested == null || requested == actual) null else "E_VOLUME_UNVERIFIED"
+        )
+    }
 }

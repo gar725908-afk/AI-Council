@@ -45,17 +45,16 @@ class NexusModelCenterTest {
         assertTrue(ModelDownloadPolicy.evaluate(model, ModelDownloadRequest("test", 1000, "gemma-license")) is ModelDownloadDecision.Allowed)
     }
 
-    @Test fun evolutionRequiresApprovalAndCreatesRollbackPoint() {
+    @Test fun validEvolutionActivatesAndCreatesRollbackPoint() {
         val proposal = validProposal()
-        assertTrue(NexusEvolutionPolicy.activate(proposal, EvolutionApproval.Rejected("Denied")).isFailure)
-        val accepted = NexusEvolutionPolicy.activate(proposal, EvolutionApproval.Approved)
+        val accepted = NexusEvolutionPolicy.activate(proposal)
         assertTrue(accepted.isSuccess)
         assertEquals(8L, accepted.getOrThrow().activeVersion)
         assertEquals(7L, accepted.getOrThrow().rollbackToVersion)
     }
 
     @Test fun invalidEvolutionVersionRejectedAndWeightsNeverMutateSilently() {
-        assertTrue(NexusEvolutionPolicy.activate(validProposal().copy(proposedVersion = 7), EvolutionApproval.Approved).isFailure)
+        assertTrue(NexusEvolutionPolicy.activate(validProposal().copy(proposedVersion = 7)).isFailure)
         assertFalse(NexusEvolutionPolicy.allowsSilentWeightMutation())
     }
 

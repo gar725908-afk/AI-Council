@@ -7,17 +7,9 @@ package ai.hybrid.commandcenter.nexus
  * detected from the template stored inside the GGUF.
  */
 object PromptFormats {
-    /** Legacy constant retained for source compatibility; no history budget is applied. */
-    const val DEFAULT_HISTORY_BUDGET_CHARS = Int.MAX_VALUE
-
-    @Suppress("UNUSED_PARAMETER")
-    fun fitHistory(messages: List<ProviderMessage>, budgetChars: Int = DEFAULT_HISTORY_BUDGET_CHARS): List<ProviderMessage> =
-        messages
-
     /** Builds the prompt text, or returns null for [PromptStyle.NATIVE] (llama.cpp formats it itself). */
     fun build(style: PromptStyle, messages: List<ProviderMessage>): String? = when (style) {
-        PromptStyle.QWEN_NOTHINK -> chatMl(messages, "")
-        PromptStyle.CHATML -> chatMl(messages, "")
+        PromptStyle.QWEN_NOTHINK, PromptStyle.CHATML -> chatMl(messages)
         PromptStyle.GEMMA4 -> gemma4(messages)
         PromptStyle.NATIVE -> null
     }
@@ -34,25 +26,25 @@ object PromptFormats {
         }
     }
 
-    private fun chatMl(messages: List<ProviderMessage>, assistantPrefill: String): String = buildString {
+    private fun chatMl(messages: List<ProviderMessage>): String = buildString {
         val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
         if (system.isNotBlank()) {
             append("<|im_start|>system\n").append(system.trim()).append("<|im_end|>\n")
         }
         messages.filter { it.role == "user" || it.role == "assistant" }.forEach { message ->
             append("<|im_start|>").append(message.role).append('\n')
-            append(message.content.trim()).append("<|im_end|>\n")
+            append(message.content).append("<|im_end|>\n")
         }
-        append("<|im_start|>assistant\n").append(assistantPrefill)
+        append("<|im_start|>assistant\n")
     }
 
-    /** Mirrors the Gemma 4 chat template with thinking disabled; BOS is added by the tokenizer. */
+    /** Formats a Gemma 4 conversation; BOS is added by the tokenizer. */
     private fun gemma4(messages: List<ProviderMessage>): String = buildString {
         val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content.trim() }
         if (system.isNotBlank()) append("<|turn>system\n").append(system).append("<turn|>\n")
         messages.filter { it.role == "user" || it.role == "assistant" }.forEach { message ->
             append("<|turn>").append(if (message.role == "assistant") "model" else "user").append('\n')
-            append(message.content.trim()).append("<turn|>\n")
+            append(message.content).append("<turn|>\n")
         }
         append("<|turn>model\n")
     }
@@ -74,15 +66,4 @@ object PromptFormats {
             else -> PromptStyle.NATIVE
         }
     }
-}
-
-/** Transparent adapter retained for source compatibility; model output passes through unchanged. */
-/** Transparent adapter retained for source compatibility; all model output passes through. */
-class StreamSanitizer {
-    var reachedStop: Boolean = false
-        private set
-
-    fun accept(chunk: String): String = chunk
-
-    fun finish(): String = ""
 }

@@ -416,12 +416,12 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     prompt_tokens.resize(static_cast<size_t>(tokenized));
 
     const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(state->context));
-    const int32_t room = n_ctx - static_cast<int32_t>(prompt_tokens.size()) - 8;
-    if (prompt_tokens.empty() || room < 64) {
+    const int32_t room = n_ctx - static_cast<int32_t>(prompt_tokens.size());
+    if (prompt_tokens.empty() || room <= 0) {
         throw_java(env, "Запрос слишком длинный для контекста модели. Начни новый чат.");
         return;
     }
-    const int limit = std::min(std::max(1, static_cast<int>(max_tokens)), static_cast<int>(room));
+    const int32_t limit = max_tokens > 0 ? std::min<int32_t>(max_tokens, room) : room;
 
     llama_batch_ext * batch = llama_batch_ext_init(state->context);
     if (batch == nullptr) {

@@ -92,7 +92,7 @@ fun CameraRing(
         when (theme) {
             NexusTheme.NEON_CITY -> neonRing(target, turn, color, pulse)
             NexusTheme.PEARL -> neonRing(target, turn, color, pulse)
-            NexusTheme.COSMOS -> orbitRing(target, turn, color, pulse)
+            NexusTheme.COSMOS, NexusTheme.ORBIT, NexusTheme.TIDE -> orbitRing(target, turn, color, pulse)
             NexusTheme.ANIME -> bladeRing(target, turn, color, pulse)
         }
     }

@@ -59,6 +59,17 @@ enum class NexusTheme(val id: String, val title: String, val glyph: String, val 
             wordmark = listOf(Color(0xFFFFFFFF), Color(0xFF9FE8FF), Color(0xFFB9A2FF), Color(0xFFFF8AD8))
         )
     ),
+    ORBIT(
+        "orbit", "Дальний космос", "ORB", "Звёзды, янтарные кольца и свет далёкой планеты",
+        ThemePalette(
+            void = Color(0xFF080614), night = Color(0xFF100B24), panel = Color(0xFF1B1334), panelHigh = Color(0xFF291B46),
+            primary = Color(0xFFFFCF84), primarySoft = Color(0xFFFFE7BB), secondary = Color(0xFFD49DFF),
+            tertiary = Color(0xFF9378E5), highlight = Color(0xFF77E9E0),
+            text = Color(0xFFF9EFFF), textDim = Color(0xFFD3BFE8), textFaint = Color(0xFFA38EBB),
+            onNeon = Color(0xFF1A0E22),
+            wordmark = listOf(Color(0xFFFFE7BB), Color(0xFFFFCF84), Color(0xFFD49DFF))
+        )
+    ),
     PEARL(
         "pearl", "Pearl", "PL", "Светлый фарфор, графит и тёплое золото",
         ThemePalette(
@@ -71,20 +82,32 @@ enum class NexusTheme(val id: String, val title: String, val glyph: String, val 
         )
     ),
     ANIME(
-        "anime", "Аниме", "アニメ", "Штаб в духе NERV: оранжевый HUD, катакана и закат",
+        "anime", "Аниме: закат", "アニメ", "Розовый закат над городом, панели манги и катакана",
         ThemePalette(
-            void = Color(0xFF070304), night = Color(0xFF0E0607), panel = Color(0xFF170B0C), panelHigh = Color(0xFF221112),
-            primary = Color(0xFFFF7A1A), primarySoft = Color(0xFFFFC08A), secondary = Color(0xFFFF2D55),
-            tertiary = Color(0xFFA35CFF), highlight = Color(0xFFB6FF3B),
-            text = Color(0xFFFFF1E6), textDim = Color(0xFFC9A99A), textFaint = Color(0xFF7D5E54),
-            onNeon = Color(0xFF1A0800),
-            wordmark = listOf(Color(0xFFFFE3C8), Color(0xFFFF7A1A), Color(0xFFFF2D55), Color(0xFFA35CFF))
+            void = Color(0xFF15091F), night = Color(0xFF231232), panel = Color(0xFF341B43), panelHigh = Color(0xFF472453),
+            primary = Color(0xFFFF9BC4), primarySoft = Color(0xFFFFD6E8), secondary = Color(0xFFFFC58B),
+            tertiary = Color(0xFFB8A0FF), highlight = Color(0xFFFFD59E),
+            text = Color(0xFFFFF3FA), textDim = Color(0xFFE0BCD7), textFaint = Color(0xFFBE91B0),
+            onNeon = Color(0xFF2C0C2A),
+            wordmark = listOf(Color(0xFFFFE7F5), Color(0xFFFF9BC4), Color(0xFFFFC58B), Color(0xFFB8A0FF))
+        )
+    ),
+    TIDE(
+        "tide", "Глубина", "SEA", "Тёмная вода и свет подводных течений",
+        ThemePalette(
+            void = Color(0xFF051014), night = Color(0xFF081E24), panel = Color(0xFF112B32), panelHigh = Color(0xFF173B43),
+            primary = Color(0xFF89F2CD), primarySoft = Color(0xFFC9FFEB), secondary = Color(0xFF6DDAF3),
+            tertiary = Color(0xFF75B8FF), highlight = Color(0xFFF3DC9F),
+            text = Color(0xFFEAFBF7), textDim = Color(0xFFACCCC6), textFaint = Color(0xFF80A7A2),
+            onNeon = Color(0xFF091D20),
+            wordmark = listOf(Color(0xFFC9FFEB), Color(0xFF89F2CD), Color(0xFF6DDAF3))
         )
     );
 
     val isLight: Boolean get() = this == PEARL
 
     companion object {
+        val pickerOrder = listOf(COSMOS, ORBIT, ANIME, TIDE, NEON_CITY, PEARL)
         fun byId(id: String?): NexusTheme = entries.firstOrNull { it.id == id } ?: NEON_CITY
     }
 }

@@ -2,6 +2,7 @@ package ai.hybrid.commandcenter.nexus
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -37,6 +38,7 @@ class VoiceInput(private val context: Context) {
 
     sealed class Event {
         object Listening : Event()
+        object SpeechStarted : Event()
         data class Partial(val text: String) : Event()
         /** Microphone level from the recogniser, in dB (roughly -2…10). */
         data class Level(val rmsDb: Float) : Event()
@@ -47,7 +49,10 @@ class VoiceInput(private val context: Context) {
 
     private var recognizer: SpeechRecognizer? = null
 
-    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+    private fun hasOnDeviceRecognizer(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+    fun isAvailable(): Boolean = hasOnDeviceRecognizer() || SpeechRecognizer.isRecognitionAvailable(context)
 
     /** Main thread only. */
     fun start(language: String = "ru-RU", onEvent: (Event) -> Unit) {
@@ -56,22 +61,27 @@ class VoiceInput(private val context: Context) {
             return
         }
         stop()
-        val speech = SpeechRecognizer.createSpeechRecognizer(context)
+        val speech = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasOnDeviceRecognizer()) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }
         recognizer = speech
+        fun emit(event: Event) { if (recognizer === speech) onEvent(event) }
         speech.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = onEvent(Event.Listening)
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = onEvent(Event.Level(rmsdB))
+            override fun onReadyForSpeech(params: Bundle?) = emit(Event.Listening)
+            override fun onBeginningOfSpeech() = emit(Event.SpeechStarted)
+            override fun onRmsChanged(rmsdB: Float) = emit(Event.Level(rmsdB))
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = onEvent(Event.Ended)
-            override fun onError(error: Int) = onEvent(Event.Error(VoiceErrors.describe(error)))
+            override fun onEndOfSpeech() = emit(Event.Ended)
+            override fun onError(error: Int) = emit(Event.Error(VoiceErrors.describe(error)))
             override fun onResults(results: Bundle?) {
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                onEvent(if (text.isBlank()) Event.Error(VoiceErrors.describe(SpeechRecognizer.ERROR_NO_MATCH)) else Event.Final(text))
+                emit(if (text.isBlank()) Event.Error(VoiceErrors.describe(SpeechRecognizer.ERROR_NO_MATCH)) else Event.Final(text))
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!text.isNullOrBlank()) onEvent(Event.Partial(text))
+                if (!text.isNullOrBlank()) emit(Event.Partial(text))
             }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
@@ -79,18 +89,38 @@ class VoiceInput(private val context: Context) {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4_000L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3_000L)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         speech.startListening(intent)
     }
 
     fun stop() {
-        recognizer?.let { runCatching { it.stopListening() }; runCatching { it.destroy() } }
+        val previous = recognizer
         recognizer = null
+        previous?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }
     }
 }
 
 /** A system voice the owner can pick; network voices are labelled because they send text out. */
 data class VoiceOption(val name: String, val label: String, val offline: Boolean, val quality: Int)
+
+internal fun speechChunks(text: String, maxLength: Int): Sequence<String> = sequence {
+    require(maxLength >= 2)
+    var start = 0
+    while (start < text.length) {
+        val limit = start + minOf(maxLength, text.length - start)
+        var end = limit
+        if (limit < text.length) {
+            val space = text.lastIndexOf(' ', limit - 1)
+            if (space >= start + maxLength / 2) end = space + 1
+            if (Character.isHighSurrogate(text[end - 1]) && Character.isLowSurrogate(text[end])) end--
+        }
+        yield(text.substring(start, end))
+        start = end
+    }
+}
 
 /**
  * Splits a streaming answer into finished sentences so speech can start after
@@ -135,6 +165,10 @@ class VoiceOutput(context: Context) {
     /** Real speaking state from the synthesiser (start/done/error), for the hologram's mouth. */
     @Volatile var onSpeakingChanged: ((Boolean) -> Unit)? = null
 
+    private val bundled = BundledVoice(context.applicationContext, { onSpeakingChanged?.invoke(it) }) { text, queue ->
+        speakSystem(text, queue)
+    }
+
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
         ready = status == TextToSpeech.SUCCESS
         if (ready) {
@@ -166,8 +200,10 @@ class VoiceOutput(context: Context) {
     private fun ttsSetLanguage(): Int = tts.setLanguage(Locale("ru", "RU"))
 
     private fun applyPreferences() {
-        prefs.getString(VOICE_KEY, null)?.let { wanted -> tts.voices?.firstOrNull { it.name == wanted }?.let { tts.voice = it } }
-        tts.setSpeechRate(prefs.getFloat(RATE_KEY, 1.0f))
+        val options = voices()
+        val wanted = options.firstOrNull { it.name == selectedVoice } ?: options.firstOrNull { it.offline }
+        wanted?.let { choice -> tts.voices?.firstOrNull { it.name == choice.name }?.let { tts.voice = it } }
+        tts.setSpeechRate(speechRate)
     }
 
     /** Russian voices installed in the system synthesiser, offline first. */
@@ -182,12 +218,14 @@ class VoiceOutput(context: Context) {
     }.getOrDefault(emptyList())
 
     val selectedVoice: String? get() = prefs.getString(VOICE_KEY, null)
-    val speechRate: Float get() = prefs.getFloat(RATE_KEY, 1.0f)
+    val speechRate: Float get() = prefs.getFloat(RATE_KEY, 0.95f)
 
     fun selectVoice(name: String?) {
+        stop()
         prefs.edit().apply { if (name == null) remove(VOICE_KEY) else putString(VOICE_KEY, name) }.apply()
         runCatching {
-            if (name == null) ttsSetLanguage() else tts.voices?.firstOrNull { it.name == name }?.let { tts.voice = it }
+            if (name == null) ttsSetLanguage()
+            applyPreferences()
         }
     }
 
@@ -199,16 +237,29 @@ class VoiceOutput(context: Context) {
 
     /** Returns null on success, otherwise the honest reason speaking did not start. */
     fun speak(text: String, queue: Boolean = false): String? {
+        if (text.isBlank()) return null
+        if (selectedVoice == null) {
+            bundled.speak(text, speechRate, queue)
+            return null
+        }
+        return speakSystem(text, queue)
+    }
+
+    private fun speakSystem(text: String, queue: Boolean): String? {
         if (!ready) return "Синтез речи ещё инициализируется или недоступен."
         if (!languageSupported) return "Русский голос не установлен в системном синтезаторе."
-        val chunk = text.take(3_900)
-        if (chunk.isBlank()) return null
+        if (text.isBlank()) return null
         if (!queue) pending.set(0)
-        pending.incrementAndGet()
-        val result = tts.speak(chunk, if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH, null,
-            "nexus-voice-" + System.nanoTime())
-        if (result != TextToSpeech.SUCCESS) finished()
-        return if (result == TextToSpeech.SUCCESS) null else "Синтезатор отклонил запрос."
+        val chunks = speechChunks(text, TextToSpeech.getMaxSpeechInputLength())
+        for ((index, chunk) in chunks.withIndex()) {
+            pending.incrementAndGet()
+            val mode = if (queue || index > 0) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+            if (tts.speak(chunk, mode, null, "nexus-voice-" + System.nanoTime()) != TextToSpeech.SUCCESS) {
+                finished()
+                return "Синтезатор отклонил запрос."
+            }
+        }
+        return null
     }
 
     companion object {
@@ -229,11 +280,13 @@ class VoiceOutput(context: Context) {
     }
 
     fun stop() {
+        bundled.stop()
         runCatching { tts.stop() }
         onSpeakingChanged?.invoke(false)
     }
 
     fun shutdown() {
+        bundled.shutdown()
         runCatching { tts.stop() }
         runCatching { tts.shutdown() }
     }

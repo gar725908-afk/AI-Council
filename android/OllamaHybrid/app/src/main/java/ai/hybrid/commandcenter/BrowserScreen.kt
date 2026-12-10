@@ -41,6 +41,7 @@ import android.os.Environment
 import android.view.ViewGroup
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -91,8 +92,6 @@ private val SignalRed = Color(0xFFFF3B5C)
 private val PrimaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.Text
 private val SecondaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.TextDim
 
-private const val MAX_PAGE_TEXT_CHARS = 200_000
-
 /**
  * Cyber Browser (handoff 4.4): tabs with retained WebViews, honest address
  * policy, persistent clearable history, downloads handed to the system
@@ -132,9 +131,9 @@ fun BrowserScreen(
     }
 
     fun navigateTo(input: String) {
-        val url = BrowserUrlPolicy.normalize(input)
+        val url = BrowserUrlPolicy.navigationOrSearch(input)
         if (url == null) {
-            setStatus("Введите адрес сайта (например, zakupki.gov.ru). Поиск по словам не подставляется автоматически.", true)
+            setStatus("Введите запрос для поиска или адрес HTTP/HTTPS.", true)
             return
         }
         statusLine = null
@@ -151,7 +150,7 @@ fun BrowserScreen(
         view.evaluateJavascript("(function(){return document.body ? document.body.innerText : '';})();") { encoded ->
             val text = runCatching { JSONTokener(encoded).nextValue() as? String }.getOrNull().orEmpty()
             if (text.isBlank()) setStatus("На странице не найден текст.", true)
-            else onText(text.take(MAX_PAGE_TEXT_CHARS))
+            else onText(text)
         }
     }
 
@@ -173,7 +172,16 @@ fun BrowserScreen(
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 tabs = tabs.update(tabId, url = url, title = "")
-                if (tabs.selectedId == tabId) address = url
+                if (tabs.selectedId == tabId) {
+                    address = url
+                    statusLine = null
+                }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame && tabs.selectedId == tabId) {
+                    setStatus("Страница не загрузилась: ${error.description}", true)
+                }
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -231,7 +239,8 @@ fun BrowserScreen(
                         .clickable {
                             tabs = tabs.select(tab.id)
                             address = tab.url.orEmpty()
-                            progress = 100
+                            progress = webViews[tab.id]?.progress ?: 100
+                            statusLine = null
                         }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -253,6 +262,7 @@ fun BrowserScreen(
                         tabs = tabs.open()
                         address = ""
                         progress = 100
+                        statusLine = null
                     },
                     size = 38.dp,
                     contentDescription = "Новая вкладка"
@@ -266,6 +276,8 @@ fun BrowserScreen(
                         webViews.remove(closing)?.destroy()
                         tabs = tabs.close(closing)
                         address = tabs.selected.url.orEmpty()
+                        progress = webViews[tabs.selectedId]?.progress ?: 100
+                        statusLine = null
                     },
                     size = 38.dp,
                     tint = SignalRed,
@@ -291,7 +303,7 @@ fun BrowserScreen(
                 }
                 BasicTextField(
                     value = address,
-                    onValueChange = { address = it.take(2048) },
+                    onValueChange = { address = it },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = PrimaryText),
                     cursorBrush = SolidColor(Cyan),
@@ -355,6 +367,13 @@ fun BrowserScreen(
                 size = 38.dp,
                 tint = SecondaryText,
                 contentDescription = "Обновить"
+            )
+            CircleIconButton(
+                NexIcons.ChevronRight,
+                onClick = { currentWebView?.let { if (it.canGoForward()) it.goForward() } },
+                size = 38.dp,
+                tint = SecondaryText,
+                contentDescription = "Вперёд"
             )
             CircleIconButton(
                 NexIcons.History,

@@ -9,6 +9,15 @@ object BrowserUrlPolicy {
 
     private val hostLike = Regex("""^[\p{L}\p{N}.-]+(:\d{1,5})?(/.*)?$""")
 
+    fun navigationOrSearch(input: String): String? {
+        normalize(input)?.let { return it }
+        val query = input.trim()
+        if (query.isBlank() || query.any { it.isISOControl() }) return null
+        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(query) || "://" in query) return null
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        return "https://duckduckgo.com/?q=$encoded"
+    }
+
     fun normalize(input: String): String? {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return null

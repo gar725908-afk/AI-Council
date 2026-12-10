@@ -189,11 +189,11 @@ class ShellFlowTest {
         // (SUCCESS / FAILED / DENIED_*). Wait for the terminal record; merely waiting for
         // the first audit races the execution and can observe STARTED as a false failure.
         compose.waitUntil(40_000) {
-            app.missionJournal.getRecentToolAudit(1).singleOrNull()?.outcome?.let {
+            app.missionJournal.getRecentToolAudit().firstOrNull()?.outcome?.let {
                 it == "SUCCESS" || it == "FAILED" || it == "TIMEOUT" || it == "CANCELLED" || it.startsWith("DENIED_")
             } == true
         }
-        val audit = app.missionJournal.getRecentToolAudit(1).single()
+        val audit = app.missionJournal.getRecentToolAudit().first()
         assertEquals("device.diagnostics", audit.toolId)
         assertEquals("nex", audit.initiator)
         assertEquals("SUCCESS: ${audit.detail}", "SUCCESS", audit.outcome)

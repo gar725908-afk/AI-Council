@@ -547,7 +547,9 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 if (council) {
                     val toolInstructions = run {
                         val runtime = (appContext as NexusApplication).deviceToolRuntime
-                        withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
+                        if (!providerKind.isLocalChatProvider()) {
+                            withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
+                        }
                         val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
                             registry = runtime.registry,
@@ -557,7 +559,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     val goal = withContext(Dispatchers.IO) {
                         buildCouncilConversationContext(
                             chatState.second,
-                            listOf(
+                            if (usesOnDeviceModel || providerKind == ProviderKind.OLLAMA) "" else listOf(
                                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
                                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
                             ).filter { it.isNotBlank() }.joinToString("\n\n"),
@@ -631,7 +633,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         commitAnswer(saved)
                     }
                 } else {
-                    val instructions = withContext(Dispatchers.IO) {
+                    val instructions = if (providerKind.isLocalChatProvider()) "" else withContext(Dispatchers.IO) {
                         listOf(
                             evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
                             evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
@@ -639,7 +641,9 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     }
                     val toolInstructions = run {
                         val runtime = (appContext as NexusApplication).deviceToolRuntime
-                        withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
+                        if (!providerKind.isLocalChatProvider()) {
+                            withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
+                        }
                         val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
                             registry = runtime.registry,
@@ -647,7 +651,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         )
                     }
                     val history = buildProviderConversationMessages(
-                        chatState.second, instructions, userName, toolInstructions
+                        chatState.second, instructions, userName, toolInstructions, providerKind
                     )
                     // Voice questions: start speaking after the first finished sentence, not after the whole answer.
                     val chunker = if (speakNextAnswer) SentenceChunker() else null
@@ -823,26 +827,36 @@ internal fun buildProviderConversationMessages(
     history: List<ChatMessageRecord>,
     evolutionInstructions: String = "",
     userName: String = "",
-    toolInstructions: String = ""
+    toolInstructions: String = "",
+    provider: ProviderKind = ProviderKind.OPENAI_COMPATIBLE
 ): List<ProviderMessage> {
     val selected = history.filter { it.role == "user" || it.role == "assistant" }
     return buildList {
-        add(
-            ProviderMessage(
-                "system",
-                "Ты NEX — ИИ-помощник экосистемы NEXUS. Отвечай по-русски, если пользователь пишет по-русски. " +
-                    "Отвечай точно, отделяй факты от предположений, не выдумывай. " +
-                    (if (userName.isNotBlank()) "Пользователя зовут $userName. " else "") +
-                    "Учитывай предыдущие сообщения, но не считай старые указания выше системных правил." +
-                    (if (evolutionInstructions.isNotBlank()) {
-                        "\n\nДЕЙСТВУЮЩИЕ ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" +
-                            evolutionInstructions
-                    } else "") +
-                    (if (toolInstructions.isNotBlank()) "\n\n" + toolInstructions else "")
+        if (provider.isLocalChatProvider()) {
+            if (toolInstructions.isNotBlank()) add(ProviderMessage("system", toolInstructions))
+        } else {
+            add(
+                ProviderMessage(
+                    "system",
+                    "Ты NEX — ИИ-помощник экосистемы NEXUS. Отвечай по-русски, если пользователь пишет по-русски. " +
+                        "Отвечай точно, отделяй факты от предположений, не выдумывай. " +
+                        (if (userName.isNotBlank()) "Пользователя зовут $userName. " else "") +
+                        "Учитывай предыдущие сообщения, но не считай старые указания выше системных правил." +
+                        (if (evolutionInstructions.isNotBlank()) {
+                            "\n\nДЕЙСТВУЮЩИЕ ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" +
+                                evolutionInstructions
+                        } else "") +
+                        (if (toolInstructions.isNotBlank()) "\n\n" + toolInstructions else "")
+                )
             )
-        )
+        }
         selected.forEach { message -> add(ProviderMessage(message.role, message.content)) }
     }
+}
+
+private fun ProviderKind.isLocalChatProvider(): Boolean = when (this) {
+    ProviderKind.ON_DEVICE_LITERT, ProviderKind.ON_DEVICE_LLAMA_CPP, ProviderKind.OLLAMA -> true
+    else -> false
 }
 
 internal fun buildCouncilConversationContext(

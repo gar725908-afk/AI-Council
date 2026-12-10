@@ -202,7 +202,7 @@ internal fun DrawScope.drawAnimeScene(
     val horizon = h * 0.66f
     drawRect(
         Brush.verticalGradient(
-            0f to p.void, 0.40f to Color(0xFF15070A), 0.62f to Color(0xFF3A0E16), 0.70f to Color(0xFF1C0709), 1f to Color(0xFF0A0405)
+            0f to p.void, 0.40f to p.night, 0.62f to p.panelHigh, 0.70f to p.panel, 1f to p.void
         )
     )
     glow(Offset(w * 0.1f, h * 0.12f), w * 0.8f, p.tertiary, 0.10f)
@@ -233,7 +233,7 @@ internal fun DrawScope.drawAnimeScene(
             var cut = sun.y - sr * 0.18f
             while (cut < horizon && k < 9) {
                 val thickness = (1.5f + k * 1.4f) * d
-                drawRect(Color(0xFF2A0A10), topLeft = Offset(sun.x - sr, cut), size = Size(2 * sr, thickness))
+                drawRect(p.panel, topLeft = Offset(sun.x - sr, cut), size = Size(2 * sr, thickness))
                 cut += thickness + (9f - k * 0.6f) * d
                 k++
             }

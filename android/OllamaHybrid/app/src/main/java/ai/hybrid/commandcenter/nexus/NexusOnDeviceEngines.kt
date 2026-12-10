@@ -151,7 +151,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
             }
         }
         val config = ConversationConfig(
-            systemInstruction = Contents.of(systemText),
+            systemInstruction = systemText.takeIf { it.isNotBlank() }?.let { Contents.of(it) },
             initialMessages = initial,
             // Do not truncate the token distribution at the NEXUS layer.
             // LiteRT-LM requires a positive topK; Int.MAX_VALUE exceeds any practical model vocabulary.
@@ -217,14 +217,12 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         check(!closed.get()) { "llama.cpp gateway уже закрыт." }
         require(request.apiKey.isBlank()) { "Локальный llama.cpp не использует API-ключ." }
         val nativeHandle = getOrCreateHandle()
-        val history = PromptFormats.fitHistory(request.messages)
         // The template is read from the engine, so the engine must not be freed
         // meanwhile: a model switch or close() takes the write lock first.
         val prompt = withContext(Dispatchers.IO) {
-            withHandle(nativeHandle) { buildPrompt(it, loadedStyle, history) }
+            withHandle(nativeHandle) { buildPrompt(it, loadedStyle, request.messages) }
         }
         val requestGeneration = generation.incrementAndGet()
-        val sanitizer = StreamSanitizer()
         val job = launch(Dispatchers.IO) {
             val readLock = handleLock.readLock()
             readLock.lock()
@@ -233,21 +231,14 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                     "llama.cpp gateway closed before generation started."
                 }
                 NativeLlamaBridge.nativeGenerate(
-                    nativeHandle, prompt.toByteArray(Charsets.UTF_8), Int.MAX_VALUE, request.temperature.toFloat(),
+                    nativeHandle, prompt.toByteArray(Charsets.UTF_8), 0, request.temperature.toFloat(),
                     object : LlamaTokenSink {
                         override fun onToken(value: ByteArray): Boolean {
                             if (generation.get() != requestGeneration) return false
-                            val text = sanitizer.accept(String(value, Charsets.UTF_8))
-                            if (text.isNotEmpty()) {
-                                val sent = channel.trySendBlocking(text)
-                                if (sent.isFailure) return false
-                            }
-                            return !sanitizer.reachedStop
+                            return channel.trySendBlocking(String(value, Charsets.UTF_8)).isSuccess
                         }
                     }
                 )
-                val tail = sanitizer.finish()
-                if (tail.isNotEmpty() && generation.get() == requestGeneration) channel.trySendBlocking(tail)
                 close()
             } catch (error: Throwable) {
                 close(error)
@@ -411,6 +402,7 @@ internal object NativeLlamaBridge {
     external fun nativeMetadata(handle: Long, key: String): ByteArray?
     external fun nativeChatTemplate(handle: Long): ByteArray?
     external fun nativeFormatChat(handle: Long, roles: Array<ByteArray>, contents: Array<ByteArray>): ByteArray?
+    /** A nonpositive maxTokens lets the model use the available context for the response. */
     external fun nativeGenerate(handle: Long, prompt: ByteArray, maxTokens: Int, temperature: Float, sink: LlamaTokenSink)
     external fun nativeCancel(handle: Long)
     external fun nativeDestroy(handle: Long)

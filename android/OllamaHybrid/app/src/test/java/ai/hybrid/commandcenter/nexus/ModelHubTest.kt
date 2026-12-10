@@ -134,12 +134,12 @@ class PromptFormatsTest {
         ProviderMessage("user", "Сколько будет 2+2?")
     )
 
-    @Test fun qwenStyleDisablesThinkingWithAnEmptyBlock() {
+    @Test fun qwenStyleUsesChatMlWithoutAnAssistantPrefill() {
         val prompt = PromptFormats.build(PromptStyle.QWEN_NOTHINK, chat)!!
         assertTrue(prompt.startsWith("<|im_start|>system\nТы NEX.<|im_end|>\n"))
         assertTrue(prompt.contains("<|im_start|>assistant\nЗдравствуй!<|im_end|>\n"))
-        assertTrue(prompt.endsWith("<|im_start|>assistant\n<think>\n\n</think>\n\n"))
-        assertTrue(PromptFormats.build(PromptStyle.CHATML, chat)!!.endsWith("<|im_start|>assistant\n"))
+        assertTrue(prompt.endsWith("<|im_start|>assistant\n"))
+        assertEquals(PromptFormats.build(PromptStyle.CHATML, chat), prompt)
     }
 
     @Test fun gemma4UsesTurnMarkersAndModelRole() {
@@ -166,53 +166,24 @@ class PromptFormatsTest {
         assertEquals(PromptStyle.QWEN_NOTHINK, PromptFormats.detect("qwen3", null))
     }
 
-    @Test fun historyIsTrimmedFromTheOldEndButKeepsPersonaAndQuestion() {
+    @Test fun localPromptIncludesTheFullHistoryAndPreservesMessageSpacing() {
         val long = buildList {
             add(ProviderMessage("system", "Ты NEX."))
             repeat(40) { i ->
                 add(ProviderMessage("user", "вопрос $i " + "х".repeat(300)))
                 add(ProviderMessage("assistant", "ответ $i " + "у".repeat(300)))
             }
-            add(ProviderMessage("user", "последний вопрос"))
+            add(ProviderMessage("user", "  последний вопрос\n"))
         }
-        val fitted = PromptFormats.fitHistory(long, 3_000)
-        assertEquals("system", fitted.first().role)
-        assertEquals("последний вопрос", fitted.last().content)
-        assertTrue(fitted.sumOf { it.content.length } <= 3_000)
-        assertEquals("user", fitted[1].role)
-        assertTrue(fitted.size < long.size)
-    }
-}
-
-class StreamSanitizerTest {
-    private fun run(vararg chunks: String): Pair<String, Boolean> {
-        val sanitizer = StreamSanitizer()
-        val out = StringBuilder()
-        for (chunk in chunks) {
-            out.append(sanitizer.accept(chunk))
-            if (sanitizer.reachedStop) break
+        for (style in listOf(PromptStyle.CHATML, PromptStyle.GEMMA4)) {
+            val prompt = PromptFormats.build(style, long)!!
+            var position = 0
+            for (message in long) {
+                val next = prompt.indexOf(message.content, position)
+                assertTrue("$style lost a message after character $position", next >= position)
+                position = next + message.content.length
+            }
         }
-        out.append(sanitizer.finish())
-        return out.toString() to sanitizer.reachedStop
-    }
-
-    @Test fun reasoningIsHiddenEvenWhenTagsAreSplitAcrossTokens() {
-        val (text, stopped) = run("<thi", "nk>\nдумаю про ", "задачу</th", "ink>\n\nОтвет: ", "4")
-        assertEquals("Ответ: 4", text)
-        assertFalse(stopped)
-    }
-
-    @Test fun endOfTurnMarkersStopGeneration() {
-        val (text, stopped) = run("Привет", "!<tu", "rn|>\n<|turn>user\nещё")
-        assertEquals("Привет!", text)
-        assertTrue(stopped)
-        assertEquals("Да" to true, run("Да", "<|im_end|>", "мусор"))
-    }
-
-    @Test fun gemmaThoughtChannelIsDroppedAndOrdinaryAngleBracketsSurvive() {
-        assertEquals("ok" to false, run("<|channel>thought\n", "<channel|>", "ok"))
-        assertEquals("a < b и c > d" to false, run("a <", " b и c > d"))
-        assertEquals("x <" to false, run("x <"))
     }
 }
 

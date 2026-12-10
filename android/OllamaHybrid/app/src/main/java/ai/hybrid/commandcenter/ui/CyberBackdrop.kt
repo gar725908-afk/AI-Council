@@ -160,6 +160,21 @@ fun CyberBackdrop(
                         pool(Offset(w * 0.94f, h * 0.76f), w * 0.78f, Cyber.Violet, 0.025f)
                     }
                     NexusTheme.COSMOS -> drawSpaceScene(stars, sceneAlpha, t, vivid)
+                    NexusTheme.ORBIT -> {
+                        drawSpaceScene(stars, sceneAlpha, t, vivid)
+                        pool(Offset(w * 0.81f, h * 0.27f), w * 0.95f, theme.palette.primary, 0.11f)
+                    }
+                    NexusTheme.TIDE -> {
+                        val palette = theme.palette
+                        drawRect(Brush.verticalGradient(listOf(palette.night, palette.void, palette.panel)))
+                        pool(Offset(w * 0.68f, h * 0.14f), w, palette.primary, 0.15f)
+                        repeat(6) { band ->
+                            val y = h * (0.28f + band * 0.13f)
+                            drawOval(palette.secondary.copy(alpha = 0.09f - band * 0.009f),
+                                topLeft = Offset(-w * 0.36f, y), size = Size(w * 1.65f, h * 0.39f),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                        }
+                    }
                     NexusTheme.ANIME -> drawAnimeScene(
                         skylineDraw = { horizon, a -> drawCity(buildings, horizon, a, silhouette = true) },
                         gridDraw = { horizon, a -> drawGrid(horizon, a, drift, haze = Color(0xFF1C0709)) },

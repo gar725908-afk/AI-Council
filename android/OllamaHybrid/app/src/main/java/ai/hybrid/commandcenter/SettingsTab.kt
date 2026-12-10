@@ -246,12 +246,7 @@ private fun VoicePicker(chat: ChatController) {
     }
     ai.hybrid.commandcenter.ui.HudDivider(accent = Cyber.Violet)
     ai.hybrid.commandcenter.ui.HudLabel("Голос синтезатора", color = Cyber.Violet)
-    if (voices.isEmpty()) {
-        Text(
-            "Русских голосов в синтезаторе Android не найдено. Установи их: Настройки → Специальные возможности → Синтез речи.",
-            style = NexusTypography.bodySmall, color = Cyber.TextDim
-        )
-    } else {
+    run {
         val options = listOf<ai.hybrid.commandcenter.nexus.VoiceOption?>(null) + voices
         options.forEach { voice ->
             val active = voice?.name == selected
@@ -268,7 +263,7 @@ private fun VoicePicker(chat: ChatController) {
                     Modifier.size(12.dp).border(1.dp, Cyber.Violet, CircleShape)
                         .then(if (active) Modifier.background(Cyber.Violet, CircleShape) else Modifier)
                 )
-                Text(voice?.label ?: "Системный по умолчанию", style = NexusTypography.bodyMedium, color = Cyber.Text, modifier = Modifier.weight(1f))
+                Text(voice?.label ?: "Дмитрий · встроенный", style = NexusTypography.bodyMedium, color = Cyber.Text, modifier = Modifier.weight(1f))
                 if (voice != null) {
                     ai.hybrid.commandcenter.ui.HudChip(if (voice.offline) "Офлайн" else "Через интернет", if (voice.offline) Cyber.Green else Cyber.Amber)
                 }

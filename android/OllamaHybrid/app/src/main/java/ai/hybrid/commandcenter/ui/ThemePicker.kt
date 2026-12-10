@@ -28,14 +28,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 
-/** Four theme tiles, horizontally scrollable on narrow phones. */
+/** Theme tiles, horizontally scrollable on narrow phones. */
 @Composable
 fun ThemePicker(selected: NexusTheme, onSelect: (NexusTheme) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        NexusTheme.entries.forEach { theme ->
+        NexusTheme.pickerOrder.forEach { theme ->
             ThemeTile(theme, theme == selected, Modifier.width(116.dp)) { onSelect(theme) }
         }
     }
@@ -75,16 +75,23 @@ private fun ThemeTile(theme: NexusTheme, active: Boolean, modifier: Modifier, on
                     drawLine(p.primary.copy(alpha = 0.72f), Offset(0f, h * 0.82f), Offset(w, h * 0.58f), 2.dp.toPx())
                     drawLine(p.tertiary.copy(alpha = 0.22f), Offset(0f, h * 0.90f), Offset(w, h * 0.74f), 1.dp.toPx())
                 }
-                NexusTheme.COSMOS -> {
+                NexusTheme.COSMOS, NexusTheme.ORBIT -> {
                     val rnd = Random(9)
                     repeat(40) {
                         drawCircle(Color.White.copy(alpha = 0.5f + rnd.nextFloat() * 0.5f), 0.6f + rnd.nextFloat() * 1.2f,
                             Offset(rnd.nextFloat() * w, rnd.nextFloat() * h))
                     }
                     val c = Offset(w * 0.75f, h * 1.05f)
-                    drawCircle(Brush.radialGradient(listOf(p.tertiary, Color(0xFF110A30)), center = c - Offset(10f, 20f), radius = h),
+                    drawCircle(Brush.radialGradient(listOf(p.tertiary, p.void), center = c - Offset(10f, 20f), radius = h),
                         radius = h * 0.62f, center = c)
                     drawOval(p.primarySoft.copy(alpha = 0.7f), Offset(c.x - h, c.y - h * 0.62f), Size(h * 2f, h * 0.3f), style = Stroke(2f))
+                }
+                NexusTheme.TIDE -> {
+                    repeat(5) { line ->
+                        drawOval(p.primary.copy(alpha = 0.26f - line * 0.035f),
+                            Offset(-w * 0.35f, h * (0.25f + line * 0.17f)), Size(w * 1.65f, h * 0.61f),
+                            style = Stroke(1.5.dp.toPx()))
+                    }
                 }
                 NexusTheme.ANIME -> {
                     val sun = Offset(w * 0.5f, h * 0.8f)
