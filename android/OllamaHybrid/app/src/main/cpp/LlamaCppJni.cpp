@@ -3,6 +3,7 @@
 #include <llama.h>
 #include <ggml-backend.h>
 #include "ContextCapacity.h"
+#include "ContextReplay.h"
 
 #include <atomic>
 #include <algorithm>
@@ -48,6 +49,10 @@ struct NexusLlamaState {
     // Tokens whose keys/values are in the KV cache (sequence 0): the next turn
     // re-uses the longest common prefix instead of re-reading the whole chat.
     std::vector<llama_token> cached;
+    // End positions of successful llama_process calls. Replaying a generated
+    // token inside a large prefill changes CPU attention arithmetic (including
+    // Q precision), so token ids alone are insufficient to reproduce the state.
+    std::vector<uint32_t> cached_batch_ends;
     std::shared_mutex lifecycle;      // shared: any use; exclusive: release
     std::mutex generation_mutex;      // one generation at a time: the KV cache is per context
     std::atomic<bool> cancelled{false};
@@ -66,6 +71,7 @@ struct NexusLlamaState {
         vocab = nullptr;
         file = nullptr;
         cached.clear();
+        cached_batch_ends.clear();
     }
 
     ~NexusLlamaState() { release(); }
@@ -189,6 +195,7 @@ enum class DecodeStatus { ready, cancelled, failed };
 static void clear_cache(NexusLlamaState & state) {
     if (state.context != nullptr) llama_memory_clear(llama_get_memory(state.context), false);
     state.cached.clear();
+    state.cached_batch_ends.clear();
 }
 
 // Used both for the new prompt tail and for replay after a context allocation.
@@ -196,7 +203,7 @@ static void clear_cache(NexusLlamaState & state) {
 // already describe every generated token, and survive the context replacement.
 static DecodeStatus decode_tokens(
     NexusLlamaState & state, llama_batch_ext * batch,
-    const llama_token * tokens, size_t count, llama_pos first_position
+    const llama_token * tokens, size_t count, llama_pos first_position, bool remember_batches = true
 ) {
     const uint32_t n_batch = llama_n_batch(state.context);
     for (size_t offset = 0; offset < count; offset += n_batch) {
@@ -206,6 +213,9 @@ static DecodeStatus decode_tokens(
             llama_process(state.context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
         if (stop_requested(state)) return DecodeStatus::cancelled;
         if (!ok) return DecodeStatus::failed;
+        if (remember_batches) {
+            state.cached_batch_ends.push_back(static_cast<uint32_t>(first_position + offset + size));
+        }
     }
     return DecodeStatus::ready;
 }
@@ -229,7 +239,7 @@ static DecodeStatus ensure_context(NexusLlamaState & state, uint32_t required, B
     if (state.context != nullptr) llama_free(state.context);
     state.context = nullptr;
     if (stop_requested(state)) {
-        state.cached.clear();
+        clear_cache(state);
         return DecodeStatus::cancelled;
     }
     auto params = state.context_params;
@@ -238,14 +248,23 @@ static DecodeStatus ensure_context(NexusLlamaState & state, uint32_t required, B
     if (state.context == nullptr) {
         // The model/handle remains valid. A subsequent request retries the
         // allocation before touching context, rather than dereferencing null.
-        state.cached.clear();
+        clear_cache(state);
         return stop_requested(state) ? DecodeStatus::cancelled : DecodeStatus::failed;
     }
-    LOGI("Context allocation: %u -> %u tokens; model window %u; replay %zu tokens",
-         current, llama_n_ctx(state.context), state.context_limit, state.cached.size());
+    LOGI("Context allocation: %u -> %u tokens; model window %u; replay %zu tokens in %zu batches",
+         current, llama_n_ctx(state.context), state.context_limit, state.cached.size(), state.cached_batch_ends.size());
     batch.reset(llama_batch_ext_init(state.context));
-    const DecodeStatus status = batch ?
-        decode_tokens(state, batch.get(), state.cached.data(), state.cached.size(), 0) : DecodeStatus::failed;
+    DecodeStatus status = batch ? DecodeStatus::ready : DecodeStatus::failed;
+    if (batch) {
+        const bool replayed = nexus::replay_context_batches(
+            state.cached_batch_ends.data(), state.cached_batch_ends.size(), static_cast<uint32_t>(state.cached.size()),
+            [&](uint32_t offset, uint32_t count) {
+                status = decode_tokens(state, batch.get(), state.cached.data() + offset, count,
+                                       static_cast<llama_pos>(offset), false);
+                return status == DecodeStatus::ready;
+            });
+        if (!replayed && status == DecodeStatus::ready) status = DecodeStatus::failed;
+    }
     if (status != DecodeStatus::ready) clear_cache(state);
     return status;
 }
@@ -516,12 +535,17 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     size_t keep = 0;
     const size_t max_keep = prompt_tokens.size() - 1; // at least one token is decoded for fresh logits
     while (keep < state->cached.size() && keep < max_keep && state->cached[keep] == prompt_tokens[keep]) ++keep;
+    keep = nexus::reusable_context_prefix(state->cached_batch_ends.data(), state->cached_batch_ends.size(),
+                                         static_cast<uint32_t>(keep));
     if (state->context == nullptr || keep == 0 ||
         !llama_memory_seq_rm(llama_get_memory(state->context), 0, static_cast<llama_pos>(keep), -1)) {
         clear_cache(*state);
         keep = 0;
     }
     state->cached.resize(keep);
+    while (!state->cached_batch_ends.empty() && state->cached_batch_ends.back() > keep) {
+        state->cached_batch_ends.pop_back();
+    }
 
     BatchPtr batch(nullptr, llama_batch_ext_free);
     const DecodeStatus allocation = ensure_context(*state, static_cast<uint32_t>(prompt_tokens.size()) + 1, batch);
