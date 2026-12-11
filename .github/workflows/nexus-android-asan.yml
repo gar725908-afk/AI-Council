@@ -10,7 +10,7 @@ name: NEXUS native ASan lifecycle
 on:
   push:
     branches:
-      - nexus/genesis-foundation
+      - nexus/local-android-experiment
     paths:
       - "android/OllamaHybrid/app/src/main/cpp/**"
       - "android/OllamaHybrid/app/src/main/java/ai/hybrid/commandcenter/nexus/NexusOnDeviceEngines.kt"

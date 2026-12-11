@@ -448,7 +448,7 @@ class NexusModelStorage(context: Context) {
             }
             ModelLocation.EXTERNAL_FILE -> {
                 val artifact = File(record.path)
-                artifact.isFile && artifact.canRead() && artifact.length() == record.sizeBytes
+                FileInputStream(artifact).use { it.channel.size() == record.sizeBytes }
             }
             ModelLocation.EXTERNAL_URI -> documentSize(Uri.parse(record.path)) == record.sizeBytes
         }
@@ -536,11 +536,12 @@ class NexusModelStorage(context: Context) {
     ): InstalledNexusModel = withContext(Dispatchers.IO) {
         check(found.runnable) { found.problem ?: "Этот файл нельзя запустить." }
         val file = File(found.path)
-        check(file.isFile && file.canRead()) { "Нет доступа к файлу " + found.fileName + "." }
         val catalog = found.catalogMatch
         val existing = catalog?.let { installed(it.id) }
         if (existing != null) return@withContext existing
-        val hash = if (catalog != null) FileInputStream(file).use { sha256Of(it, file.length(), onProgress) } else ""
+        val hash = FileInputStream(file).use { input ->
+            if (catalog != null) sha256Of(input, file.length(), onProgress) else ""
+        }
         val proven = catalog != null && catalog.artifact?.sha256.equals(hash, ignoreCase = true)
         val record = InstalledNexusModel(
             id = if (proven) catalog!!.id else foundId(found.path, found.sizeBytes),

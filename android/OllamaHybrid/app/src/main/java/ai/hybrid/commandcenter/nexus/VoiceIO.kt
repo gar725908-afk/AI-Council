@@ -8,6 +8,9 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.util.Locale
 
 /**
@@ -52,14 +55,8 @@ class VoiceInput(private val context: Context) {
     private fun hasOnDeviceRecognizer(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
-    fun isAvailable(): Boolean = hasOnDeviceRecognizer() || SpeechRecognizer.isRecognitionAvailable(context)
-
     /** Main thread only. */
     fun start(language: String = "ru-RU", onEvent: (Event) -> Unit) {
-        if (!isAvailable()) {
-            onEvent(Event.Error("На устройстве нет службы распознавания речи."))
-            return
-        }
         stop()
         val speech = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasOnDeviceRecognizer()) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -93,7 +90,12 @@ class VoiceInput(private val context: Context) {
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4_000L)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3_000L)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        speech.startListening(intent)
+        try {
+            speech.startListening(intent)
+        } catch (_: SecurityException) {
+            stop()
+            onEvent(Event.Error(VoiceErrors.describe(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)))
+        }
     }
 
     fun stop() {
@@ -158,15 +160,22 @@ class SentenceChunker {
 
 class VoiceOutput(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("nexus_profile", Context.MODE_PRIVATE)
+    var selectedVoice: String? by mutableStateOf(prefs.getString(VOICE_KEY, null))
+        private set
     @Volatile private var ready = false
     @Volatile private var languageSupported = false
     private val pending = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** Real speaking state from the synthesiser (start/done/error), for the hologram's mouth. */
     @Volatile var onSpeakingChanged: ((Boolean) -> Unit)? = null
+    @Volatile var onSpeechError: ((String) -> Unit)? = null
 
-    private val bundled = BundledVoice(context.applicationContext, { onSpeakingChanged?.invoke(it) }) { text, queue ->
-        speakSystem(text, queue)
+    private val bundled = BundledVoice(context.applicationContext, { onSpeakingChanged?.invoke(it) }) { agent, text, queue ->
+        val error = when (agent) {
+            ChatAgent.DMITRI -> speakSystem(text, queue)
+            ChatAgent.ALINA -> "Не удалось запустить встроенный голос Алины."
+        }
+        error?.let { onSpeechError?.invoke(it) }
     }
 
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
@@ -217,14 +226,15 @@ class VoiceOutput(context: Context) {
             .sortedWith(compareByDescending<VoiceOption> { it.offline }.thenByDescending { it.quality }.thenBy { it.name })
     }.getOrDefault(emptyList())
 
-    val selectedVoice: String? get() = prefs.getString(VOICE_KEY, null)
     val speechRate: Float get() = prefs.getFloat(RATE_KEY, 0.95f)
 
     fun selectVoice(name: String?) {
+        if (selectedVoice == name) return
         stop()
         prefs.edit().apply { if (name == null) remove(VOICE_KEY) else putString(VOICE_KEY, name) }.apply()
+        selectedVoice = name
         runCatching {
-            if (name == null) ttsSetLanguage()
+            if (ChatAgent.forVoice(name) != null) ttsSetLanguage()
             applyPreferences()
         }
     }
@@ -238,8 +248,9 @@ class VoiceOutput(context: Context) {
     /** Returns null on success, otherwise the honest reason speaking did not start. */
     fun speak(text: String, queue: Boolean = false): String? {
         if (text.isBlank()) return null
-        if (selectedVoice == null) {
-            bundled.speak(text, speechRate, queue)
+        val agent = ChatAgent.forVoice(selectedVoice)
+        if (agent != null) {
+            bundled.speak(agent, text, speechRate, queue)
             return null
         }
         return speakSystem(text, queue)

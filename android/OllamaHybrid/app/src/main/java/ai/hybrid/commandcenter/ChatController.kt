@@ -21,6 +21,7 @@ import ai.hybrid.commandcenter.nexus.ModelRuntimeKind
 import ai.hybrid.commandcenter.nexus.NexusEngineRegistry
 import ai.hybrid.commandcenter.nexus.NexusEvolutionExecutor
 import ai.hybrid.commandcenter.nexus.LocalCommandExecutor
+import ai.hybrid.commandcenter.nexus.ChatAgent
 import ai.hybrid.commandcenter.nexus.LocalCommandText
 import ai.hybrid.commandcenter.nexus.LocalIntentParser
 import ai.hybrid.commandcenter.nexus.NexPetStore
@@ -166,6 +167,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
 
     init {
         voiceOutput.onSpeakingChanged = { value -> scope.launch(Dispatchers.Main) { speaking = value } }
+        voiceOutput.onSpeechError = { error -> scope.launch(Dispatchers.Main) { speakError = error } }
     }
 
     val usesOnDeviceModel: Boolean
@@ -300,6 +302,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
     fun dispose() {
         activeRun?.cancel()
         voiceOutput.onSpeakingChanged = null
+        voiceOutput.onSpeechError = null
         voiceOutput.shutdown()
         // The registry is application-scoped (shared with the Mesh worker); only a private one is closed here.
         if (sharedEngines == null) engineRegistry.close()
@@ -419,9 +422,10 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         lastError = null
         scope.launch {
             val chatId = conversationId ?: return@launch
+            val speaker = selectedChatAgent?.displayName
             messages = withContext(Dispatchers.IO) {
                 journal.appendChatMessage(chatId, "user", question)
-                journal.appendChatMessage(chatId, "assistant", answer)
+                journal.appendChatMessage(chatId, "assistant", answer, speaker)
                 journal.getChatMessages(chatId, Int.MAX_VALUE)
             }
             status = "Ответил сам телефон — без ИИ"
@@ -436,6 +440,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
 
     fun voices() = voiceOutput.voices()
     val selectedVoice: String? get() = voiceOutput.selectedVoice
+    internal val selectedChatAgent: ChatAgent? get() = ChatAgent.forVoice(selectedVoice)
     val speechRate: Float get() = voiceOutput.speechRate
     fun selectVoice(name: String?) = voiceOutput.selectVoice(name)
     fun setSpeechRate(rate: Float) = voiceOutput.setRate(rate)
@@ -505,6 +510,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
 
     private fun run(submittedPrompt: String, council: Boolean, appendUser: Boolean = true) {
         spokeEarly = false
+        val speaker = if (council) null else selectedChatAgent?.displayName
         activeRun = scope.launch {
             isRunning = true
             streamVisible = true
@@ -512,7 +518,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             lastError = null
             streamingAnswer = ""
             android.util.Log.i(LOG_TAG, "run start council=$council onDevice=$usesOnDeviceModel")
-            status = if (council) "Совет разбирает задачу…" else "NEX отвечает…"
+            status = if (council) "Совет разбирает задачу…" else "${speaker ?: "NEX"} отвечает…"
             if (council) {
                 liveAgentEvents = emptyMap()
                 agentEventLog = emptyList()
@@ -703,7 +709,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     require(streamingAnswer.isNotBlank()) { "Модель завершила ответ без текста." }
                     val answer = streamingAnswer
                     val saved = withContext(Dispatchers.IO) {
-                        journal.appendChatMessage(chatState.first, "assistant", answer)
+                        journal.appendChatMessage(chatState.first, "assistant", answer, speaker)
                         journal.transition(missionId!!, MissionStatus.VERIFYING, "Ответ потока получен")
                         journal.transition(missionId!!, MissionStatus.COMPLETED, "Запрос завершён", result = answer)
                         journal.getChatMessages(chatState.first, Int.MAX_VALUE)
@@ -866,7 +872,7 @@ internal fun buildCouncilConversationContext(
 ): String {
     val recent = history.filter { it.role == "user" || it.role == "assistant" }
     val transcript = recent.joinToString("\n\n") { message ->
-        val speaker = if (message.role == "assistant") "NEX" else "ПОЛЬЗОВАТЕЛЬ"
+        val speaker = if (message.role == "assistant") message.speaker ?: "NEX" else "ПОЛЬЗОВАТЕЛЬ"
         "$speaker:\n" + message.content
     }
     val evolutionBlock = if (evolutionInstructions.isNotBlank()) {

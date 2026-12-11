@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,11 +13,6 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-
-sealed interface NexusInstallResult {
-    data class InstallerOpened(val file: File) : NexusInstallResult
-    data class PermissionSettingsOpened(val file: File) : NexusInstallResult
-}
 
 /**
  * Downloads a GitHub Release APK, verifies its published SHA-256, package ID and signing
@@ -33,7 +27,7 @@ class NexusApkInstaller(
         .followRedirects(true)
         .build()
 ) {
-    suspend fun downloadAndLaunch(release: NexusRelease): NexusInstallResult = withContext(Dispatchers.IO) {
+    suspend fun downloadAndLaunch(release: NexusRelease) = withContext(Dispatchers.IO) {
         val apkUrl = release.apkUrl ?: throw IOException("В релизе нет APK.")
         val expectedDigest = release.apkDigest?.removePrefix("sha256:")?.lowercase()
             ?: throw IOException("Релиз не содержит SHA-256 для APK.")
@@ -151,16 +145,7 @@ class NexusApkInstaller(
         }
     }
 
-    private fun launchSystemInstaller(apkFile: File): NexusInstallResult {
-        if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            val settingsIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:" + context.packageName)
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(settingsIntent)
-            return NexusInstallResult.PermissionSettingsOpened(apkFile)
-        }
-
+    private fun launchSystemInstaller(apkFile: File) {
         val contentUri = FileProvider.getUriForFile(
             context,
             context.packageName + ".fileprovider",
@@ -170,7 +155,6 @@ class NexusApkInstaller(
             .setDataAndType(contentUri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(installIntent)
-        return NexusInstallResult.InstallerOpened(apkFile)
     }
 
     private fun sha256(file: File): String {

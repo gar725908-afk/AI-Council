@@ -42,7 +42,6 @@ import ai.hybrid.commandcenter.nexus.NexusConnectorAccount
 import ai.hybrid.commandcenter.nexus.NexusConnectorAuthService
 import ai.hybrid.commandcenter.nexus.NexusConnectorId
 import ai.hybrid.commandcenter.nexus.NexusApkInstaller
-import ai.hybrid.commandcenter.nexus.NexusInstallResult
 import ai.hybrid.commandcenter.nexus.NexusExtensionManifest
 import ai.hybrid.commandcenter.nexus.NexusExtensionPackageReader
 import ai.hybrid.commandcenter.nexus.NexusExtensionPermissionStore
@@ -368,13 +367,8 @@ private fun UpdatesPanel(modifier: Modifier = Modifier) {
                                 installing = true
                                 scope.launch {
                                     val result = runCatching { installer.downloadAndLaunch(latest) }
-                                    result.onSuccess { outcome ->
-                                        status = when (outcome) {
-                                            is NexusInstallResult.InstallerOpened ->
-                                                "APK проверен по SHA-256, package ID и подписи. Подтвердите установку в системном окне Android."
-                                            is NexusInstallResult.PermissionSettingsOpened ->
-                                                "APK проверен. Разрешите NEXUS устанавливать приложения в настройках Android, вернитесь сюда и повторите установку."
-                                        }
+                                    result.onSuccess {
+                                        status = "APK проверен. Продолжите в установщике Android."
                                     }.onFailure { error ->
                                         status = error.message ?: "Не удалось проверить или установить APK."
                                     }

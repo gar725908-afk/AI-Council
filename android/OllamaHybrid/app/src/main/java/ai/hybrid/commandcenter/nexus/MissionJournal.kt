@@ -53,7 +53,8 @@ data class ChatMessageRecord(
     val conversationId: String,
     val role: String,
     val content: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val speaker: String? = null
 )
 
 /** Local app-private journal. Provider credentials are never stored in this database. */
@@ -101,6 +102,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
         // Additive migrations preserve all mission and conversation history.
         if (oldVersion < 2) createChatTables(db)
         if (oldVersion < 3) createToolAuditTable(db)
+        if (oldVersion in 2..3) db.execSQL("ALTER TABLE chat_messages ADD COLUMN speaker TEXT")
     }
 
     private fun createChatTables(db: SQLiteDatabase) {
@@ -119,6 +121,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
                 role TEXT NOT NULL,
                 content TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
+                speaker TEXT,
                 FOREIGN KEY(conversation_id) REFERENCES chat_conversations(id) ON DELETE CASCADE
             )
         """.trimIndent())
@@ -229,7 +232,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
             null
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
-    fun appendChatMessage(conversationId: String, role: String, content: String) {
+    fun appendChatMessage(conversationId: String, role: String, content: String, speaker: String? = null) {
         require(role in setOf("system", "user", "assistant")) { "Unsupported chat role." }
         require(content.isNotBlank()) { "Chat message cannot be blank." }
         val now = System.currentTimeMillis()
@@ -246,6 +249,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
                 put("role", role)
                 put("content", contentCipher.encrypt(content))
                 put("created_at", now)
+                put("speaker", speaker)
             })
             val update = ContentValues().apply { put("updated_at", now) }
             if (role == "user") {
@@ -270,7 +274,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
     @Suppress("UNUSED_PARAMETER")
     fun getChatMessages(conversationId: String, limit: Int = Int.MAX_VALUE): List<ChatMessageRecord> {
         return readableDatabase.rawQuery(
-            "SELECT id, conversation_id, role, content, created_at FROM chat_messages " +
+            "SELECT id, conversation_id, role, content, created_at, speaker FROM chat_messages " +
                 "WHERE conversation_id = ? ORDER BY created_at ASC, id ASC",
             arrayOf(conversationId)
         ).use { cursor ->
@@ -280,7 +284,8 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
                     conversationId = cursor.getString(1),
                     role = cursor.getString(2),
                     content = contentCipher.decrypt(cursor.getString(3)).orEmpty(),
-                    createdAt = cursor.getLong(4)
+                    createdAt = cursor.getLong(4),
+                    speaker = cursor.getString(5)
                 ))
             }
         }
@@ -445,6 +450,6 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "nexus_missions.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
     }
 }

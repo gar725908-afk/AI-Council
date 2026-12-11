@@ -85,11 +85,7 @@ object AgentToolCallProtocol {
         return buildString {
             appendLine("NEXUS UNIFIED AGENT RUNTIME")
             appendLine("NEX, Voice, Council and workflows share this app-scoped runtime.")
-            appendLine("Every tool below is dynamically registered in the current runtime; there is no separate hard-coded model tool list.")
-            appendLine("A tool call is executed directly by the shared runtime. NEXUS adds no per-action approval queue, risk gate, argument-size cap, or execution timeout. Android permissions, Shizuku/Root availability and provider/API access remain enforced by the operating system and remote service.")
-            appendLine("NEXUS AUTONOMY: all registered tools run without a separate NEXUS confirmation, regardless of risk or persistent-trust toggle. Do not claim OS permissions are granted until the tool result confirms them.")
             if (deviceAwarenessContext.isNotBlank()) {
-                appendLine("LIVE DEVICE STATE (host-derived):")
                 appendLine(deviceAwarenessContext)
             }
             if (tools.isEmpty()) {

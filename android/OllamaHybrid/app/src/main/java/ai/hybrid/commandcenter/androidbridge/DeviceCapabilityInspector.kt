@@ -1,6 +1,5 @@
 package ai.hybrid.commandcenter.androidbridge
 
-import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -40,7 +39,6 @@ data class CapabilityInputs(
     val shizukuReady: Boolean = false,
     /** Actual Shizuku server UID: 2000 (ADB shell) or 0 (Root); null if unknown. */
     val shizukuUid: Int? = null,
-    val cameraPermissionGranted: Boolean = false,
     val flashAvailable: Boolean = false
 )
 
@@ -101,17 +99,10 @@ object CapabilityMatrix {
         },
         CapabilityState(
             BridgeCapability.HARDWARE_CONTROL,
-            when {
-                !inputs.flashAvailable -> CapabilityAvailability.UNAVAILABLE
-                !inputs.cameraPermissionGranted -> CapabilityAvailability.PERMISSION_REQUIRED
-                else -> CapabilityAvailability.AVAILABLE
-            },
+            if (inputs.flashAvailable) CapabilityAvailability.AVAILABLE else CapabilityAvailability.UNAVAILABLE,
             if (inputs.flashAvailable) BridgeTransport.NATIVE else null,
-            when {
-                !inputs.flashAvailable -> "На устройстве не обнаружен модуль вспышки."
-                !inputs.cameraPermissionGranted -> "Для управления фонариком необходимо разрешение CAMERA."
-                else -> "Фонарик доступен через CameraManager; состояние проверяется по TorchCallback."
-            }
+            if (inputs.flashAvailable) "Вспышка обнаружена. CameraManager сообщает результат после вызова."
+            else "На устройстве не обнаружен модуль вспышки."
         ),
         CapabilityState(
             BridgeCapability.SYSTEM_SETTINGS,
@@ -287,7 +278,6 @@ class DeviceInspector(private val context: Context) {
             networkAvailable = networkLabel() != "Нет соединения",
             shizukuReady = shizukuStatus.usable,
             shizukuUid = shizukuStatus.serverUid,
-            cameraPermissionGranted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
             flashAvailable = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
         )
     }

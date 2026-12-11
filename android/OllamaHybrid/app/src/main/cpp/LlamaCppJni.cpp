@@ -178,13 +178,8 @@ static jlong finish_create(JNIEnv * env, StatePtr state, jint context_size, jint
     }
     state->vocab = llama_model_get_vocab(state->model);
     llama_context_params context_params = llama_context_default_params();
-    const int32_t trained = llama_model_n_ctx_train(state->model);
-    int32_t n_ctx = static_cast<int>(context_size);
-    if (n_ctx <= 0) n_ctx = trained > 0 ? trained : 4096;
-    if (trained > 0) n_ctx = std::min(n_ctx, trained);
-    n_ctx = std::max(512, n_ctx);
-    context_params.n_ctx = static_cast<uint32_t>(n_ctx);
-    context_params.n_batch = 512;
+    // llama.cpp takes the native context size from the GGUF metadata when n_ctx is zero.
+    context_params.n_ctx = context_size > 0 ? static_cast<uint32_t>(context_size) : 0;
     state->context = llama_init_from_model(state->model, context_params);
     if (state->context == nullptr) {
         throw_java(env, "llama.cpp не смог создать контекст модели (не хватает памяти?).");
@@ -459,7 +454,7 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     state->cached.assign(prompt_tokens.begin(), prompt_tokens.begin() + static_cast<long>(keep));
 
     // Long prompts are decoded in n_batch-sized slices.
-    const int32_t n_batch = 512;
+    const uint32_t n_batch = llama_n_batch(state->context);
     bool prompt_ok = true;
     for (size_t offset = keep; offset < prompt_tokens.size() && prompt_ok; offset += n_batch) {
         const int32_t count = static_cast<int32_t>(std::min<size_t>(n_batch, prompt_tokens.size() - offset));

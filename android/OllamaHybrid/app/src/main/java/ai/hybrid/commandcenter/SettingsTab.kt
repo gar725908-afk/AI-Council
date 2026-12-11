@@ -1,6 +1,8 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.nexus.ChatAgent
 import ai.hybrid.commandcenter.nexus.ProviderKind
+import ai.hybrid.commandcenter.nexus.VoiceOption
 import ai.hybrid.commandcenter.ui.Cyber
 import ai.hybrid.commandcenter.ui.CyberText
 import ai.hybrid.commandcenter.ui.EffectsMode
@@ -228,13 +230,12 @@ private fun AdvancedRow(title: String, subtitle: String, icon: Int, onClick: () 
 }
 
 /**
- * Picks the system voice NEX speaks with. Offline voices come first; a voice
+ * Picks a voice for chat and the voice assistant. Offline voices come first; a voice
  * marked «через интернет» sends the spoken text to the synthesiser's server.
  */
 @Composable
 private fun VoicePicker(chat: ChatController) {
-    var voices by remember { mutableStateOf(emptyList<ai.hybrid.commandcenter.nexus.VoiceOption>()) }
-    var selected by remember { mutableStateOf(chat.selectedVoice) }
+    var voices by remember { mutableStateOf(emptyList<VoiceOption>()) }
     var rate by remember { mutableStateOf(chat.speechRate) }
     var note by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -247,15 +248,15 @@ private fun VoicePicker(chat: ChatController) {
     ai.hybrid.commandcenter.ui.HudDivider(accent = Cyber.Violet)
     ai.hybrid.commandcenter.ui.HudLabel("Голос синтезатора", color = Cyber.Violet)
     run {
-        val options = listOf<ai.hybrid.commandcenter.nexus.VoiceOption?>(null) + voices
-        options.forEach { voice ->
-            val active = voice?.name == selected
+        val options = ChatAgent.entries.map { it.voiceId to it.displayName } + voices.map { it.name to it.label }
+        options.forEach { (id, label) ->
+            val active = id == chat.selectedVoice
+            val offline = ChatAgent.forVoice(id) != null || voices.any { it.name == id && it.offline }
             Row(
                 Modifier.fillMaxWidth().clickable {
-                    selected = voice?.name
-                    chat.selectVoice(voice?.name)
-                    note = chat.speak("Я на связи. Так звучит мой голос.") ?: null
-                }.padding(vertical = 6.dp).testTag("voice-" + (voice?.name ?: "default")),
+                    chat.selectVoice(id)
+                    note = chat.speak("Я на связи. Так звучит мой голос.")
+                }.padding(vertical = 6.dp).testTag("voice-" + (id ?: "default")),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -263,10 +264,8 @@ private fun VoicePicker(chat: ChatController) {
                     Modifier.size(12.dp).border(1.dp, Cyber.Violet, CircleShape)
                         .then(if (active) Modifier.background(Cyber.Violet, CircleShape) else Modifier)
                 )
-                Text(voice?.label ?: "Дмитрий · встроенный", style = NexusTypography.bodyMedium, color = Cyber.Text, modifier = Modifier.weight(1f))
-                if (voice != null) {
-                    ai.hybrid.commandcenter.ui.HudChip(if (voice.offline) "Офлайн" else "Через интернет", if (voice.offline) Cyber.Green else Cyber.Amber)
-                }
+                Text(label, style = NexusTypography.bodyMedium, color = Cyber.Text, modifier = Modifier.weight(1f))
+                ai.hybrid.commandcenter.ui.HudChip(if (offline) "Офлайн" else "Через интернет", if (offline) Cyber.Green else Cyber.Amber)
             }
         }
         Text("Нажми на голос — NEX скажет фразу, чтобы было слышно, как он звучит.", style = NexusTypography.bodySmall, color = Cyber.TextFaint)

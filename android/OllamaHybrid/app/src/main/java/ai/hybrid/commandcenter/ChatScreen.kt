@@ -1,6 +1,7 @@
 package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
+import ai.hybrid.commandcenter.nexus.ChatAgent
 import ai.hybrid.commandcenter.nexus.MaterialContext
 import ai.hybrid.commandcenter.nexus.MaterialTextExtractor
 import ai.hybrid.commandcenter.ui.BackdropScene
@@ -60,6 +61,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -207,7 +210,6 @@ fun ChatTab(
         ChatHeader(
             chat = chat,
             compact = !empty,
-            mode = effects.effective,
             onHistory = { historyOpen = true },
             onNewChat = { chat.newChat(); attachment = null; sentDraft = null },
             onStatus = onOpenSetup
@@ -241,6 +243,7 @@ fun ChatTab(
                         if (message.role == "assistant") {
                             NexTransmission(
                                 text = message.content,
+                                speaker = message.speaker ?: "NEX",
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(ai.hybrid.commandcenter.ui.MarkdownParser.plain(message.content)))
                                     notice = "Скопировано"
@@ -255,7 +258,13 @@ fun ChatTab(
                         item(key = "council-live") { CouncilLiveCard(chat, effects.effective) }
                     }
                     if (chat.isRunning && chat.streamVisible) {
-                        item(key = "streaming") { NexTransmission(text = chat.streamingAnswer, streaming = true) }
+                        item(key = "streaming") {
+                            NexTransmission(
+                                text = chat.streamingAnswer,
+                                speaker = chat.selectedChatAgent?.displayName ?: "NEX",
+                                streaming = true
+                            )
+                        }
                     }
                     if (chat.lastRunFailed && !chat.isRunning) {
                         item(key = "error") {
@@ -326,7 +335,6 @@ fun ChatTab(
 private fun ChatHeader(
     chat: ChatController,
     compact: Boolean,
-    mode: EffectsMode,
     onHistory: () -> Unit,
     onNewChat: () -> Unit,
     onStatus: () -> Unit
@@ -351,7 +359,35 @@ private fun ChatHeader(
         }
         Spacer(Modifier.height(6.dp))
         val (text, color) = coreStatus(chat)
-        HudChip(text, color, onClick = onStatus, modifier = Modifier.testTag("core-status"))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HudChip(text, color, onClick = onStatus, modifier = Modifier.weight(1f).testTag("core-status"))
+            ChatAgentPicker(chat)
+        }
+    }
+}
+
+@Composable
+private fun ChatAgentPicker(chat: ChatController) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        HudChip(
+            chat.selectedChatAgent?.displayName ?: "Голос",
+            Cyber.Violet,
+            modifier = Modifier.testTag("chat-agent"),
+            onClick = { open = true }
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ChatAgent.entries.forEach { agent ->
+                DropdownMenuItem(
+                    text = { Text(agent.displayName) },
+                    onClick = {
+                        chat.selectVoice(agent.voiceId)
+                        open = false
+                    },
+                    modifier = Modifier.testTag("chat-agent-" + agent.name.lowercase())
+                )
+            }
+        }
     }
 }
 
@@ -582,6 +618,7 @@ private fun Composer(
 @Composable
 private fun NexTransmission(
     text: String,
+    speaker: String = "NEX",
     streaming: Boolean = false,
     onCopy: (() -> Unit)? = null,
     onSpeak: (() -> Unit)? = null
@@ -596,7 +633,7 @@ private fun NexTransmission(
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            HudLabel(if (streaming) "NEX › передача…" else "NEX ›", color = Cyber.Cyan)
+            HudLabel(if (streaming) "$speaker › передача…" else "$speaker ›", color = Cyber.Cyan)
             if (streaming && text.isBlank()) {
                 ThinkingLine()
             } else {

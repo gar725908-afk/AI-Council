@@ -61,7 +61,7 @@ AddressSanitizer только для CI — `-Pnexus.asan=true` (x86_64, в те
 
 ## Сохранность проекта
 
-- Разработка ведётся в nexus/genesis-foundation; ветка main остаётся без изменений.
+- Основная ветка проекта — `nexus/local-android-experiment`.
 - Desktop Python/PySide6 AI-Council не изменяется.
 - Исторические namespace и applicationId не переименовываются автоматически.
 - APK не коммитится в исходники и не публикуется до сборки, установки и QA.

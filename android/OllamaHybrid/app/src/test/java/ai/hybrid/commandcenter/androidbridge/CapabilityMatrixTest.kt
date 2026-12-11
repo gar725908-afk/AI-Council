@@ -16,7 +16,6 @@ class CapabilityMatrixTest {
         rootConfirmed: Boolean = false,
         shizukuReady: Boolean = false,
         shizukuUid: Int? = null,
-        cameraPermissionGranted: Boolean = false,
         flashAvailable: Boolean = false
     ) = CapabilityInputs(
         sdkInt = 34,
@@ -27,7 +26,6 @@ class CapabilityMatrixTest {
         rootConfirmed = rootConfirmed,
         shizukuReady = shizukuReady,
         shizukuUid = shizukuUid,
-        cameraPermissionGranted = cameraPermissionGranted,
         flashAvailable = flashAvailable
     )
 
@@ -35,18 +33,12 @@ class CapabilityMatrixTest {
         states.single { it.capability == capability }
 
     @Test
-    fun flashlightCapabilityRequiresHardwareAndCameraPermission() {
+    fun flashlightCapabilityReflectsHardwarePresence() {
         val noFlash = state(CapabilityMatrix.derive(inputs()), BridgeCapability.HARDWARE_CONTROL)
         assertEquals(CapabilityAvailability.UNAVAILABLE, noFlash.availability)
 
-        val permissionMissing = state(
-            CapabilityMatrix.derive(inputs(flashAvailable = true)),
-            BridgeCapability.HARDWARE_CONTROL
-        )
-        assertEquals(CapabilityAvailability.PERMISSION_REQUIRED, permissionMissing.availability)
-
         val ready = state(
-            CapabilityMatrix.derive(inputs(flashAvailable = true, cameraPermissionGranted = true)),
+            CapabilityMatrix.derive(inputs(flashAvailable = true)),
             BridgeCapability.HARDWARE_CONTROL
         )
         assertEquals(CapabilityAvailability.AVAILABLE, ready.availability)

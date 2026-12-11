@@ -1,7 +1,5 @@
 package ai.hybrid.commandcenter
 
-import android.Manifest
-import android.content.pm.PackageManager
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
 import ai.hybrid.commandcenter.androidbridge.AgentToolProposal
 import ai.hybrid.commandcenter.androidbridge.AgentToolSubmission
@@ -19,7 +17,6 @@ import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.androidbridge.GatewayOutcome
 import ai.hybrid.commandcenter.androidbridge.GitHubProposeFixTool
 import ai.hybrid.commandcenter.androidbridge.GitHubReadFileTool
-import ai.hybrid.commandcenter.androidbridge.PermissionCatalog
 import ai.hybrid.commandcenter.androidbridge.NexusAccessibilityService
 import ai.hybrid.commandcenter.androidbridge.ReadScreenTool
 import ai.hybrid.commandcenter.androidbridge.ScreenCaptureGrant
@@ -39,7 +36,6 @@ import android.net.Uri
 import android.provider.Settings
 import ai.hybrid.commandcenter.androidbridge.RootAccessProbe
 import android.os.Build
-import android.os.Environment
 import ai.hybrid.commandcenter.androidbridge.RootProbeResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -189,13 +185,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    val cameraPermissionRequest = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { refresh() }
-    val runtimePermissionRequest = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { refresh() }
-
     LaunchedEffect(shizukuStateRevision) { refresh() }
 
     LazyColumn(
@@ -280,24 +269,6 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                     statusColor = SignalGreen,
                     detail = "Публичные Android API, SAF и Intent. Root не требуется."
                 )
-                val hasFlash = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
-                val cameraGranted = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                PrivilegeRow(
-                    name = "Камера / фонарик",
-                    status = when {
-                        !hasFlash -> "Вспышка не обнаружена"
-                        cameraGranted -> "Разрешение выдано"
-                        else -> "Требуется разрешение"
-                    },
-                    statusColor = if (cameraGranted && hasFlash) SignalGreen else SignalAmber,
-                    detail = "NEXUS использует CameraManager для включения и выключения вспышки."
-                )
-                if (hasFlash && !cameraGranted) {
-                    OutlinedButton(
-                        onClick = { cameraPermissionRequest.launch(Manifest.permission.CAMERA) },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
-                    ) { Text("Разрешить управление вспышкой", fontSize = 12.sp) }
-                }
                 val shizukuStatus = remember(shizukuInstalled, measuredAtLabel) {
                     ShizukuTransport.status(shizukuInstalled)
                 }
@@ -801,89 +772,21 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
             }
         }
         item {
-            SectionCard(title = "Центр разрешений", accent = Cyan) {
-                Text(
-                    "Что приложение объявляет в манифесте и зачем. Список в коде сверяется с манифестом тестом.",
-                    color = SecondaryText, fontSize = 11.sp
-                )
-                OutlinedButton(
-                    onClick = {
-                        val requested = buildList {
-                            add(Manifest.permission.CAMERA)
-                            add(Manifest.permission.RECORD_AUDIO)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-                            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) add(Manifest.permission.READ_EXTERNAL_STORAGE)
-                        }.filter { permission ->
-                            androidx.core.content.ContextCompat.checkSelfPermission(context, permission) !=
-                                android.content.pm.PackageManager.PERMISSION_GRANTED
-                        }
-                        if (requested.isNotEmpty()) runtimePermissionRequest.launch(requested.toTypedArray()) else refresh()
-                    },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
-                ) { Text("Запросить все обычные разрешения", fontSize = 12.sp) }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            SectionCard(title = "Настройки Android", accent = Cyan) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     OutlinedButton(
                         onClick = {
                             runCatching {
                                 context.startActivity(
                                     Intent(
                                         Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                        Uri.parse("package:" + context.packageName)
+                                        Uri.fromParts("package", context.packageName, null)
                                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
                             }
                         },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
-                    ) { Text("Разрешить доступ ко всем общим файлам", fontSize = 12.sp) }
-                }
-                PermissionCatalog.declared.forEach { entry ->
-                    val granted = when (entry.grant) {
-                        PermissionCatalog.Grant.INSTALL_TIME -> "Выдано при установке" to SignalGreen
-                        PermissionCatalog.Grant.USER_SETTING -> when (entry.permission) {
-                            "android.permission.REQUEST_INSTALL_PACKAGES" ->
-                                if (context.packageManager.canRequestPackageInstalls()) "Разрешено" to SignalGreen
-                                else "Выключено в системе" to SignalAmber
-                            "android.permission.MANAGE_EXTERNAL_STORAGE" -> when {
-                                Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "Не требуется на этой версии Android" to SignalGreen
-                                Environment.isExternalStorageManager() -> "Разрешено" to SignalGreen
-                                else -> "Не включено в системе" to SignalAmber
-                            }
-                            "moe.shizuku.manager.permission.API_V23" -> {
-                                val state = ShizukuTransport.status(shizukuInstalled)
-                                when (state.state) {
-                                    ShizukuTransport.State.READY -> ("Разрешено · " + state.accessLevel) to SignalGreen
-                                    ShizukuTransport.State.PERMISSION_REQUIRED -> "Ожидает подтверждения в Shizuku" to SignalAmber
-                                    ShizukuTransport.State.NOT_INSTALLED -> "Установите Shizuku" to SignalAmber
-                                    ShizukuTransport.State.SERVICE_NOT_RUNNING -> "Запустите службу Shizuku" to SignalAmber
-                                    ShizukuTransport.State.VERSION_TOO_OLD -> "Обновите Shizuku" to SignalRed
-                                    ShizukuTransport.State.UNKNOWN_IDENTITY -> "UID не распознан" to SignalRed
-                                }
-                            }
-                            else -> "Статус требует отдельной проверки" to SignalAmber
-                        }
-                        PermissionCatalog.Grant.RUNTIME -> when {
-                            entry.permission == "android.permission.POST_NOTIFICATIONS" &&
-                                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
-                                "Не требуется на этой версии Android" to SignalGreen
-                            entry.permission == "android.permission.READ_EXTERNAL_STORAGE" &&
-                                Build.VERSION.SDK_INT > Build.VERSION_CODES.S_V2 ->
-                                "Не требуется на этой версии Android" to SignalGreen
-                            androidx.core.content.ContextCompat.checkSelfPermission(context, entry.permission) ==
-                                android.content.pm.PackageManager.PERMISSION_GRANTED ->
-                                "Выдано" to SignalGreen
-                            else -> "Не выдано" to SignalAmber
-                        }
-                    }
-                    PrivilegeRow(
-                        name = entry.title,
-                        status = granted.first,
-                        statusColor = granted.second,
-                        detail = entry.purpose
-                    )
-                }
-                ai.hybrid.commandcenter.ui.Tag(ai.hybrid.commandcenter.ui.prettyTitle("Не запрашивается"), Violet)
-                PermissionCatalog.notRequested.forEach { (name, why) ->
-                    Text("• $name — $why", color = SecondaryText, fontSize = 11.sp)
+                    ) { Text("Настройки общего хранилища", fontSize = 12.sp) }
                 }
                 OutlinedButton(
                     onClick = {

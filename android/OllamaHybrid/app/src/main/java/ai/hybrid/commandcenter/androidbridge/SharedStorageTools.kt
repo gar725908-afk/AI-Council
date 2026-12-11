@@ -3,7 +3,10 @@ package ai.hybrid.commandcenter.androidbridge
 import android.os.Environment
 import java.io.File
 import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -47,14 +50,12 @@ class SharedStorageTool(private val readText: Boolean) : AndroidBridgeTool {
                 }
                 val name = file.relativeTo(root).path
                 if (readText) {
-                    if (!file.isFile || !file.canRead()) {
-                        return@withContext failure("Файл отсутствует или Android закрыл к нему доступ.", "E_FILE_ACCESS")
-                    }
                     val content = Files.newBufferedReader(file.toPath(), Charsets.UTF_8).use { it.readText() }
                     BridgeResult(true, transport, "Текст файла прочитан.", mapOf("path" to name, "text" to content))
                 } else {
-                    val children = file.listFiles()?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name })
-                        ?: return@withContext failure("Папка отсутствует или Android закрыл к ней доступ.", "E_DIRECTORY_ACCESS")
+                    val children = Files.newDirectoryStream(file.toPath()).use { directory ->
+                        directory.map { it.toFile() }.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name })
+                    }
                     val entries = JSONArray()
                     for (child in children) {
                         entries.put(JSONObject().put("path", child.relativeTo(root).path).put("directory", child.isDirectory))
@@ -63,8 +64,15 @@ class SharedStorageTool(private val readText: Boolean) : AndroidBridgeTool {
                 }
             } catch (_: SecurityException) {
                 failure("Android отклонил доступ к общему хранилищу.", "E_PERMISSION")
+            } catch (_: AccessDeniedException) {
+                failure("Android отклонил доступ к общему хранилищу.", "E_PERMISSION")
+            } catch (_: NoSuchFileException) {
+                failure("Путь не найден.", "E_PATH_NOT_FOUND")
+            } catch (_: DirectoryIteratorException) {
+                failure("Не удалось прочитать содержимое папки.", "E_DIRECTORY_ACCESS")
             } catch (_: IOException) {
-                failure("Не удалось прочитать путь или декодировать файл как UTF-8.", "E_FILE_READ")
+                if (readText) failure("Не удалось прочитать путь или декодировать файл как UTF-8.", "E_FILE_READ")
+                else failure("Не удалось прочитать содержимое папки.", "E_DIRECTORY_ACCESS")
             }
         }
 }

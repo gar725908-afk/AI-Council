@@ -9,8 +9,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val nexusVersionName = providers.environmentVariable("NEXUS_VERSION_NAME").orElse("0.8.2").get()
-val nexusVersionCode = providers.environmentVariable("NEXUS_VERSION_CODE").orNull?.toIntOrNull() ?: 10
+val nexusVersionName = providers.environmentVariable("NEXUS_VERSION_NAME").orElse("0.8.3").get()
+val nexusVersionCode = providers.environmentVariable("NEXUS_VERSION_CODE").orNull?.toIntOrNull() ?: 11
 val nexusSigningStoreFile = providers.environmentVariable("NEXUS_SIGNING_STORE_FILE").orNull
 val nexusSigningStorePassword = providers.environmentVariable("NEXUS_SIGNING_STORE_PASSWORD").orNull
 val nexusSigningKeyAlias = providers.environmentVariable("NEXUS_SIGNING_KEY_ALIAS").orNull
@@ -27,11 +27,15 @@ val nexusAsan = providers.gradleProperty("nexus.asan").orNull == "true"
 val voiceLibrary = layout.buildDirectory.file("nexus-voice/sherpa-onnx.aar")
 val voiceAssets = layout.buildDirectory.dir("generated/nexusVoiceAssets")
 val prepareOfflineVoice by tasks.registering {
-    val engineUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-static-link-onnxruntime-1.12.40.aar"
-    val engineSha = "f6c225258b8528ab7537ff92fbb452df4c68d31632c19f45c8ddb9b56eea238d"
-    val modelUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-dmitri-medium.tar.bz2"
-    val modelSha = "c86d0803737de13d441923ff3b3f309482fab8d7af3ec85949942809eb9a3660"
-    inputs.property("voiceSources", listOf(engineUrl, engineSha, modelUrl, modelSha))
+    val engineUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"
+    val engineSha = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
+    val dmitriUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-dmitri-medium.tar.bz2"
+    val dmitriSha = "c86d0803737de13d441923ff3b3f309482fab8d7af3ec85949942809eb9a3660"
+    val alinaUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+    val alinaSha = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
+    val licenseUrl = "https://huggingface.co/Supertone/supertonic-3/resolve/724fb5a/LICENSE"
+    val licenseSha = "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f"
+    inputs.property("voiceSources", listOf(engineUrl, engineSha, dmitriUrl, dmitriSha, alinaUrl, alinaSha, licenseUrl, licenseSha))
     outputs.file(voiceLibrary)
     outputs.dir(voiceAssets)
 
@@ -62,14 +66,19 @@ val prepareOfflineVoice by tasks.registering {
         }
 
         val library = voiceLibrary.get().asFile
-        val archive = File(library.parentFile, "dmitri.tar.bz2")
         downloadVerified(engineUrl, engineSha, library)
-        downloadVerified(modelUrl, modelSha, archive)
         val assetsDir = voiceAssets.get().asFile
         assetsDir.mkdirs()
-        val extract = ProcessBuilder("tar", "-xf", archive.absolutePath, "-C", assetsDir.absolutePath)
-            .inheritIO().start()
-        check(extract.waitFor() == 0) { "Could not extract the offline Russian voice" }
+        fun extractVoice(name: String, url: String, checksum: String) {
+            val archive = File(library.parentFile, "$name.tar.bz2")
+            downloadVerified(url, checksum, archive)
+            val extract = ProcessBuilder("tar", "-xf", archive.absolutePath, "-C", assetsDir.absolutePath)
+                .inheritIO().start()
+            check(extract.waitFor() == 0) { "Could not extract offline voice: $name" }
+        }
+        extractVoice("dmitri", dmitriUrl, dmitriSha)
+        extractVoice("alina", alinaUrl, alinaSha)
+        downloadVerified(licenseUrl, licenseSha, File(assetsDir, "sherpa-onnx-supertonic-3-tts-int8-2026-05-11/MODEL-LICENSE"))
     }
 }
 

@@ -1,9 +1,7 @@
 package ai.hybrid.commandcenter.nexus
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -82,7 +80,7 @@ object LocalModelScanner {
             val volume = dir.absolutePath.substringBefore("/Android/data/")
             if (volume != dir.absolutePath) roots += File(volume)
         }
-        return roots.filter { it.isDirectory && it.canRead() }
+        return roots.toList()
     }
 
     /** Walks every readable subdirectory and returns all local model files. */
@@ -97,7 +95,7 @@ object LocalModelScanner {
                 val (dir, depth) = queue.removeFirst()
                 val canonical = runCatching { dir.canonicalPath }.getOrNull() ?: continue
                 if (!seenDirs.add(canonical)) continue
-                val children = dir.listFiles() ?: continue
+                val children = try { dir.listFiles() } catch (_: SecurityException) { null } ?: continue
                 for (child in children) {
                     val name = child.name
                     if (child.isDirectory) {
@@ -162,14 +160,10 @@ object LocalModelScanner {
             )
 }
 
-/** Read access to shared storage, the one permission model discovery needs. */
+/** Android settings shortcuts for shared storage. */
 object StorageAccess {
     /** Android 11+ hides other apps' files unless the owner allows «Доступ ко всем файлам». */
     val usesAllFilesAccess: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-
-    fun hasFullRead(context: Context): Boolean =
-        if (usesAllFilesAccess) Environment.isExternalStorageManager()
-        else context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     /** Settings screen where the owner flips «Доступ ко всем файлам» for NEXUS (Android 11+). */
     fun settingsIntent(context: Context): Intent =

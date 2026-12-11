@@ -45,7 +45,6 @@ import ai.hybrid.commandcenter.ui.StatusPill
 import ai.hybrid.commandcenter.ui.Tag
 import ai.hybrid.commandcenter.ui.glass
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -100,7 +99,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -560,10 +558,6 @@ private fun Composer(
                 onClick = {
                     if (listening) {
                         voice.stop(); setListening(false); voiceStatus = null
-                    } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        startVoice()
                     } else {
                         micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     }

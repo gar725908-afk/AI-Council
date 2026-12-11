@@ -10,7 +10,6 @@ name: NEXUS Android emulator E2E
 on:
   push:
     branches:
-      - nexus/genesis-foundation
       - nexus/local-android-experiment
     paths:
       - "android/OllamaHybrid/**"

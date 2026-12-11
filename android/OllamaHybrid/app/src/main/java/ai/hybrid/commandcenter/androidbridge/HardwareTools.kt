@@ -1,8 +1,6 @@
 package ai.hybrid.commandcenter.androidbridge
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -36,10 +34,6 @@ class FlashlightTool(private val context: Context) : VerifiableBridgeTool {
             val enabled = request.arguments["enabled"]?.toBooleanStrictOrNull()
                 ?: return@withContext failure(transport, "Аргумент enabled должен быть true или false.", "E_ARGUMENT")
 
-            if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                return@withContext failure(transport, "Не выдано разрешение CAMERA. Включите его в Device Core.", "E_PERMISSION")
-            }
-
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
                 ?: return@withContext failure(transport, "CameraManager недоступен.", "E_CAMERA_SERVICE")
 
@@ -48,6 +42,8 @@ class FlashlightTool(private val context: Context) : VerifiableBridgeTool {
                     manager.getCameraCharacteristics(id)
                         .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
                 }
+            } catch (error: SecurityException) {
+                return@withContext failure(transport, "Android отклонил доступ к фонарику: " + error.localizedMessage.orEmpty(), "E_SECURITY")
             } catch (error: CameraAccessException) {
                 return@withContext failure(
                     transport,
@@ -135,15 +131,20 @@ class MediaVolumeTool(private val context: Context) : AndroidBridgeTool {
         val max = manager.getStreamMaxVolume(stream)
         val min = if (android.os.Build.VERSION.SDK_INT >= 28) manager.getStreamMinVolume(stream) else 0
         val requested = request.arguments["percent"]?.toIntOrNull()?.let { min + ((max - min) * it + 50) / 100 }
-        if (requested != null) {
-            if (manager.isVolumeFixed) return BridgeResult(false, transport, "Android зафиксировал громкость.", errorCode = "E_VOLUME_FIXED")
-            manager.setStreamVolume(stream, requested, 0)
+        try {
+            if (requested != null) manager.setStreamVolume(stream, requested, 0)
+        } catch (error: SecurityException) {
+            return BridgeResult(false, transport, "Android отклонил изменение громкости: " + error.localizedMessage.orEmpty(), errorCode = "E_SECURITY")
         }
         val actual = manager.getStreamVolume(stream)
         return BridgeResult(
             success = requested == null || requested == actual,
             transport = transport,
-            message = "Громкость мультимедиа: $actual из $max.",
+            message = if (requested != null && requested != actual) {
+                "Android оставил громкость на $actual из $max. Запрошено: $requested."
+            } else {
+                "Громкость мультимедиа: $actual из $max."
+            },
             data = mapOf("level" to actual.toString(), "min" to min.toString(), "max" to max.toString()),
             errorCode = if (requested == null || requested == actual) null else "E_VOLUME_UNVERIFIED"
         )

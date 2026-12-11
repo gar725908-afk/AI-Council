@@ -19,7 +19,6 @@ import ai.hybrid.commandcenter.ui.NexState
 import ai.hybrid.commandcenter.ui.NexusTypography
 import ai.hybrid.commandcenter.ui.holoColorsFor
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,7 +78,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 
 /** The five primary spaces; voice remains the central global action. */
 enum class AppTab(val label: String, @DrawableRes val icon: Int) {
@@ -324,8 +322,7 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
         if (granted) listen() else line = "Без доступа к микрофону голос не работает. Разреши его в настройках Android."
     }
     LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen()
-        else permission.launch(Manifest.permission.RECORD_AUDIO)
+        permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     DisposableEffect(Unit) { onDispose { voice.stop() } }
     BackHandler { voice.stop(); chat.stopSpeaking(); onClose() }
@@ -356,12 +353,13 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val speaker = chat.selectedChatAgent?.displayName ?: "Голос"
                 HudLabel(
                     when (state) {
-                        NexState.LISTENING -> "Канал: голос · слушаю"
-                        NexState.THINKING -> "Канал: голос · думаю"
-                        NexState.ERROR -> "Канал: голос · сбой"
-                        else -> if (chat.speaking) "Канал: голос · говорю" else "Канал: голос"
+                        NexState.LISTENING -> "$speaker · слушаю"
+                        NexState.THINKING -> "$speaker · думаю"
+                        NexState.ERROR -> "$speaker · сбой"
+                        else -> if (chat.speaking) "$speaker · говорю" else speaker
                     },
                     color = Cyber.Cyan,
                     modifier = Modifier.weight(1f)

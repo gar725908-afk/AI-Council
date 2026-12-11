@@ -1,6 +1,5 @@
 package ai.hybrid.commandcenter
 
-import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.nexus.FoundModelFile
 import ai.hybrid.commandcenter.nexus.InstalledNexusModel
 import ai.hybrid.commandcenter.nexus.LocalModelScanner
@@ -13,7 +12,6 @@ import ai.hybrid.commandcenter.nexus.NexusModelDescriptor
 import ai.hybrid.commandcenter.nexus.NexusModelStorage
 import ai.hybrid.commandcenter.nexus.OllamaModelHub
 import ai.hybrid.commandcenter.nexus.OllamaOffer
-import ai.hybrid.commandcenter.nexus.ResourceGovernor
 import ai.hybrid.commandcenter.nexus.StorageAccess
 import ai.hybrid.commandcenter.ui.Cyber
 import ai.hybrid.commandcenter.ui.CyberText
@@ -107,7 +105,6 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
     var activeId by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<List<FoundModelFile>?>(null) }
     var scanning by remember { mutableStateOf(false) }
-    var hasAccess by remember { mutableStateOf(StorageAccess.hasFullRead(context)) }
     var busyKey by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var progressLine by remember { mutableStateOf("") }
@@ -126,14 +123,13 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
     // Which llama.cpp CPU build this processor got (dotprod, i8mm…) — shown so speed is explainable.
     var cpuBuild by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { cpuBuild = withContext(Dispatchers.IO) { ai.hybrid.commandcenter.nexus.llamaCpuBackends(context) } }
-    LaunchedEffect(hasAccess, scanRound) {
+    LaunchedEffect(scanRound) {
         scanning = true
         found = withContext(Dispatchers.IO) { runCatching { LocalModelScanner.scan(context) }.getOrDefault(emptyList()) }
         scanning = false
     }
     LifecycleResumeEffect(Unit) {
-        val now = StorageAccess.hasFullRead(context)
-        if (now != hasAccess) hasAccess = now
+        scanRound++
         onPauseOrDispose { }
     }
 
@@ -177,14 +173,6 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
 
     fun download(model: NexusModelDescriptor) = runTask(model.id) {
         val manifest = model.artifact ?: return@runTask
-        val verdict = withContext(Dispatchers.IO) {
-            val diag = DeviceInspector(context.applicationContext).diagnostics()
-            ResourceGovernor.evaluate(
-                ResourceGovernor.Workload.MODEL_DOWNLOAD,
-                diag.batteryPercent, diag.charging, diag.thermalStatus, diag.ramFreeBytes
-            )
-        }
-        if (verdict is ResourceGovernor.Verdict.Deny) throw IllegalStateException(verdict.reason)
         progressLine = "Подключаюсь…"
         val record = storage.download(
             model = model,
@@ -205,8 +193,8 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
             activate(record)
         }
     }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasAccess = granted || StorageAccess.hasFullRead(context)
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        scanRound++
     }
 
     fun requestAccess() {
@@ -231,33 +219,20 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
             style = NexusTypography.bodySmall, color = Cyber.TextDim
         )
         cpuBuild?.takeIf { it.isNotBlank() }?.let { HudLabel("Движок GGUF: llama.cpp · " + it, color = Cyber.TextFaint, maxLines = 3) }
-        if (!hasAccess) {
-            Text(
-                if (StorageAccess.usesAllFilesAccess)
-                    "Android прячет чужие файлы. Разреши NEXUS «Доступ ко всем файлам» — он только читает модели и ничего не удаляет."
-                else "Разреши NEXUS читать память телефона — он только ищет файлы моделей.",
-                style = NexusTypography.bodySmall, color = Cyber.Amber
-            )
-        }
         // Stacked: side by side the labels were cut to «ИСКАТЬ СН…» on a 6-inch phone.
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!hasAccess) {
-                HudButton("Разрешить поиск", { requestAccess() }, Modifier.fillMaxWidth().testTag("found-allow"),
-                    icon = NexIcons.Radar, accent = Cyber.Yellow, height = 44.dp)
-            } else {
-                HudButton(if (scanning) "Ищу…" else "Искать снова", { scanRound++ }, Modifier.fillMaxWidth().testTag("found-rescan"),
-                    icon = NexIcons.Radar, accent = Cyber.Yellow, enabled = !scanning, height = 44.dp)
-            }
+            HudButton(if (scanning) "Ищу…" else "Искать снова", { scanRound++ }, Modifier.fillMaxWidth().testTag("found-rescan"),
+                icon = NexIcons.Radar, accent = Cyber.Yellow, enabled = !scanning, height = 44.dp)
             HudButton("Указать файл вручную", { pickLauncher.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().testTag("found-pick"),
                 style = HudButtonStyle.Secondary, icon = NexIcons.FolderOpen, accent = Cyber.Yellow,
                 enabled = busyKey == null, height = 44.dp)
+            HudButton("Настройки хранилища Android", { requestAccess() }, Modifier.fillMaxWidth().testTag("found-allow"),
+                style = HudButtonStyle.Secondary, icon = NexIcons.FolderOpen, accent = Cyber.Yellow, height = 44.dp)
         }
         when {
             scanning && found == null -> HudLabel("Ищу файлы .gguf и .litertlm…", color = Cyber.Yellow)
-            foundFiles.isEmpty() -> HudLabel(
-                if (hasAccess) "Готовых моделей не нашёл" else "Пока проверена только папка NEXUS", color = Cyber.TextFaint
-            )
-            else -> foundFiles.take(12).also { shown ->
+            foundFiles.isEmpty() -> HudLabel("Модели в проверенных папках не найдены", color = Cyber.TextFaint)
+            else -> foundFiles.also { shown ->
                 if (shown.any { it.catalogMatch == null }) {
                     // Honest about provenance: only catalog copies are proven by SHA-256.
                     HudLabel(

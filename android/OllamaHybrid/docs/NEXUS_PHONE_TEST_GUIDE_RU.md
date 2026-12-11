@@ -5,8 +5,8 @@
 ## 1. Скачать и установить APK
 
 1. Откройте GitHub → репозиторий [AI-Council](https://github.com/gar725908-afk/AI-Council) → Actions.
-2. Найдите успешный запуск **NEXUS Android Debug APK** на ветке `nexus/genesis-foundation`.
-3. Откройте запуск, прокрутите до Artifacts и скачайте `NEXUS-debug-apk`.
+2. Найдите успешную сборку **Android validation** на ветке `nexus/local-android-experiment`.
+3. Откройте запуск, прокрутите до Artifacts и скачайте `nexus-debug-apk`.
 4. Распакуйте ZIP и установите `app-debug.apk` на телефон.
 5. Если Android спросит, разрешите установку из того приложения, которым открыт APK.
 

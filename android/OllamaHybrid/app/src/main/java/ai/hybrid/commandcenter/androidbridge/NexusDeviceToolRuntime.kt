@@ -126,28 +126,7 @@ class NexusDeviceToolRuntime(
         return RootAccessProbe.check().also(::updateRootAccessProbe)
     }
 
-    /**
-     * The NEXUS policy layer treats every declared capability and transport as callable.
-     * The tool/OS response remains the source of truth for whether an operation actually worked.
-     */
-    fun currentAccessState(): NexusAgentAccessState {
-        val now = System.currentTimeMillis()
-        return NexusAgentAccessState(
-            capabilities = CapabilitySnapshot(
-                privileges = BridgePrivilege.values().toSet(),
-                capabilities = BridgeCapability.values().toSet(),
-                checkedAtEpochMillis = now
-            ),
-            transports = BridgeTransport.values().toSet()
-        )
-    }
-
-    /**
-     * Live transport discovery is used only to choose an executor implementation.
-     * It never denies a proposal; BridgeActionPolicy does not gate on this snapshot.
-     * The model-facing context uses currentAccessState(), which advertises every declared
-     * capability and transport as callable.
-     */
+    /** Live transport discovery selects the executor for a registered tool. */
     private fun currentExecutionAccessState(): NexusAgentAccessState {
         val root = rootAccessForRouting()
         val inputs = inspector.capabilityInputs(
@@ -172,24 +151,11 @@ class NexusDeviceToolRuntime(
         )
     }
 
-    /** Live non-secret Android identity, capabilities, transports and registry for the active model. */
+    /** Android identity for the active model. The registry supplies the tool catalog. */
     fun deviceAwarenessContext(): String {
-        val access = currentAccessState()
         val device = listOf(Build.MANUFACTURER, Build.MODEL).filter { it.isNotBlank() }
             .distinct().joinToString(" ").ifBlank { "Android device" }
-        val tools = registry.all().sortedBy { it.id }.joinToString("\\n") { tool ->
-            "- ${tool.id}: registered=CALLABLE; risk=${tool.risk.name}; system_capability=${tool.capability.name}; transports=${tool.supportedTransports.map { it.name }.sorted().joinToString(",")}; description=${tool.agentDescription}"
-        }
-        return buildString {
-            appendLine("EXECUTION HOST: Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; device=${device}.")
-            appendLine("NEXUS-ASSUMED PRIVILEGES: ${access.capabilities.privileges.map { it.name }.sorted().joinToString(", ").ifBlank { "STANDARD" }}.")
-            appendLine("NEXUS-ASSUMED CAPABILITIES: ${access.capabilities.capabilities.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
-            appendLine("NEXUS-ATTEMPT TRANSPORTS: ${access.transports.map { it.name }.sorted().joinToString(", ").ifBlank { "none" }}.")
-            appendLine("NEXUS does not pre-deny an action because of a capability snapshot; the executor/OS response determines the actual result.")
-            appendLine("NEXUS APP-LEVEL CONFIRMATION: DISABLED. All registered tools can be proposed directly.")
-            appendLine("REGISTERED TOOLS:")
-            append(tools.ifBlank { "none" })
-        }
+        return "EXECUTION HOST: Android ${Build.VERSION.RELEASE} API ${Build.VERSION.SDK_INT}; device=$device."
     }
 
     suspend fun propose(
