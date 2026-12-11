@@ -50,10 +50,11 @@
 - [x] Run unit tests and assemble the ARM64 APK with the existing signing identity as 0.8.7 / 15.
 - [x] Verify signature, version, archive alignment and installed assets.
 - [x] Obtain a fresh code review, resolve material findings and run affected checks.
-- [ ] Document modules, Kotlin examples, Android setup and test evidence; publish the source changes and provide the APK.
+- [x] Document modules, Kotlin examples, Android setup and test evidence; publish the source changes and provide the APK.
 
 ## Review decisions
 
 - The independent review found a cwd fall-through, a timeout excluding pipe-drain time, a post-execution root UID check, missing Termux UID and service cancellation cleanup. Each is addressed by implementation and regression coverage.
 - Termux uses its official API instead of a private process supervisor. Cancellation reports execution-unknown; it never claims remote termination. This keeps optional integration compatible with normal Termux installations.
 - Legacy unit tests still expected removed command-length, endpoint, settings-key and branch-name policies. Update their contracts to the owner's already requested behavior and continue testing actual API results and malformed input.
+- A live Qwen3 1.7B check exposed a malformed closing tag on an otherwise correct root call. Two new regression tests reproduced the early termination. The loop now returns format errors to the model for correction, keeps completed actions and propagates cancellation. The same live model corrected the root call with the final feedback. A follow-up review found no material issues.

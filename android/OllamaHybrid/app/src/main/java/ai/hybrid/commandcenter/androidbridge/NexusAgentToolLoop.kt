@@ -2,6 +2,8 @@ package ai.hybrid.commandcenter.androidbridge
 
 import ai.hybrid.commandcenter.nexus.ProviderMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 
 /**
@@ -10,8 +12,8 @@ import org.json.JSONObject
  * One model response may contain one typed proposal. Results are returned to
  * the model for the next decision until it provides a final answer or the
  * owner cancels the mission. There is deliberately no arbitrary per-request
- * tool-count cap; every individual action still passes the live Gateway policy,
- * calls continue until the model finishes or the owner/app cancels the mission.
+ * tool-count cap. Malformed proposals are returned to the model for correction
+ * without executing them or repeating previously completed actions.
  * OS and provider permission errors are returned as actual tool results.
  */
 data class AgentToolLoopResult(
@@ -32,54 +34,49 @@ class NexusAgentToolLoop(
         origin: AgentToolOrigin,
         complete: suspend (List<ProviderMessage>) -> String
     ): AgentToolLoopResult {
-        var parsed = when (val first = parse(initialResponse)) {
-            AgentToolParseResult.None -> return AgentToolLoopResult(
-                handled = false,
-                answer = initialResponse,
-                toolCalls = 0
-            )
-            is AgentToolParseResult.Invalid -> return AgentToolLoopResult(
-                handled = true,
-                answer = appendNotice(
-                    first.visibleText,
-                    "Предложение инструмента отклонено и не выполнялось: ${first.reason}"
-                ),
-                toolCalls = 0
-            )
-            is AgentToolParseResult.Call -> first
-        }
-
+        var response = initialResponse
         var messages = contextMessages
         var toolCalls = 0
+        var handled = false
+        var visibleText = ""
 
         while (true) {
-            // Count every attempted proposal, including denied and failed executions,
-            // so the returned audit summary reflects the actual number of attempts.
-            toolCalls++
-            val submission = try {
-                proposeTool(parsed.proposal, origin)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                return AgentToolLoopResult(
-                    handled = true,
-                    answer = appendNotice(
-                        parsed.visibleText,
-                        "Инструмент не выполнен: ${error.message ?: error::class.java.simpleName}"
-                    ),
+            currentCoroutineContext().ensureActive()
+            when (val parsed = parse(response)) {
+                AgentToolParseResult.None -> return AgentToolLoopResult(
+                    handled = handled,
+                    answer = if (!handled) response else response.trim().ifBlank {
+                        appendNotice(visibleText, "Модель не вернула итоговый текст.")
+                    },
                     toolCalls = toolCalls
                 )
+                is AgentToolParseResult.Invalid -> {
+                    handled = true
+                    visibleText = parsed.visibleText
+                    messages = messages + ProviderMessage("assistant", response) +
+                        ProviderMessage("user", encodeInvalidCall(parsed.reason))
+                }
+                is AgentToolParseResult.Call -> {
+                    handled = true
+                    visibleText = parsed.visibleText
+                    toolCalls++
+                    val submission = try {
+                        proposeTool(parsed.proposal, origin)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        return AgentToolLoopResult(true, appendNotice(visibleText,
+                            "Инструмент не выполнен: ${error.message ?: error::class.java.simpleName}"), toolCalls)
+                    }
+                    val assistantContext = visibleText.trim().ifBlank {
+                        "Я запросил инструмент NEXUS для получения данных."
+                    }
+                    messages = messages + ProviderMessage("assistant", assistantContext) +
+                        ProviderMessage("user", encodeToolResult(parsed.proposal.toolId, submission))
+                }
             }
 
-            val toolResult = encodeToolResult(parsed.proposal.toolId, submission)
-            val assistantContext = parsed.visibleText.trim().ifBlank {
-                "Я запросил инструмент NEXUS для получения данных."
-            }
-            messages = messages +
-                ProviderMessage("assistant", assistantContext) +
-                ProviderMessage("user", toolResult)
-
-            val followUp = try {
+            response = try {
                 complete(messages)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -87,34 +84,25 @@ class NexusAgentToolLoop(
                 return AgentToolLoopResult(
                     handled = true,
                     answer = appendNotice(
-                        parsed.visibleText,
-                        "Результат инструмента получен, но завершающий ответ модели не удалось получить: ${error.message ?: error::class.java.simpleName}"
+                        visibleText,
+                        "Не удалось получить следующий ответ модели: ${error.message ?: error::class.java.simpleName}"
                     ),
                     toolCalls = toolCalls
                 )
             }
 
-            when (val next = parse(followUp)) {
-                AgentToolParseResult.None -> return AgentToolLoopResult(
-                    handled = true,
-                    answer = followUp.trim().ifBlank {
-                        appendNotice(parsed.visibleText, "Инструмент обработан, но модель не вернула итоговый текст.")
-                    },
-                    toolCalls = toolCalls
-                )
-
-                is AgentToolParseResult.Invalid -> return AgentToolLoopResult(
-                    handled = true,
-                    answer = appendNotice(
-                        next.visibleText,
-                        "Следующее предложение инструмента отклонено и не выполнялось: ${next.reason}"
-                    ),
-                    toolCalls = toolCalls
-                )
-
-                is AgentToolParseResult.Call -> parsed = next
-            }
         }
+    }
+
+    private fun encodeInvalidCall(reason: String): String = buildString {
+        appendLine(TOOL_RESULT_BEGIN)
+        appendLine(JSONObject().put("status", "invalid_call").put("executed", false)
+            .put("message", reason).toString())
+        appendLine(TOOL_RESULT_END)
+        append("Исправь только формат предыдущего вызова, сохрани его toolId и arguments, если они соответствуют схеме инструмента. ")
+        append("Этот вызов не выполнялся. Верни один JSON-объект с toolId и arguments между точными тегами ")
+        append("${AgentToolCallProtocol.OPEN} и ${AgentToolCallProtocol.CLOSE}. ")
+        append("Продолжай задачу владельца; уже выполненные действия повторять не нужно.")
     }
 
     private fun encodeToolResult(toolId: String, submission: AgentToolSubmission): String {
