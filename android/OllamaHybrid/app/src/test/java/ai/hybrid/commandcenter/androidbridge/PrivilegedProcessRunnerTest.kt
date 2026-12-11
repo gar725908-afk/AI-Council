@@ -6,15 +6,47 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.TimeUnit
 
 class PrivilegedProcessRunnerTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun failureKeepsStdoutStderrAndExitCodeSeparate() {
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        val command = if (windows) listOf("cmd.exe", "/d", "/c", "(echo stdout)&(echo stderr 1>&2)&exit /b 7")
+            else listOf("/bin/sh", "-c", "printf stdout; printf stderr >&2; exit 7")
+        val result = PrivilegedProcessRunner.run(command, 5_000, Int.MAX_VALUE, closeInput = true, separateErrorStream = true)
+        assertEquals(7, result.exitCode)
+        assertEquals("stdout", result.stdout.trim())
+        assertEquals("stderr", result.stderr.trim())
+        assertTrue(!result.timedOut)
+    }
 
     private fun requirePosixShell() {
         assumeTrue(
             "These process integration tests run on Linux/macOS CI hosts",
             java.io.File("/bin/sh").canExecute()
         )
+    }
+
+    @Test fun failedWorkingDirectoryStopsTheWholeScript() {
+        requirePosixShell()
+        val directory = temporary.newFolder()
+        val script = ShellCommandTool.scriptInDirectory("printf first; touch marker.txt", directory.resolve("missing").path)
+        val result = PrivilegedProcessRunner.run(listOf("/bin/sh", "-c", script), 3_000, Int.MAX_VALUE, true, directory)
+        assertTrue(result.exitCode != 0)
+        assertTrue(!directory.resolve("marker.txt").exists())
+    }
+
+    @Test fun timeoutIncludesDescendantPipeAndStopsDelayedSideEffects() {
+        requirePosixShell()
+        val directory = temporary.newFolder()
+        val started = System.nanoTime()
+        val result = PrivilegedProcessRunner.run(listOf("/bin/sh", "-c", "(sleep 2; touch marker.txt) &"), 150, Int.MAX_VALUE, true, directory, true)
+        assertTrue(result.timedOut)
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 1_500)
+        Thread.sleep(2_100)
+        assertTrue(!directory.resolve("marker.txt").exists())
     }
 
     @Test

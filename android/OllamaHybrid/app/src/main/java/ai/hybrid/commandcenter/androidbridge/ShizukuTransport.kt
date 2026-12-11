@@ -7,13 +7,16 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import java.nio.channels.Channels
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import rikka.shizuku.Shizuku
 
 /**
  * Shizuku transport. Its privilege is measured, never inferred from installation:
- * UID 2000 is ADB shell; UID 0 is root. Any other/unknown identity is rejected.
+ * UID 2000 is ADB shell; UID 0 is root. Commands report the service's actual UID.
  */
 object ShizukuTransport {
 
@@ -47,7 +50,7 @@ object ShizukuTransport {
     const val MANAGER_PACKAGE = "moe.shizuku.privileged.api"
     const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
     private const val MIN_SUPPORTED_API = 11
-    private const val SERVICE_VERSION = 3
+    private const val SERVICE_VERSION = 4
 
     fun openManager(context: Context): Boolean = runCatching {
         val intent = context.packageManager.getLaunchIntentForPackage(MANAGER_PACKAGE)
@@ -74,7 +77,7 @@ object ShizukuTransport {
         !permissionGranted -> Status(State.PERMISSION_REQUIRED,
             "Служба работает, но NEXUS ещё не получил разрешение Shizuku.")
         serverUid == 0 -> Status(State.READY,
-            "Shizuku запущен с Root: UID 0. Доступен root-уровень в пределах политики NEXUS.", serverUid)
+            "Shizuku запущен с Root: UID 0.", serverUid)
         else -> Status(State.READY,
             "Shizuku доступен с непривилегированным UID ${serverUid}. Это не Root; полномочия определяет Android.", serverUid)
     }
@@ -116,7 +119,8 @@ object ShizukuTransport {
     fun run(
         context: Context,
         commandLine: String,
-        timeoutSeconds: Long = 0
+        timeoutSeconds: Long = 0,
+        requiredUid: Int = -1
     ): RootShellExecutor.ShellOutcome {
         val normalized = commandLine.trim()
         if (normalized.isEmpty() || normalized.any { it.code == 0 }
@@ -133,6 +137,7 @@ object ShizukuTransport {
             ComponentName(context.packageName, NexusPrivilegedService::class.java.name)
         )
             .daemon(false)
+            .tag("nexus-shell-${UUID.randomUUID()}")
             .processNameSuffix("nexus-privileged")
             .debuggable(false)
             .version(SERVICE_VERSION)
@@ -150,24 +155,39 @@ object ShizukuTransport {
                 }
                 latch.countDown()
             }
-            override fun onServiceDisconnected(name: ComponentName?) { service = null }
+            override fun onServiceDisconnected(name: ComponentName?) {
+                service = null
+                bindError = "Соединение с Shizuku прервано."
+                latch.countDown()
+            }
+            override fun onNullBinding(name: ComponentName?) { latch.countDown() }
+            override fun onBindingDied(name: ComponentName?) { onServiceDisconnected(name) }
         }
 
         return try {
             Shizuku.bindUserService(args, connection)
-            latch.await()
+            // This bounds connection establishment only; commands have no default deadline.
+            if (!latch.await(30, TimeUnit.SECONDS)) return RootShellExecutor.ShellOutcome(
+                false, null, "", "Shizuku не подключил UserService за 30 с. Проверьте запущенную службу.")
             val remote = service
                 ?: return RootShellExecutor.ShellOutcome(false, null, "", bindError.orEmpty())
-            val outcome = NexusPrivilegedService.parseReply(remote.runCommand(normalized, bounded))
+            val reply = ParcelFileDescriptor.AutoCloseInputStream(remote.runCommandStream(normalized, bounded, requiredUid)).use { input ->
+                // Interruptible channel read lets cancellation close the pipe and unbind the service.
+                Channels.newReader(input.channel, Charsets.UTF_8.newDecoder(), -1).use { it.readText() }
+            }
+            val outcome = NexusPrivilegedService.parseReply(reply)
             if (expectedUid != null && outcome.uid != null && outcome.uid != expectedUid) {
-                RootShellExecutor.ShellOutcome(false, outcome.exitCode, outcome.output,
-                    "UID UserService (${outcome.uid}) не совпадает с UID Shizuku (${expectedUid}); результат отклонён.",
-                    outcome.uid)
+                outcome.copy(success = false,
+                    detail = "UID UserService (${outcome.uid}) не совпадает с UID Shizuku (${expectedUid}).")
             } else outcome
+        } catch (cancelled: InterruptedException) {
+            throw cancelled
         } catch (error: Throwable) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("Shizuku command cancelled")
             RootShellExecutor.ShellOutcome(false, null, "",
                 "Shizuku не выполнил команду: " + (error.message ?: error.javaClass.simpleName))
         } finally {
+            runCatching { service?.cancelCommand() }
             runCatching { Shizuku.unbindUserService(args, connection, true) }
         }
     }

@@ -5,8 +5,8 @@ import org.json.JSONObject
 enum class BridgePrivilege { STANDARD, SHIZUKU_ADB, SHIZUKU_ROOT, DIRECT_ROOT }
 
 enum class BridgeTransport(val priority: Int) {
-    NATIVE(100), APP_ADAPTER(95), SHIZUKU_ROOT(90), ROOT(85),
-    SHIZUKU_ADB(80), ACCESSIBILITY(50), VISION_GESTURE(20)
+    NATIVE(100), APP_ADAPTER(95), SHIZUKU_ROOT(90), SHIZUKU_ADB(85),
+    TERMUX(80), ROOT(75), ACCESSIBILITY(50), VISION_GESTURE(20)
 }
 
 enum class BridgeCapability {
@@ -61,6 +61,8 @@ interface AndroidBridgeTool {
     val capability: BridgeCapability
     val risk: ActionRisk
     val supportedTransports: Set<BridgeTransport>
+    /** A call may explicitly select a backend; this describes routing, not authorization. */
+    fun transportsFor(arguments: Map<String, String>): Set<BridgeTransport> = supportedTransports
     /** Agent proposals execute directly; actual permissions are enforced by the transport and OS. */
     val autoExecuteWithoutPerActionApproval: Boolean get() = true
     /** Untrusted descriptive metadata shown to the model; it never grants execution rights. */
@@ -141,6 +143,6 @@ class BridgeToolRegistry {
     }
 
     @Synchronized
-    fun selectTransport(tool: AndroidBridgeTool, available: Set<BridgeTransport>): BridgeTransport? =
-        tool.supportedTransports.intersect(available).maxByOrNull { it.priority }
+    fun selectTransport(tool: AndroidBridgeTool, available: Set<BridgeTransport>, arguments: Map<String, String> = emptyMap()): BridgeTransport? =
+        tool.transportsFor(arguments).intersect(available).maxByOrNull { it.priority }
 }

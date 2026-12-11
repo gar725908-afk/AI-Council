@@ -57,11 +57,12 @@ class ShizukuTransportTest {
     }
 
     @Test
-    fun `unknown UID is never treated as a usable privilege`() {
+    fun `non root UID remains executable without being labelled root`() {
         val unknown = ShizukuTransport.classify(true, true, false, true, 3000)
-        assertEquals(ShizukuTransport.State.UNKNOWN_IDENTITY, unknown.state)
-        assertTrue(!unknown.usable)
-        assertEquals(null, unknown.transport)
+        assertEquals(ShizukuTransport.State.READY, unknown.state)
+        assertTrue(unknown.usable)
+        assertEquals(3000, unknown.serverUid)
+        assertEquals(ShizukuTransport.AccessLevel.ADB_SHELL, unknown.accessLevel)
     }
 
     @Test
@@ -114,7 +115,7 @@ class ShizukuTransportTest {
         assertTrue(!NexusPrivilegedService.parseReply("").success)
         assertTrue(!NexusPrivilegedService.parseReply("no separator").success)
         assertTrue(!NexusPrivilegedService.parseReply("abc|0|output").success)
-        assertTrue(!NexusPrivilegedService.parseReply("3000|0|output").success)
+        assertEquals(3000, NexusPrivilegedService.parseReply("3000|0|output").uid)
     }
 
     @Test
@@ -131,13 +132,9 @@ class ShizukuTransportTest {
     }
 
     @Test
-    fun `shizuku rejects only empty oversized or NUL-containing shell text`() {
+    fun `shizuku validates empty and NUL text without a command length cap`() {
         assertTrue(NexusPrivilegedService.commandValidationError("  ") != null)
-        assertTrue(
-            NexusPrivilegedService.commandValidationError(
-                "x".repeat(RootShellExecutor.MAX_COMMAND_CHARS + 1)
-            ) != null
-        )
+        assertEquals(null, NexusPrivilegedService.commandValidationError("echo " + "x".repeat(20000)))
         assertTrue(NexusPrivilegedService.commandValidationError("id" + 0.toChar() + "echo blocked") != null)
     }
 }

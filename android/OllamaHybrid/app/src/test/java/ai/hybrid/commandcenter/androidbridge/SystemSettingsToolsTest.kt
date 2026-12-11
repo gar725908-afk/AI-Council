@@ -58,49 +58,52 @@ class SystemSettingsToolsTest {
     private val context: android.content.Context = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun `read tool is read-only, open tool needs approval`() {
+    fun `tools describe their operations without a per-action approval`() {
         assertEquals(ActionRisk.READ_ONLY, ReadSystemSettingTool(context).risk)
         assertEquals(ActionRisk.SENSITIVE, OpenSettingsScreenTool(context).risk)
         assertEquals(BridgeCapability.SYSTEM_SETTINGS, ReadSystemSettingTool(context).capability)
     }
 
     @Test
-    fun `unknown setting is refused with the allowed list`() = runBlocking {
+    fun `arbitrary settings key is read from the requested namespace`() = runBlocking {
+        android.provider.Settings.Secure.putString(context.contentResolver, "nexus_fixture", "fixture-value")
         val result = ReadSystemSettingTool(context).execute(
-            BridgeRequest("r1", "system.read_setting", mapOf("setting" to "android_id")),
+            BridgeRequest("r1", "system.read_setting", mapOf("namespace" to "secure", "key" to "nexus_fixture")),
             BridgeTransport.NATIVE
         )
-        assertTrue(!result.success)
-        assertEquals("E_UNKNOWN_SETTING", result.errorCode)
-        assertTrue(result.message.contains("airplane_mode"))
+        assertTrue(result.success)
+        assertEquals("fixture-value", result.data["value"])
+        assertEquals("secure", result.data["namespace"])
     }
 
     @Test
     fun `known setting is read and labelled`() = runBlocking {
+        android.provider.Settings.System.putString(context.contentResolver, "accelerometer_rotation", "1")
         val result = ReadSystemSettingTool(context).execute(
-            BridgeRequest("r1", "system.read_setting", mapOf("setting" to "auto_rotate")),
+            BridgeRequest("r1", "system.read_setting", mapOf("namespace" to "system", "key" to "accelerometer_rotation")),
             BridgeTransport.NATIVE
         )
         assertTrue(result.success)
-        assertEquals("auto_rotate", result.data["setting"])
-        assertTrue(result.message.startsWith("Автоповорот:"))
+        assertEquals("accelerometer_rotation", result.data["key"])
+        assertEquals("1", result.data["value"])
     }
 
     @Test
     fun `verification catches a mismatched read`() = runBlocking {
         val tool = ReadSystemSettingTool(context)
-        val request = BridgeRequest("r1", tool.id, mapOf("setting" to "auto_rotate"))
-        val wrong = BridgeResult(true, BridgeTransport.NATIVE, "x", mapOf("setting" to "airplane_mode"))
+        val request = BridgeRequest("r1", tool.id, mapOf("namespace" to "system", "key" to "accelerometer_rotation"))
+        val wrong = BridgeResult(true, BridgeTransport.NATIVE, "x", mapOf("namespace" to "global", "key" to "airplane_mode_on"))
         assertTrue(tool.verify(request, wrong) is VerifiableBridgeTool.Verification.Failed)
     }
 
     @Test
-    fun `unknown screen is refused without launching anything`() = runBlocking {
+    fun `explicit Android settings action is forwarded to the system`() = runBlocking {
         val result = OpenSettingsScreenTool(context).execute(
-            BridgeRequest("r1", "system.open_screen", mapOf("screen" to "root_shell")),
+            BridgeRequest("r1", "system.open_screen", mapOf("action" to android.provider.Settings.ACTION_DISPLAY_SETTINGS)),
             BridgeTransport.NATIVE
         )
-        assertTrue(!result.success)
-        assertEquals("E_UNKNOWN_SCREEN", result.errorCode)
+        assertTrue(result.success)
+        assertEquals(android.provider.Settings.ACTION_DISPLAY_SETTINGS,
+            org.robolectric.Shadows.shadowOf(context as android.app.Application).nextStartedActivity.action)
     }
 }

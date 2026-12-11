@@ -19,6 +19,15 @@ adb install -r -t app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee "$OUT/ins
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk 2>&1 | tee -a "$OUT/install.txt"
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO || true
 
+echo "== autonomous local shell and streamed UserService output"
+timeout 120 adb shell am instrument -w -e class "$PKG.androidbridge.NexusShellE2ETest" \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/shell-tools.txt"
+SHELL_EXIT=${PIPESTATUS[0]}
+if [ "$SHELL_EXIT" -ne 0 ] || grep -q 'FAILURES!!!' "$OUT/shell-tools.txt" || ! grep -q '^OK (' "$OUT/shell-tools.txt"; then
+  echo "Shell integration failed — see shell-tools.txt"
+  exit 1
+fi
+
 echo "== models that are already on the phone (the «found» journey)"
 FOUND=false
 mkdir -p /tmp/nexus-found

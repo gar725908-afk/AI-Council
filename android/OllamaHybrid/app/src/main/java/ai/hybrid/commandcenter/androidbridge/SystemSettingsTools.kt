@@ -9,10 +9,9 @@ import android.provider.Settings
  * System settings as typed tools (handoff section 7, capability
  * SYSTEM_SETTINGS).
  *
- * NEXUS never writes a system setting silently: reads are limited to public,
- * non-identifying values, and "changing" a setting means opening the exact
- * system screen so the user makes the change themselves. That keeps the
- * capability useful without ever acting behind the user's back.
+ * The catalogue supplies named presets for Device Core. Runtime tools accept
+ * an arbitrary Settings namespace/key or activity action; Android performs
+ * access checks. Shell tools can perform operations supported by their UID.
  */
 object SystemSettingsCatalog {
 

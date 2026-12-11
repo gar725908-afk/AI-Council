@@ -11,7 +11,9 @@ object RootShellExecutor {
         val exitCode: Int?,
         val output: String,
         val detail: String,
-        val uid: Int? = null
+        val uid: Int? = null,
+        val stdout: String = output,
+        val stderr: String = ""
     )
 
     const val MAX_COMMAND_CHARS = Int.MAX_VALUE
@@ -24,21 +26,23 @@ object RootShellExecutor {
             return ShellOutcome(false, null, "", "Shell-команда не может быть пустой.")
         }
         if (normalized.any { it.code == 0 }) {
-            return ShellOutcome(false, null, "", "Shell-команда превышает допустимую длину или содержит NUL.")
+            return ShellOutcome(false, null, "", "Shell-команда содержит NUL.")
         }
         val bounded = timeoutSeconds.coerceAtLeast(0L).coerceAtMost(MAX_TIMEOUT_SECONDS)
         return try {
             // UID is emitted by the same su process before the requested command.
-            val shellScript = "printf '%s\\n' \"$(id -u)\"; $normalized"
+            val shellScript = "nexus_uid=$(id -u)\nprintf '%s\\n' \"\$nexus_uid\"\n[ \"\$nexus_uid\" = 0 ] || exit 126\n$normalized"
             val result = PrivilegedProcessRunner.run(
                 command = listOf("su", "-c", shellScript),
                 timeoutMillis = if (bounded == 0L) 0L else bounded * 1_000L,
-                outputLimitChars = Int.MAX_VALUE
+                outputLimitChars = Int.MAX_VALUE,
+                closeInput = true,
+                separateErrorStream = true
             )
-            val raw = result.output
+            val raw = result.stdout
             val uid = raw.substringBefore('\n').trim().toIntOrNull()
-            val commandOutput = if (raw.contains('\n')) raw.substringAfter('\n') else ""
-            when {
+            val commandOutput = if (uid == null) raw else raw.substringAfter('\n', "")
+            val outcome = when {
                 result.timedOut -> ShellOutcome(
                     false, null, commandOutput,
                     "Shell-команда остановлена по тайм-ауту $bounded с.", uid
@@ -60,6 +64,9 @@ object RootShellExecutor {
                     "Команда выполнена с Root (uid=0).", uid
                 )
             }
+            outcome.copy(output = commandOutput + result.stderr, stdout = commandOutput, stderr = result.stderr)
+        } catch (cancelled: InterruptedException) {
+            throw cancelled
         } catch (error: Exception) {
             ShellOutcome(false, null, "", "Root недоступен: " + (error.message ?: error.javaClass.simpleName))
         }

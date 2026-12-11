@@ -137,6 +137,8 @@ class NexusAgentToolLoop(
                 is GatewayOutcome.Failed -> {
                     status = "failed"
                     message = outcome.reason
+                    outcome.result?.data?.forEach { (key, value) -> data.put(key, value) }
+                    outcome.result?.errorCode?.let { data.put("error_code", it) }
                 }
             }
             is AgentToolSubmission.Rejected -> {

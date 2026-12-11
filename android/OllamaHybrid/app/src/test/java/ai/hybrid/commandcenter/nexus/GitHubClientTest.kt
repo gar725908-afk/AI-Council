@@ -24,14 +24,12 @@ class GitHubPathsTest {
     }
 
     @Test
-    fun `traversal and absolute paths are refused`() {
-        assertTrue(!GitHubPaths.isSafe("../../etc/passwd"))
-        assertTrue(!GitHubPaths.isSafe("/etc/passwd"))
-        assertTrue(!GitHubPaths.isSafe("./secret"))
-        assertTrue(!GitHubPaths.isSafe("app/../../out"))
+    fun `path syntax accepts spaces and unicode while rejecting control characters`() {
         assertTrue(!GitHubPaths.isSafe(""))
-        assertTrue(!GitHubPaths.isSafe("dir/"))
-        assertTrue(!GitHubPaths.isSafe("a b.kt"))
+        assertTrue(!GitHubPaths.isSafe("a\nb.kt"))
+        assertTrue(!GitHubPaths.isSafe("a\u0000b.kt"))
+        assertTrue(GitHubPaths.isSafe("a b.kt"))
+        assertTrue(GitHubPaths.isSafe("Документы/заметка.txt"))
     }
 
     @Test
@@ -91,27 +89,33 @@ class GitHubClientTest {
     }
 
     @Test
-    fun `unsafe path never reaches the network`() = runBlocking {
-        val mock = server { MockResponse().setResponseCode(500) }
+    fun `GitHub missing file result is propagated to the caller`() = runBlocking {
+        val mock = server { MockResponse().setResponseCode(404).setBody("{\"message\":\"Not Found\"}") }
         try {
             val result = GitHubClient("token", apiBase = mock.url("").toString().trimEnd('/'))
-                .readFile(repo, "../../../etc/passwd")
+                .readFile(repo, "missing.txt")
             assertTrue(result.isFailure)
-            assertEquals(0, mock.requestCount)
+            assertTrue(result.exceptionOrNull()!!.message!!.contains("404"))
+            assertEquals("/repos/gar725908-afk/AI-Council/contents/missing.txt?ref=main", mock.takeRequest().path)
         } finally {
             mock.shutdown()
         }
     }
 
     @Test
-    fun `writing to a protected branch is refused before any request`() = runBlocking {
-        val mock = server { MockResponse().setResponseCode(500) }
+    fun `GitHub decides whether a requested branch can be created`() = runBlocking {
+        val mock = server { request ->
+            if (request.method == "GET") MockResponse().setBody("{\"object\":{\"sha\":\"base\"}}")
+            else MockResponse().setResponseCode(403).setBody("{\"message\":\"Branch policy\"}")
+        }
         try {
             val result = GitHubClient("token", apiBase = mock.url("").toString().trimEnd('/'))
                 .proposeFix(repo, "app/Main.kt", "new", "sha", "title", "body", branch = "main")
             assertTrue(result.isFailure)
-            assertTrue(result.exceptionOrNull()!!.message!!.contains("защищённую ветку"))
-            assertEquals(0, mock.requestCount)
+            assertTrue(result.exceptionOrNull()!!.message!!.contains("403"))
+            assertEquals(2, mock.requestCount)
+            assertEquals("GET", mock.takeRequest().method)
+            assertEquals("refs/heads/main", JSONObject(mock.takeRequest().body.readUtf8()).getString("ref"))
         } finally {
             mock.shutdown()
         }

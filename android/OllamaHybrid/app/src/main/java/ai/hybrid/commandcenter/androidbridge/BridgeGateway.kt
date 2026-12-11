@@ -27,7 +27,7 @@ sealed class GatewayOutcome {
 
     data class Success(val result: BridgeResult, val auditId: String) : GatewayOutcome()
     data class Denied(val stage: Stage, val reason: String, val auditId: String) : GatewayOutcome()
-    data class Failed(val stage: Stage, val reason: String, val auditId: String) : GatewayOutcome()
+    data class Failed(val stage: Stage, val reason: String, val auditId: String, val result: BridgeResult? = null) : GatewayOutcome()
 }
 
 data class BridgeAuditEntry(
@@ -76,8 +76,8 @@ class BridgeGateway(
             )
         }
 
-        val transport = registry.selectTransport(tool, availableTransports)
-            ?: tool.supportedTransports.maxByOrNull { it.priority }
+        val transport = registry.selectTransport(tool, availableTransports, request.arguments)
+            ?: tool.transportsFor(request.arguments).maxByOrNull { it.priority }
             ?: return denied(
                 GatewayOutcome.Stage.VALIDATION,
                 "У зарегистрированного инструмента не объявлен транспорт.",
@@ -90,7 +90,9 @@ class BridgeGateway(
         val result = try {
             tool.execute(request, transport)
         } catch (cancelled: CancellationException) {
-            audit(request, tool, transport, initiator, "CANCELLED", "Выполнение отменено.")
+            audit(request, tool, transport, initiator, "CANCELLED",
+                if (transport == BridgeTransport.TERMUX) "Ожидание Termux отменено; RUN_COMMAND не останавливает удалённый процесс, он может продолжать работу."
+                else "Выполнение отменено; отправлена остановка процесса команды.")
             throw cancelled
         } catch (error: Exception) {
             val reason = error.message ?: error::class.java.simpleName
@@ -108,7 +110,7 @@ class BridgeGateway(
         if (!bounded.success) {
             val reason = bounded.errorCode?.let { "$it: ${bounded.message}" } ?: bounded.message
             val auditId = audit(request, tool, transport, initiator, "FAILED", reason)
-            return GatewayOutcome.Failed(GatewayOutcome.Stage.EXECUTION, reason, auditId)
+            return GatewayOutcome.Failed(GatewayOutcome.Stage.EXECUTION, reason, auditId, bounded)
         }
 
         if (tool is VerifiableBridgeTool) {
@@ -129,7 +131,8 @@ class BridgeGateway(
                 return GatewayOutcome.Failed(
                     GatewayOutcome.Stage.VERIFICATION,
                     verification.reason,
-                    auditId
+                    auditId,
+                    bounded
                 )
             }
         }

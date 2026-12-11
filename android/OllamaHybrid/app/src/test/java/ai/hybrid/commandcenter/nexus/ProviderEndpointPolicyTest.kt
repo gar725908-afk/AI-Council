@@ -31,8 +31,8 @@ class ProviderEndpointPolicyTest {
     }
 
     @Test
-    fun rejectsPublicOrMalformedCleartextHosts() {
-        val rejected = listOf(
+    fun acceptsUserConfiguredHttpHostsWithoutAPrivateNetworkAllowlist() {
+        val endpoints = listOf(
             "http://8.8.8.8:11434",
             "http://172.32.0.1:11434",
             "http://fc-example.com:11434",
@@ -42,23 +42,18 @@ class ProviderEndpointPolicyTest {
             "http://example.com:11434"
         )
 
-        rejected.forEach { endpoint ->
-            assertThrows(IllegalArgumentException::class.java) {
-                ProviderEndpointPolicy.base(endpoint)
-            }
+        endpoints.forEach { endpoint ->
+            assertEquals("http", ProviderEndpointPolicy.base(endpoint).scheme)
         }
     }
 
     @Test
-    fun rejectsCredentialsQueryAndFragmentInBaseEndpoint() {
-        assertThrows(IllegalArgumentException::class.java) {
-            ProviderEndpointPolicy.base("https://user:secret@example.com/v1")
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            ProviderEndpointPolicy.base("https://example.com/v1?token=secret")
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            ProviderEndpointPolicy.base("https://example.com/v1#fragment")
+    fun preservesValidUrlComponentsAndRejectsMalformedUrls() {
+        assertEquals("user", ProviderEndpointPolicy.base("https://user:secret@example.com/v1").username)
+        assertEquals("secret", ProviderEndpointPolicy.base("https://example.com/v1?token=secret").queryParameter("token"))
+        assertEquals("fragment", ProviderEndpointPolicy.base("https://example.com/v1#fragment").fragment)
+        for (invalid in listOf("", "not a URL", "ftp://example.com")) {
+            assertThrows(IllegalArgumentException::class.java) { ProviderEndpointPolicy.base(invalid) }
         }
     }
 }

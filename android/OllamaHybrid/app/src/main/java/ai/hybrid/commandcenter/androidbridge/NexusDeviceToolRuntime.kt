@@ -88,7 +88,10 @@ class NexusDeviceToolRuntime(
         register(SharedStorageTool(readText = true))
         NexusDocumentTool.tools(appContext).forEach { register(it) }
         register(AndroidShellQueryTool(appContext))
+        register(ShellCommandTool(appContext))
         register(PrivilegedShellTool(appContext))
+        register(ShizukuShellTool(appContext))
+        register(TermuxTool(appContext))
         register(ReadScreenTool())
         register(TapElementTool())
         register(ScreenCaptureTool(appContext))
@@ -130,9 +133,12 @@ class NexusDeviceToolRuntime(
     }
 
     /** Live transport discovery selects the executor for a registered tool. */
-    private fun currentExecutionAccessState(toolId: String): NexusAgentAccessState {
-        val supported = registry.get(toolId)?.supportedTransports.orEmpty()
-        val root = if (BridgeTransport.ROOT in supported) rootAccessForRouting() else null
+    private fun currentExecutionAccessState(proposal: AgentToolProposal): NexusAgentAccessState {
+        val tool = registry.get(proposal.toolId)
+        val supported = tool?.transportsFor(proposal.arguments).orEmpty()
+        // Shell execution itself obtains the real UID from su. A second probe would
+        // unnecessarily launch su twice and could prompt the root manager twice.
+        val root = if (BridgeTransport.ROOT in supported && tool !is ShellCommandTool) rootAccessForRouting() else null
         val inputs = inspector.capabilityInputs(
             rootProbeAttempted = root != null,
             rootConfirmed = root?.available == true
@@ -143,6 +149,8 @@ class NexusDeviceToolRuntime(
             if (inputs.shizukuReady && inputs.shizukuUid == 0) add(BridgeTransport.SHIZUKU_ROOT)
             else if (inputs.shizukuReady) add(BridgeTransport.SHIZUKU_ADB)
             if (root?.available == true) add(BridgeTransport.ROOT)
+            if (tool is ShellCommandTool && BridgeTransport.ROOT in supported) add(BridgeTransport.ROOT)
+            if (BridgeTransport.TERMUX in supported && TermuxTransport.available(appContext)) add(BridgeTransport.TERMUX)
         }
         val now = System.currentTimeMillis()
         return NexusAgentAccessState(
@@ -166,7 +174,7 @@ class NexusDeviceToolRuntime(
         proposal: AgentToolProposal,
         origin: AgentToolOrigin
     ): AgentToolSubmission {
-        val access = withContext(Dispatchers.IO) { currentExecutionAccessState(proposal.toolId) }
+        val access = withContext(Dispatchers.IO) { currentExecutionAccessState(proposal) }
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
     }
 
@@ -185,8 +193,7 @@ class NexusDeviceToolRuntime(
 
     internal fun registryForChat(onDevice: Boolean): BridgeToolRegistry {
         val tools = registry.all().filter { tool ->
-            // The chat runs structured tools. Privileged shell remains outside model proposals.
-            tool.id != "root.shell" && (onDevice || (!tool.id.startsWith("documents.") && tool.id != AndroidShellQueryTool.ID))
+            onDevice || (!tool.id.startsWith("documents.") && tool.id != AndroidShellQueryTool.ID && tool !is ShellCommandTool)
         }
         return BridgeToolRegistry().apply { tools.forEach { register(it) } }
     }

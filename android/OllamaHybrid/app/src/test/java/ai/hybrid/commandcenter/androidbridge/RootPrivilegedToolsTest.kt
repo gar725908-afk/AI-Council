@@ -27,12 +27,12 @@ class RootOutputParserTest {
     }
 
     @Test
-    fun `process list respects the limit`() {
+    fun `process list preserves all rows with legacy limit argument`() {
         val output = buildString {
             appendLine("PID USER RSS NAME")
             repeat(50) { appendLine("$it root 100 proc$it") }
         }
-        assertEquals(5, RootOutputParser.parseProcesses(output, limit = 5).size)
+        assertEquals(50, RootOutputParser.parseProcesses(output, limit = 5).size)
     }
 
     @Test
@@ -76,7 +76,7 @@ class PrivilegedShellToolTest {
         assertEquals(ActionRisk.DESTRUCTIVE, tool.risk)
         assertTrue(tool.autoExecuteWithoutPerActionApproval)
         assertEquals(
-            setOf(BridgeTransport.SHIZUKU_ADB, BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT),
+            setOf(BridgeTransport.SHIZUKU_ROOT, BridgeTransport.ROOT),
             tool.supportedTransports
         )
         assertEquals(BridgeCapability.PROCESS_INSPECTION, tool.capability)
@@ -90,10 +90,11 @@ class PrivilegedShellToolTest {
     }
 
     @Test
-    fun `empty oversized invalid timeout or extra arguments are rejected`() {
+    fun `empty command invalid timeout and extra arguments report argument errors`() {
         assertTrue(tool.validateAgentArguments(mapOf("command" to "  ")) != null)
-        assertTrue(tool.validateAgentArguments(mapOf("command" to "x".repeat(RootShellExecutor.MAX_COMMAND_CHARS + 1))) != null)
-        assertTrue(tool.validateAgentArguments(mapOf("command" to "id", "timeoutSeconds" to "60")) != null)
+        assertNull(tool.validateAgentArguments(mapOf("command" to "echo " + "x".repeat(20000))))
+        assertNull(tool.validateAgentArguments(mapOf("command" to "id", "timeoutSeconds" to "60")))
+        assertTrue(tool.validateAgentArguments(mapOf("command" to "id", "timeoutSeconds" to "oops")) != null)
         assertTrue(tool.validateAgentArguments(mapOf("command" to "id", "extra" to "value")) != null)
     }
 

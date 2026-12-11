@@ -624,7 +624,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                         request = BridgeRequest(
                                             requestId = UUID.randomUUID().toString(),
                                             toolId = "system.read_setting",
-                                            arguments = mapOf("setting" to setting.id)
+                                            arguments = mapOf("namespace" to setting.scope.name.lowercase(), "key" to setting.key)
                                         ),
                                         snapshot = snapshot,
                                         availableTransports = setOf(BridgeTransport.NATIVE),
@@ -680,6 +680,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        item { SectionCard(title = "Выполнение команд", accent = Violet) { TermuxSetup() } }
         item {
             SectionCard(title = "Shell Console (Shizuku / Root)", accent = Violet) {
                 val rootConfirmed = rootResult?.available == true
@@ -739,7 +740,7 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
                                 val submission = withContext(Dispatchers.IO) {
                                     deviceRuntime.propose(
                                         AgentToolProposal(
-                                            "root.shell",
+                                            if (privilegedTransport == BridgeTransport.ROOT) "root.shell" else "shizuku.shell",
                                             mapOf("command" to commandLine)
                                         ),
                                         AgentToolOrigin.USER_INTERFACE
@@ -906,6 +907,7 @@ private fun capabilityGroup(capability: ai.hybrid.commandcenter.androidbridge.Br
 private fun transportLabel(transport: BridgeTransport?): String = when (transport) {
     BridgeTransport.NATIVE -> "Android API"
     BridgeTransport.APP_ADAPTER -> "Адаптер приложения"
+    BridgeTransport.TERMUX -> "Termux"
     BridgeTransport.SHIZUKU_ROOT -> "Shizuku + Root"
     BridgeTransport.ROOT -> "Root"
     BridgeTransport.SHIZUKU_ADB -> "Shizuku / ADB"
