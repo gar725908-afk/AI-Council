@@ -41,9 +41,12 @@ class NexusVoiceDocumentE2ETest {
         val response = "${AgentToolCallProtocol.OPEN}$request${AgentToolCallProtocol.CLOSE}"
         val history = listOf(ProviderMessage("user", "Покажи рабочую папку консоли."))
         val resolved = runtime.resolveChatTools(true, response, history, AgentToolOrigin.NEX) { messages ->
-            val result = messages.last().content
-            assertTrue(result, consoleDirectory(app).absolutePath in result)
-            assertTrue(result, "\"status\":\"success\"" in result)
+            val payload = messages.last().content.substringAfter("<<<NEXUS_TOOL_RESULT_BEGIN>>>")
+                .substringBefore("<<<NEXUS_TOOL_RESULT_END>>>").trim()
+            val result = JSONObject(payload)
+            assertEquals("success", result.getString("status"))
+            val directory = File(result.getString("message").lineSequence().last())
+            assertEquals(consoleDirectory(app).canonicalFile, directory.canonicalFile)
             "Рабочий каталог получен."
         }
         assertEquals(1, resolved.toolCalls)
