@@ -1,5 +1,7 @@
 package ai.hybrid.commandcenter.androidbridge
 
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -22,7 +24,9 @@ object PrivilegedProcessRunner {
     fun run(
         command: List<String>,
         timeoutMillis: Long,
-        outputLimitChars: Int
+        outputLimitChars: Int,
+        closeInput: Boolean = false,
+        directory: File? = null
     ): Result {
         require(command.isNotEmpty() && command.all { it.isNotBlank() })
         require(timeoutMillis >= 0L)
@@ -30,7 +34,16 @@ object PrivilegedProcessRunner {
 
         val process = ProcessBuilder(command)
             .redirectErrorStream(true)
+            .directory(directory)
             .start()
+        if (closeInput) {
+            try {
+                process.outputStream.close()
+            } catch (error: IOException) {
+                process.destroy()
+                throw error
+            }
+        }
         val output = StringBuilder(minOf(outputLimitChars, 8_192))
         val readerFailure = AtomicReference<Throwable?>(null)
         val drained = CountDownLatch(1)
@@ -59,38 +72,33 @@ object PrivilegedProcessRunner {
         }
 
         val finished = try {
-            if (timeoutMillis > 0L) process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS) else {
+            val exited = if (timeoutMillis > 0L) process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS) else {
                 process.waitFor()
                 true
             }
+            if (!exited) {
+                process.destroy()
+                if (!process.waitFor(250, TimeUnit.MILLISECONDS)) {
+                    process.destroyForcibly()
+                    process.waitFor(1, TimeUnit.SECONDS)
+                }
+            }
+            drained.await()
+            exited
         } catch (error: InterruptedException) {
             process.destroyForcibly()
+            readerThread.interrupt()
             Thread.currentThread().interrupt()
             throw error
         }
 
-        if (!finished) {
-            process.destroy()
-            if (!process.waitFor(250, TimeUnit.MILLISECONDS)) {
-                process.destroyForcibly()
-                runCatching { process.waitFor(1, TimeUnit.SECONDS) }
-            }
-        }
-
-        drained.await()
-        val readerFinished = true
-
         val captured = synchronized(output) { output.toString() }
-        val readerError = readerFailure.get()?.let { it.message ?: it.javaClass.simpleName }
+        val readerError = readerFailure.get()?.let { it.message ?: it.javaClass.simpleName }?.takeIf(String::isNotBlank)
         return Result(
             exitCode = if (finished) process.exitValue() else null,
             output = captured,
             timedOut = !finished,
-            readerError = when {
-                !readerFinished -> "Поток вывода не завершился после остановки процесса."
-                !readerError.isNullOrBlank() -> readerError
-                else -> null
-            }
+            readerError = readerError
         )
     }
 

@@ -3,9 +3,13 @@ package ai.hybrid.commandcenter.androidbridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class PrivilegedProcessRunnerTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     private fun requirePosixShell() {
         assumeTrue(
             "These process integration tests run on Linux/macOS CI hosts",
@@ -38,5 +42,18 @@ class PrivilegedProcessRunnerTest {
         )
         assertTrue(result.timedOut)
         assertEquals(1_024, result.output.length)
+    }
+
+    @Test
+    fun consoleCanSetItsWorkingDirectoryAndCloseInput() {
+        val directory = temporary.newFolder()
+        directory.resolve("console-fixture.txt").writeText("console ok")
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        val command = if (windows) listOf("cmd.exe", "/d", "/c", "type console-fixture.txt")
+        else listOf("/bin/sh", "-c", "cat console-fixture.txt; cat")
+        val result = PrivilegedProcessRunner.run(command, 5_000, Int.MAX_VALUE, closeInput = true, directory = directory)
+
+        assertEquals(0, result.exitCode)
+        assertEquals("console ok", result.output.trim())
     }
 }
