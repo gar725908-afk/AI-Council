@@ -1,6 +1,7 @@
 package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
+import ai.hybrid.commandcenter.nexus.AudioTranscription
 import ai.hybrid.commandcenter.nexus.ChatAgent
 import ai.hybrid.commandcenter.nexus.MaterialContext
 import ai.hybrid.commandcenter.nexus.MaterialTextExtractor
@@ -22,7 +23,7 @@ import ai.hybrid.commandcenter.ui.HudTile
 import ai.hybrid.commandcenter.ui.LocalEffects
 import ai.hybrid.commandcenter.ui.MarkdownText
 import ai.hybrid.commandcenter.ui.MotionPolicy
-import ai.hybrid.commandcenter.ui.NexHoloStage
+import ai.hybrid.commandcenter.ui.NexHoloAvatar
 import ai.hybrid.commandcenter.ui.NexIcon
 import ai.hybrid.commandcenter.ui.NexIcons
 import ai.hybrid.commandcenter.ui.NexState
@@ -97,6 +98,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -132,6 +135,9 @@ fun ChatTab(
     var notice by remember { mutableStateOf<String?>(null) }
     var historyOpen by remember { mutableStateOf(false) }
     var focusRequested by remember { mutableStateOf(false) }
+    var fileImport by remember { mutableStateOf<Job?>(null) }
+    var fileImportStatus by remember { mutableStateOf<String?>(null) }
+    var transcriptOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(notice) {
         if (notice != null) {
@@ -158,28 +164,49 @@ fun ChatTab(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val picked = withContext(Dispatchers.IO) {
-                runCatching {
+        fileImport?.cancel()
+        fileImportStatus = "Открываю файл…"
+        val conversation = chat.conversationId
+        fileImport = scope.launch {
+            try {
+                val (name, isAudio) = withContext(Dispatchers.IO) {
                     val resolver = context.contentResolver
                     val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                         if (c.moveToFirst()) c.getString(0) else null
                     } ?: "файл"
-                    val bytes = resolver.openInputStream(uri)?.use { input ->
-                        input.readBytes()
-                    } ?: error("Не удалось открыть файл.")
-                    name to MaterialTextExtractor.extract(name, bytes)
+                    name to AudioTranscription.isAudio(name, resolver.getType(uri))
                 }
-            }
-            picked.onSuccess { (name, extraction) ->
+                val extraction = if (isAudio) {
+                    fileImportStatus = "Распознаю аудио на телефоне…"
+                    val transcript = AudioTranscription.transcribe(context, uri)
+                    if (transcript.isBlank()) MaterialTextExtractor.Extraction.Unsupported("В аудиофайле речь не распознана.")
+                    else MaterialTextExtractor.Extraction.Text(transcript, "audio")
+                } else withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Не удалось открыть файл.")
+                    MaterialTextExtractor.extract(name, bytes)
+                }
+                if (conversation != null && conversation != chat.conversationId) return@launch
                 when (extraction) {
                     is MaterialTextExtractor.Extraction.Text -> {
                         attachment = ChatAttachment(name, extraction.text, extraction.format)
-                        notice = "Файл прикреплён: $name"
+                        if (isAudio) transcriptOpen = true else notice = "Файл прикреплён — $name"
                     }
                     is MaterialTextExtractor.Extraction.Unsupported -> notice = extraction.reason
                 }
-            }.onFailure { notice = it.message ?: "Не удалось прочитать файл." }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                notice = error.localizedMessage ?: "Не удалось прочитать файл."
+            } catch (error: LinkageError) {
+                android.util.Log.e("NexusSpeech", "Offline recognizer failed to load", error)
+                notice = "Не удалось загрузить офлайн-распознавание."
+            } finally {
+                if (fileImport === coroutineContext[Job]) {
+                    fileImport = null
+                    fileImportStatus = null
+                }
+            }
         }
     }
 
@@ -187,6 +214,12 @@ fun ChatTab(
     // untouched, the exact text comes back; a new draft, Stop, success or a new
     // chat forget it.
     var sentDraft by remember { mutableStateOf<String?>(null) }
+    fun clearChatAttachments() {
+        fileImport?.cancel()
+        attachment = null
+        transcriptOpen = false
+        sentDraft = null
+    }
     LaunchedEffect(chat.isRunning, chat.lastRunFailed) {
         if (chat.isRunning) return@LaunchedEffect
         val original = sentDraft
@@ -211,7 +244,10 @@ fun ChatTab(
             chat = chat,
             compact = !empty,
             onHistory = { historyOpen = true },
-            onNewChat = { chat.newChat(); attachment = null; sentDraft = null },
+            onNewChat = {
+                clearChatAttachments()
+                chat.newChat()
+            },
             onStatus = onOpenSetup
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -284,6 +320,12 @@ fun ChatTab(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp, top = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            fileImportStatus?.let { status ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(status, style = CyberText.Label, color = Cyber.TextDim, modifier = Modifier.weight(1f))
+                    HudIconButton(NexIcons.X, { fileImport?.cancel() }, size = 36.dp, contentDescription = "Отменить обработку файла")
+                }
+            }
             notice?.let { line ->
                 Text(line, style = CyberText.Label, color = Cyber.TextDim, modifier = Modifier.align(Alignment.CenterHorizontally),
                     textAlign = TextAlign.Center)
@@ -300,6 +342,9 @@ fun ChatTab(
                         Text(att.name, style = NexusTypography.labelLarge, color = Cyber.Text, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                         Text("${att.text.length} знаков", style = CyberText.Label, color = Cyber.TextDim)
+                    }
+                    if (att.format == "audio") {
+                        HudIconButton(NexIcons.ScanText, { transcriptOpen = true }, size = 36.dp, contentDescription = "Читать расшифровку")
                     }
                     HudIconButton(NexIcons.X, { attachment = null }, size = 30.dp, tint = Cyber.TextDim, contentDescription = "Убрать файл")
                 }
@@ -320,17 +365,50 @@ fun ChatTab(
         }
     }
 
+    val audio = attachment?.takeIf { it.format == "audio" }
+    if (transcriptOpen && audio != null) {
+        ModalBottomSheet(onDismissRequest = { transcriptOpen = false }) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Расшифровка аудио", style = CyberText.Heading, color = Cyber.Text)
+                Text(audio.name, style = CyberText.Label, color = Cyber.TextDim)
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(
+                        audio.text,
+                        style = NexusTypography.bodyMedium,
+                        color = Cyber.Text,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+                    )
+                }
+                HudButton("Копировать текст", {
+                    clipboard.setText(AnnotatedString(audio.text))
+                    transcriptOpen = false
+                    notice = "Расшифровка скопирована"
+                }, icon = NexIcons.Copy)
+            }
+        }
+    }
+
     if (historyOpen) {
         HistorySheet(
             chat = chat,
             onDismiss = { historyOpen = false },
-            onOpen = { id -> chat.openConversation(id); historyOpen = false },
-            onNew = { chat.newChat(); historyOpen = false }
+            onOpen = { id ->
+                if (id != chat.conversationId) clearChatAttachments()
+                chat.openConversation(id)
+                historyOpen = false
+            },
+            onNew = {
+                clearChatAttachments()
+                chat.newChat()
+                historyOpen = false
+            }
         )
     }
 }
 
-/** Header: the wordmark on an empty bridge, a live hologram avatar during a talk, and one honest status chip. */
 @Composable
 private fun ChatHeader(
     chat: ChatController,
@@ -339,17 +417,18 @@ private fun ChatHeader(
     onNewChat: () -> Unit,
     onStatus: () -> Unit
 ) {
+    val mode = LocalEffects.current.effective
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (compact) {
-                Box(
-                    Modifier.size(34.dp).clip(HudShapes.Octagon)
-                        .background(Cyber.Cyan.copy(alpha = 0.08f))
-                        .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Octagon),
-                    contentAlignment = Alignment.Center
-                ) { Text("N", style = CyberText.Title, color = Cyber.Cyan) }
-                Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.size(36.dp).clip(HudShapes.Octagon)
+                    .background(Cyber.Cyan.copy(alpha = 0.08f))
+                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Octagon),
+                contentAlignment = Alignment.Center
+            ) {
+                NexHoloAvatar(chat.nexState, mode, size = 34.dp, speaking = chat.speaking)
             }
+            Spacer(Modifier.width(8.dp))
             Text("NEXUS", style = CyberText.Wordmark.copy(fontSize = if (compact) 19.sp else 22.sp))
             Spacer(Modifier.weight(1f))
             HudIconButton(NexIcons.History, onHistory, size = 40.dp, contentDescription = "История чатов")
@@ -426,22 +505,7 @@ private fun HomeHero(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (chat.needsSetup) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    Modifier.size(48.dp).clip(HudShapes.Card)
-                        .background(Cyber.Cyan.copy(alpha = 0.07f))
-                        .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Card),
-                    contentAlignment = Alignment.Center
-                ) { Text("N", style = CyberText.Hero.copy(fontSize = 25.sp), color = Cyber.Cyan) }
-            }
-        } else {
-            PetStage(chat, mode, 44.dp)
-        }
+        PetStage(chat, mode)
 
         val name = chat.userName
         Text(

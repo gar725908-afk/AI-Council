@@ -8,7 +8,6 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
-import com.google.ai.edge.litertlm.SamplerConfig
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.Executors
@@ -152,10 +151,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         }
         val config = ConversationConfig(
             systemInstruction = systemText.takeIf { it.isNotBlank() }?.let { Contents.of(it) },
-            initialMessages = initial,
-            // Do not truncate the token distribution at the NEXUS layer.
-            // LiteRT-LM requires a positive topK; Int.MAX_VALUE exceeds any practical model vocabulary.
-            samplerConfig = SamplerConfig(topK = Int.MAX_VALUE, topP = 1.0, temperature = request.temperature)
+            initialMessages = initial
         )
         conversation = checkNotNull(engine).createConversation(config)
     }

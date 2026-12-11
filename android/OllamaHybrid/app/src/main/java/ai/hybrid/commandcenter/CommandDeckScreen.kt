@@ -30,6 +30,7 @@ import ai.hybrid.commandcenter.ui.ListRow
 import ai.hybrid.commandcenter.ui.LocalEffects
 import ai.hybrid.commandcenter.ui.NexIcon
 import ai.hybrid.commandcenter.ui.NexIcons
+import ai.hybrid.commandcenter.ui.NexHoloAvatar
 import ai.hybrid.commandcenter.ui.NexMind
 import ai.hybrid.commandcenter.ui.NexState
 import ai.hybrid.commandcenter.ui.NexusColors
@@ -180,7 +181,8 @@ fun CommandDeckScreen(
     modifier: Modifier = Modifier,
     onCompose: (String, DeckTarget) -> Unit = { _, destination -> onNavigate(destination) },
     onConnectCore: () -> Unit = { onNavigate(DeckTarget.SETTINGS) },
-    autoRefresh: Boolean = true
+    autoRefresh: Boolean = true,
+    companionCard: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as NexusApplication }
@@ -224,6 +226,7 @@ fun CommandDeckScreen(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item { TopBar(onNavigate) }
+        if (companionCard != null) item { companionCard() }
 
         if (deck == null) {
             item { Greeting(System.currentTimeMillis()) }
@@ -384,7 +387,9 @@ private fun Hero(
                 .background(Brush.linearGradient(listOf(nexState.color.copy(alpha = 0.23f), NexusColors.RaisedSurface)))
                 .border(1.dp, nexState.color.copy(alpha = 0.38f), NexusShapes.Card),
                 contentAlignment = Alignment.Center
-            ) { Text("N", style = MaterialTheme.typography.titleLarge, color = NexusColors.TextPrimary) }
+            ) {
+                NexHoloAvatar(nexState, mode, size = 48.dp)
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Tag("NEX · " + nexState.title, nexState.color)
                 Text(nexLine, style = MaterialTheme.typography.titleMedium, color = NexusColors.TextPrimary)
@@ -490,7 +495,8 @@ private fun Composer(
     var target by remember { mutableIntStateOf(0) }
     var voiceStatus by remember { mutableStateOf<String?>(null) }
     var listening by remember { mutableStateOf(false) }
-    val voice = remember { VoiceInput(context.applicationContext) }
+    val voiceScope = rememberCoroutineScope()
+    val voice = remember(context, voiceScope) { VoiceInput(context.applicationContext, voiceScope) }
 
     fun setListening(value: Boolean) {
         listening = value
@@ -504,15 +510,16 @@ private fun Composer(
     }
 
     fun startVoice() {
+        setListening(true)
+        voiceStatus = "Подготовка микрофона…"
         voice.start { event ->
             when (event) {
                 VoiceInput.Event.Listening -> { setListening(true); voiceStatus = "Слушаю…" }
-                VoiceInput.Event.SpeechStarted -> Unit
+                VoiceInput.Event.Processing -> voiceStatus = "Распознаю запись…"
                 is VoiceInput.Event.Partial -> task = event.text
                 is VoiceInput.Event.Level -> Unit
                 is VoiceInput.Event.Final -> { task = event.text; setListening(false); voiceStatus = null }
                 is VoiceInput.Event.Error -> { setListening(false); voiceStatus = event.reason }
-                VoiceInput.Event.Ended -> setListening(false)
             }
         }
     }
@@ -557,7 +564,8 @@ private fun Composer(
                 if (listening) NexIcons.Square else NexIcons.Mic,
                 onClick = {
                     if (listening) {
-                        voice.stop(); setListening(false); voiceStatus = null
+                        voice.finish()
+                        voiceStatus = "Распознаю запись…"
                     } else {
                         micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     }

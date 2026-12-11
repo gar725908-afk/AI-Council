@@ -2,6 +2,7 @@ package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.ui.BackdropScene
 import ai.hybrid.commandcenter.ui.CyberBackdrop
+import ai.hybrid.commandcenter.ui.LocalEffects
 import ai.hybrid.commandcenter.ui.NexusTheme
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
@@ -153,6 +154,7 @@ fun NexusApp(
                                 }
                             },
                             onConnectCore = { setupOpen = true },
+                            companionCard = { PetStage(chat, LocalEffects.current.effective) },
                             modifier = Modifier.fillMaxSize()
                         )
                         AppTab.CHAT -> ChatTab(

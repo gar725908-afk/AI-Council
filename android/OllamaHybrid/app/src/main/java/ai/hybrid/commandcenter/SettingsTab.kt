@@ -160,7 +160,7 @@ fun SettingsTab(
                 HudRow(
                     "Кольцо вокруг камеры",
                     subtitle = "Живой индикатор NEX вокруг фронтальной камеры: крутится, когда он думает, мигает при ошибке.",
-                    icon = NexIcons.ScanFace, accent = Cyber.Cyan
+                    icon = NexIcons.Bot, accent = Cyber.Cyan
                 ) {
                     Switch(
                         checked = ai.hybrid.commandcenter.ui.ThemeState.cameraRing,

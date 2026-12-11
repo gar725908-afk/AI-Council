@@ -16,6 +16,7 @@ import ai.hybrid.commandcenter.ui.MotionPolicy
 import ai.hybrid.commandcenter.ui.NexIcon
 import ai.hybrid.commandcenter.ui.NexIcons
 import ai.hybrid.commandcenter.ui.NexState
+import ai.hybrid.commandcenter.ui.NexHoloStage
 import ai.hybrid.commandcenter.ui.NexusTypography
 import ai.hybrid.commandcenter.ui.holoColorsFor
 import android.Manifest
@@ -257,22 +258,23 @@ fun ToolPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, c
 @Composable
 fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> Unit) {
     val context = LocalContext.current
-    val voice = remember { VoiceInput(context.applicationContext) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val voice = remember(context, scope) { VoiceInput(context.applicationContext, scope) }
     var transcript by remember { mutableStateOf("") }
-    var line by remember { mutableStateOf("Говори…") }
+    var line by remember { mutableStateOf("Подготовка микрофона…") }
     var listening by remember { mutableStateOf(false) }
+    var processing by remember { mutableStateOf(false) }
     var level by remember { mutableFloatStateOf(0f) }
     var asked by remember { mutableStateOf(false) }
-    var pendingPhrase by remember { mutableStateOf(false) }
-    var completedPhrase by remember { mutableStateOf("") }
     val smooth by animateFloatAsState(level, tween(120), label = "mic")
 
     fun submit(text: String) {
         val question = text.trim()
         if (question.isBlank()) return
-        pendingPhrase = false
-        listening = false
-        voice.stop()
+        if (chat.isRunning) {
+            line = "В чате ещё готовится ответ."
+            return
+        }
         if (!chat.send(question, fromVoice = true)) {
             onClose()
             onNeedSetup()
@@ -281,55 +283,52 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
         asked = true
     }
 
-    fun listen(continuePhrase: Boolean = false) {
-        if (!continuePhrase) {
-            transcript = ""
-            completedPhrase = ""
-        }
+    fun listen() {
+        if (chat.isRunning) return
+        transcript = ""
         asked = false
+        line = "Подготовка микрофона…"
+        listening = true
         voice.start { event ->
             when (event) {
-                VoiceInput.Event.Listening -> { line = "Слушаю…"; listening = true }
-                VoiceInput.Event.SpeechStarted -> pendingPhrase = false
+                VoiceInput.Event.Listening -> line = "Говори по-русски"
                 is VoiceInput.Event.Level -> level = ((event.rmsDb + 2f) / 12f).coerceIn(0f, 1f)
-                is VoiceInput.Event.Partial -> {
-                    pendingPhrase = false
-                    transcript = listOf(completedPhrase, event.text).filter(String::isNotBlank).joinToString(" ")
+                is VoiceInput.Event.Partial -> transcript = event.text
+                VoiceInput.Event.Processing -> {
+                    level = 0f
+                    processing = true
+                    listening = false
+                    line = "Распознаю запись…"
                 }
                 is VoiceInput.Event.Final -> {
                     level = 0f
-                    completedPhrase = listOf(completedPhrase, event.text).filter(String::isNotBlank).joinToString(" ")
-                    transcript = completedPhrase
-                    pendingPhrase = true
-                    listen(continuePhrase = true)
+                    processing = false
+                    listening = false
+                    transcript = event.text
+                    submit(event.text)
                 }
                 is VoiceInput.Event.Error -> {
                     line = event.reason
                     level = 0f
-                    if (transcript.isBlank()) listening = false else pendingPhrase = true
+                    processing = false
+                    listening = false
                 }
-                VoiceInput.Event.Ended -> { level = 0f }
             }
-        }
-    }
-    LaunchedEffect(pendingPhrase, completedPhrase) {
-        if (pendingPhrase) {
-            kotlinx.coroutines.delay(3_500)
-            submit(transcript)
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) listen() else line = "Без доступа к микрофону голос не работает. Разреши его в настройках Android."
     }
     LaunchedEffect(Unit) {
-        permission.launch(Manifest.permission.RECORD_AUDIO)
+        if (!chat.isRunning && !chat.speaking) permission.launch(Manifest.permission.RECORD_AUDIO)
+        else line = "Можно задать вопрос после ответа."
     }
     DisposableEffect(Unit) { onDispose { voice.stop() } }
     BackHandler { voice.stop(); chat.stopSpeaking(); onClose() }
 
     val state = when {
         listening -> NexState.LISTENING
-        chat.isRunning -> NexState.THINKING
+        processing || chat.isRunning -> NexState.THINKING
         chat.lastRunFailed && asked -> NexState.ERROR
         chat.speaking -> NexState.SUCCESS
         else -> chat.nexState
@@ -366,54 +365,54 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
                 )
                 HudIconButton(NexIcons.X, { voice.stop(); chat.stopSpeaking(); onClose() }, size = 40.dp, contentDescription = "Закрыть")
             }
-            Box(
-                Modifier.size(156.dp)
-                    .graphicsLayer {
-                        val scale = 1f + smooth * 0.10f
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .clip(CircleShape)
-                    .background(Cyber.Cyan.copy(alpha = 0.06f))
-                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.24f), CircleShape),
-                contentAlignment = Alignment.Center
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.size(112.dp).clip(CircleShape)
-                    .background(Cyber.Panel)
-                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) { NexIcon(NexIcons.Mic, tint = Cyber.Text, size = 42.dp) }
-            }
-            Text(
-                transcript.ifBlank { if (asked) "" else line },
-                style = CyberText.Heading.copy(fontSize = 18.sp, lineHeight = 24.sp),
-                color = if (transcript.isBlank()) Cyber.TextDim else Cyber.Text,
-                textAlign = TextAlign.Center
-            )
-            if (asked) {
-                val shown = MarkdownParser.plain(answer)
-                Column(
-                    Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    when {
-                        chat.isRunning && shown.isBlank() -> HudLabel("Обрабатываю запрос…", color = Cyber.Violet)
-                        chat.lastRunFailed -> Text(chat.lastError.orEmpty(), style = NexusTypography.bodyMedium, color = Cyber.Red,
-                            textAlign = TextAlign.Center)
-                        else -> Text(shown, style = NexusTypography.bodyLarge, color = Cyber.Text, textAlign = TextAlign.Center)
+                NexHoloStage(state, LocalEffects.current.effective, size = 140.dp, speaking = chat.speaking, level = smooth)
+                Text(
+                    transcript.ifBlank { if (asked) "" else line },
+                    style = CyberText.Heading.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                    color = if (transcript.isBlank()) Cyber.TextDim else Cyber.Text,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (!asked && transcript.isNotBlank()) HudLabel(line, color = Cyber.Violet)
+                if (asked) {
+                    val shown = MarkdownParser.plain(answer)
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        when {
+                            chat.isRunning && shown.isBlank() -> HudLabel("Обрабатываю запрос…", color = Cyber.Violet)
+                            chat.lastRunFailed -> Text(chat.lastError.orEmpty(), style = NexusTypography.bodyMedium, color = Cyber.Red,
+                                textAlign = TextAlign.Center)
+                            else -> Text(shown, style = NexusTypography.bodyLarge, color = Cyber.Text, textAlign = TextAlign.Center)
+                        }
+                        chat.speakError?.let { Text(it, style = CyberText.Label, color = Cyber.Amber, textAlign = TextAlign.Center) }
                     }
-                    chat.speakError?.let { Text(it, style = CyberText.Label, color = Cyber.Amber, textAlign = TextAlign.Center) }
                 }
             }
-            Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     listening -> HudButton("Готово", {
-                        if (transcript.isNotBlank()) submit(transcript)
+                        voice.finish()
+                        processing = true
+                        listening = false
+                        line = "Распознаю запись…"
                     }, icon = NexIcons.Check)
+                    processing -> HudButton("Отменить", {
+                        voice.stop()
+                        processing = false
+                        line = "Запись отменена."
+                    }, style = HudButtonStyle.Secondary, icon = NexIcons.X)
                     chat.isRunning -> HudButton("Стоп", { chat.cancel() }, style = HudButtonStyle.Danger, icon = NexIcons.Square)
                     chat.speaking -> HudButton("Тише", { chat.stopSpeaking() }, style = HudButtonStyle.Secondary, icon = NexIcons.Square)
-                    else -> HudButton(if (asked) "Ещё вопрос" else "Говорить", { listen() }, icon = NexIcons.Mic, accent = Cyber.Magenta)
+                    else -> HudButton(if (asked) "Ещё вопрос" else "Говорить", {
+                        permission.launch(Manifest.permission.RECORD_AUDIO)
+                    }, icon = NexIcons.Mic, accent = Cyber.Magenta)
                 }
             }
         }

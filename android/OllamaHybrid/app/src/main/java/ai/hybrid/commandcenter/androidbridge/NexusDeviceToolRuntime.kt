@@ -85,6 +85,7 @@ class NexusDeviceToolRuntime(
         register(OpenLaunchableAppTool(appContext))
         register(SharedStorageTool(readText = false))
         register(SharedStorageTool(readText = true))
+        NexusDocumentTool.tools(appContext).forEach { register(it) }
         register(PrivilegedShellTool(appContext))
         register(ReadScreenTool())
         register(TapElementTool())
@@ -127,8 +128,9 @@ class NexusDeviceToolRuntime(
     }
 
     /** Live transport discovery selects the executor for a registered tool. */
-    private fun currentExecutionAccessState(): NexusAgentAccessState {
-        val root = rootAccessForRouting()
+    private fun currentExecutionAccessState(toolId: String): NexusAgentAccessState {
+        val supported = registry.get(toolId)?.supportedTransports.orEmpty()
+        val root = if (BridgeTransport.ROOT in supported) rootAccessForRouting() else null
         val inputs = inspector.capabilityInputs(
             rootProbeAttempted = root != null,
             rootConfirmed = root?.available == true
@@ -162,8 +164,16 @@ class NexusDeviceToolRuntime(
         proposal: AgentToolProposal,
         origin: AgentToolOrigin
     ): AgentToolSubmission {
-        val access = withContext(Dispatchers.IO) { currentExecutionAccessState() }
+        val access = withContext(Dispatchers.IO) { currentExecutionAccessState(proposal.toolId) }
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
+    }
+
+    internal fun registryForChat(onDevice: Boolean): BridgeToolRegistry {
+        val tools = registry.all().filter { tool ->
+            // The chat runs structured tools. Privileged shell remains outside model proposals.
+            tool.id != "root.shell" && (onDevice || !tool.id.startsWith("documents."))
+        }
+        return BridgeToolRegistry().apply { tools.forEach { register(it) } }
     }
 
     private companion object {

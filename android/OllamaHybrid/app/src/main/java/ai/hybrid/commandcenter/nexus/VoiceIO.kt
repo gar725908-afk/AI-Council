@@ -1,11 +1,6 @@
 package ai.hybrid.commandcenter.nexus
 
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import androidx.compose.runtime.getValue
@@ -13,13 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Locale
 
-/**
- * NEXUS Voice (handoff 4.8) on platform services only: SpeechRecognizer for
- * input and TextToSpeech for output. No cloud SDKs, no always-on listening —
- * recognition starts only from an explicit tap and every failure is shown
- * with its reason. Availability depends on the device's installed engines
- * and is reported honestly instead of assumed.
- */
 object VoiceErrors {
     fun describe(code: Int): String = when (code) {
         SpeechRecognizer.ERROR_AUDIO -> "Ошибка записи звука."
@@ -34,74 +22,6 @@ object VoiceErrors {
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "Язык не поддерживается установленным распознавателем."
         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Языковой пакет не загружен на устройстве."
         else -> "Ошибка распознавания (код $code)."
-    }
-}
-
-class VoiceInput(private val context: Context) {
-
-    sealed class Event {
-        object Listening : Event()
-        object SpeechStarted : Event()
-        data class Partial(val text: String) : Event()
-        /** Microphone level from the recogniser, in dB (roughly -2…10). */
-        data class Level(val rmsDb: Float) : Event()
-        data class Final(val text: String) : Event()
-        data class Error(val reason: String) : Event()
-        object Ended : Event()
-    }
-
-    private var recognizer: SpeechRecognizer? = null
-
-    private fun hasOnDeviceRecognizer(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-
-    /** Main thread only. */
-    fun start(language: String = "ru-RU", onEvent: (Event) -> Unit) {
-        stop()
-        val speech = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasOnDeviceRecognizer()) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        }
-        recognizer = speech
-        fun emit(event: Event) { if (recognizer === speech) onEvent(event) }
-        speech.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = emit(Event.Listening)
-            override fun onBeginningOfSpeech() = emit(Event.SpeechStarted)
-            override fun onRmsChanged(rmsdB: Float) = emit(Event.Level(rmsdB))
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = emit(Event.Ended)
-            override fun onError(error: Int) = emit(Event.Error(VoiceErrors.describe(error)))
-            override fun onResults(results: Bundle?) {
-                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                emit(if (text.isBlank()) Event.Error(VoiceErrors.describe(SpeechRecognizer.ERROR_NO_MATCH)) else Event.Final(text))
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!text.isNullOrBlank()) emit(Event.Partial(text))
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4_000L)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3_000L)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        try {
-            speech.startListening(intent)
-        } catch (_: SecurityException) {
-            stop()
-            onEvent(Event.Error(VoiceErrors.describe(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)))
-        }
-    }
-
-    fun stop() {
-        val previous = recognizer
-        recognizer = null
-        previous?.let { runCatching { it.cancel() }; runCatching { it.destroy() } }
     }
 }
 

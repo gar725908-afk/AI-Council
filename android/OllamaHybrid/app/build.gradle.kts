@@ -9,8 +9,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val nexusVersionName = providers.environmentVariable("NEXUS_VERSION_NAME").orElse("0.8.3").get()
-val nexusVersionCode = providers.environmentVariable("NEXUS_VERSION_CODE").orNull?.toIntOrNull() ?: 11
+val nexusVersionName = providers.environmentVariable("NEXUS_VERSION_NAME").orElse("0.8.4").get()
+val nexusVersionCode = providers.environmentVariable("NEXUS_VERSION_CODE").orNull?.toIntOrNull() ?: 12
 val nexusSigningStoreFile = providers.environmentVariable("NEXUS_SIGNING_STORE_FILE").orNull
 val nexusSigningStorePassword = providers.environmentVariable("NEXUS_SIGNING_STORE_PASSWORD").orNull
 val nexusSigningKeyAlias = providers.environmentVariable("NEXUS_SIGNING_KEY_ALIAS").orNull
@@ -26,6 +26,58 @@ val nexusAsan = providers.gradleProperty("nexus.asan").orNull == "true"
 
 val voiceLibrary = layout.buildDirectory.file("nexus-voice/sherpa-onnx.aar")
 val voiceAssets = layout.buildDirectory.dir("generated/nexusVoiceAssets")
+val speechAssets = layout.buildDirectory.dir("generated/nexusSpeechAssets")
+val speechModelDir = "nexus-speech"
+val whisperSource = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc"
+val speechSources = mapOf(
+    "base-encoder.int8.onnx" to ("$whisperSource/base-encoder.int8.onnx" to "0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11"),
+    "base-decoder.int8.onnx" to ("$whisperSource/base-decoder.int8.onnx" to "9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d"),
+    "base-tokens.txt" to ("$whisperSource/base-tokens.txt" to "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"),
+    "silero_vad.onnx" to ("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx" to "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"),
+    "WHISPER-LICENSE" to ("https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/LICENSE" to "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"),
+    "SILERO-LICENSE" to ("https://raw.githubusercontent.com/snakers4/silero-vad/446da2ad95fc90d67a3b12e12ea3f5410b9b3ec4/LICENSE" to "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b")
+)
+
+fun downloadVerified(url: String, checksum: String, destination: File) {
+    fun hash(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        file.inputStream().use { stream ->
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+    if (destination.isFile && hash(destination) == checksum) return
+    destination.parentFile.mkdirs()
+    val temporary = File(destination.parentFile, destination.name + ".download")
+    val connection = URI.create(url).toURL().openConnection().apply {
+        connectTimeout = 30_000
+        readTimeout = 60_000
+    }
+    try {
+        connection.getInputStream().use { source -> temporary.outputStream().use { source.copyTo(it) } }
+        check(hash(temporary) == checksum) { "Unexpected SHA-256 for ${destination.name}" }
+        Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        temporary.delete()
+    }
+}
+
+val prepareOfflineSpeech by tasks.registering {
+    inputs.property("speechSources", speechSources.flatMap { listOf(it.key, it.value.first, it.value.second) })
+    outputs.dir(speechAssets)
+    doLast {
+        val folder = speechAssets.get().dir(speechModelDir).asFile
+        speechSources.forEach { (name, source) ->
+            downloadVerified(source.first, source.second, File(folder, name))
+        }
+    }
+}
+
 val prepareOfflineVoice by tasks.registering {
     // This release supports Russian Supertonic 3 and still phonemizes Piper voices.
     val engineUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"
@@ -41,31 +93,6 @@ val prepareOfflineVoice by tasks.registering {
     outputs.dir(voiceAssets)
 
     doLast {
-        fun downloadVerified(url: String, checksum: String, destination: File) {
-            fun hash(file: File): String {
-                val digest = MessageDigest.getInstance("SHA-256")
-                file.inputStream().use { stream ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = stream.read(buffer)
-                        if (read < 0) break
-                        digest.update(buffer, 0, read)
-                    }
-                }
-                return digest.digest().joinToString("") { "%02x".format(it) }
-            }
-            if (destination.isFile && hash(destination) == checksum) return
-            destination.parentFile.mkdirs()
-            val temporary = File(destination.parentFile, destination.name + ".download")
-            val connection = URI.create(url).toURL().openConnection().apply {
-                connectTimeout = 30_000
-                readTimeout = 60_000
-            }
-            connection.getInputStream().use { source -> temporary.outputStream().use { source.copyTo(it) } }
-            check(hash(temporary) == checksum) { "Unexpected SHA-256 for ${destination.name}" }
-            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-
         val library = voiceLibrary.get().asFile
         downloadVerified(engineUrl, engineSha, library)
         val assetsDir = voiceAssets.get().asFile
@@ -87,6 +114,7 @@ android {
     namespace = "ai.hybrid.commandcenter"
     compileSdk = 36
     sourceSets.getByName("main").assets.srcDir(voiceAssets)
+    sourceSets.getByName("main").assets.srcDir(speechAssets)
 
     defaultConfig {
         applicationId = "ai.hybrid.commandcenter"
@@ -186,7 +214,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-tasks.named("preBuild") { dependsOn(prepareOfflineVoice) }
+tasks.named("preBuild") { dependsOn(prepareOfflineVoice, prepareOfflineSpeech) }
 
 if (nexusAsan) {
     // The sanitizer runtime must come from the NDK that compiled the engine.

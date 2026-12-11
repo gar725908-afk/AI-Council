@@ -31,7 +31,7 @@ data class ModelArtifactManifest(
 
 /** How big a model is, in the owner's words: phone tiers from the catalog. */
 enum class ModelTier(val title: String, val range: String) {
-    LIGHT("Лёгкие", "0.6–2B · любой телефон"),
+    LIGHT("Лёгкие", "0.5–2B · меньше места на телефоне"),
     MEDIUM("Средние", "2–4B · 6 ГБ ОЗУ и больше"),
     MAX("Максимальные", "4–9B · 8–12 ГБ ОЗУ")
 }
@@ -112,10 +112,18 @@ object NexusModelCatalog {
     val starterModels = listOf(
         // ------------------------------------------------------------ лёгкие
         phone(
+            "vikhr-qwen2.5-0.5b", "Vikhr 0.5B", "Vikhr Models", "0.5B", ModelTier.LIGHT,
+            hf("Vikhrmodels/Vikhr-Qwen-2.5-0.5B-Instruct-GGUF", "a2bc2797ec4dd39dd99f20a92f7a05a71c8122bf",
+                "Vikhr-Qwen-2.5-0.5B-instruct-Q4_K_M.gguf", 397_543_680L,
+                "8f45f00da2bcd70205461639e978db7c8245e205c8604cfe2ab7f5430506bf32", "Apache-2.0"),
+            PromptStyle.CHATML, "Компактная модель, дообученная на русском. Подходит для простых вопросов и коротких текстов.",
+            capabilities = CHAT, russian = true, isNew = true
+        ),
+        phone(
             "qwen3-0.6b", "Qwen3 0.6B", "Qwen", "0.6B", ModelTier.LIGHT,
             hf("ggml-org/Qwen3-0.6B-GGUF", "a41486f", "Qwen3-0.6B-Q4_0.gguf", 428_970_080L,
                 "da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4", "Apache-2.0"),
-            PromptStyle.QWEN_NOTHINK, "Самая маленькая: летает даже на старом телефоне, отвечает просто.",
+            PromptStyle.QWEN_NOTHINK, "Компактная многоязычная модель для коротких запросов.",
             ollama = "qwen3:0.6b"
         ),
         phone(
@@ -132,6 +140,14 @@ object NexusModelCatalog {
                 "d82b16244a33dbbde4742e38e42b2b3d74dd883f4b8ff4ae53eca29aabf60662", "Apache-2.0"),
             PromptStyle.CHATML, "Дообучена на русском: грамотный язык при скромном размере.",
             capabilities = CHAT, russian = true
+        ),
+        phone(
+            "qwen2.5-1.5b-instruct", "Qwen2.5 1.5B Instruct", "Qwen", "1.5B", ModelTier.LIGHT,
+            hf("Qwen/Qwen2.5-1.5B-Instruct-GGUF", "91cad51170dc346986eccefdc2dd33a9da36ead9",
+                "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1_117_320_736L,
+                "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", "Apache-2.0"),
+            PromptStyle.CHATML, "Официальная сборка Qwen для диалогов, перевода и кратких пересказов на русском.",
+            capabilities = CHAT, isNew = true
         ),
         phone(
             "qwen3.5-2b", "Qwen3.5 2B", "Qwen", "2B", ModelTier.LIGHT,
@@ -156,6 +172,22 @@ object NexusModelCatalog {
             null, "Google, движок LiteRT-LM. Хорошо говорит по-русски.",
             capabilities = CHAT_REASONING + ModelTaskCapability.IMAGE_INPUT + ModelTaskCapability.AUDIO_INPUT,
             recommended = true, ollama = "gemma4:e2b"
+        ),
+        phone(
+            "google-gemma-3-4b-it-gguf", "Gemma 3 4B Instruct", "Google", "4B", ModelTier.MEDIUM,
+            hf("ggml-org/gemma-3-4b-it-GGUF", "d0976223747697cb51e056d85c532013931fe52e",
+                "gemma-3-4b-it-Q4_K_M.gguf", 2_489_757_856L,
+                "882e8d2db44dc554fb0ea5077cb7e4bc49e7342a1f0da57901c0802ea21a0863", "Gemma"),
+            PromptStyle.NATIVE, "Многоязычная Gemma для чата и работы с текстом. Длинные беседы требуют больше ОЗУ.",
+            isNew = true
+        ),
+        phone(
+            "qwen3-4b", "Qwen3 4B", "Qwen", "4B", ModelTier.MEDIUM,
+            hf("Qwen/Qwen3-4B-GGUF", "bc640142c66e1fdd12af0bd68f40445458f3869b",
+                "Qwen3-4B-Q4_K_M.gguf", 2_497_280_256L,
+                "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", "Apache-2.0"),
+            PromptStyle.QWEN_NOTHINK, "Официальная сборка Qwen3 для многоязычного диалога, перевода и анализа текста.",
+            isNew = true
         ),
         phone(
             "qwen3.5-4b", "Qwen3.5 4B", "Qwen", "4B", ModelTier.MEDIUM,
@@ -199,6 +231,14 @@ object NexusModelCatalog {
             PromptStyle.NATIVE, "Модель Яндекса: родной русский язык и знание российских реалий.",
             capabilities = CHAT, russian = true,
             ollama = "hf.co/yandex/YandexGPT-5-Lite-8B-instruct-GGUF:Q4_K_M"
+        ),
+        phone(
+            "qvikhr-3-8b", "QVikhr-3 8B", "Vikhr Models", "8B", ModelTier.MAX,
+            hf("Vikhrmodels/QVikhr-3-8B-Instruction-GGUF", "0014437899c19be34ec84d532912ea2dc5347489",
+                "QVikhr-3-8B-Instruction-Q4_K_M.gguf", 5_027_783_552L,
+                "8763277edde614249a2fc7fb543f3122617a7c9eee5f5a8c7c2c741183ccd1a9", "Apache-2.0"),
+            PromptStyle.QWEN_NOTHINK, "Старшая русскоязычная модель Vikhr для длинных ответов и сложных задач. Для телефонов с большим объёмом ОЗУ.",
+            russian = true, isNew = true
         ),
         phone(
             "t-lite-it-2.1", "T-lite 2.1 8B", "Т-Банк", "8B", ModelTier.MAX,

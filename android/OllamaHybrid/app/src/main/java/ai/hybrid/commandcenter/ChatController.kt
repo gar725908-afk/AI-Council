@@ -487,19 +487,16 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
      * Parses a bounded model proposal, then routes it through the app-scoped
      * policy gateway. Model text never supplies request IDs, grants or transports.
      */
-    /**
-     * Resolve one bounded typed tool proposal through the app-scoped runtime.
-     * Successful read-only results are returned to the same provider once for
-     * synthesis; sensitive proposals stop until the owner approves in Mission Console.
-     */
+    /** Resolve typed calls through the app runtime and return results to the active chat route. */
     private suspend fun applyAgentToolProposal(
         response: String,
         origin: AgentToolOrigin,
+        onDevice: Boolean,
         contextMessages: List<ProviderMessage>,
         complete: suspend (List<ProviderMessage>) -> String
     ): String? {
         val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
-        val loop = NexusAgentToolLoop(registry = deviceRuntime.registry) { proposal, callOrigin ->
+        val loop = NexusAgentToolLoop(registry = deviceRuntime.registryForChat(onDevice)) { proposal, callOrigin ->
             // DeviceToolRuntime supplies a fresh permission/capability snapshot
             // and live transport set for every proposal.
             withContext(Dispatchers.IO) { deviceRuntime.propose(proposal, callOrigin) }
@@ -511,13 +508,17 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
     private fun run(submittedPrompt: String, council: Boolean, appendUser: Boolean = true) {
         spokeEarly = false
         val speaker = if (council) null else selectedChatAgent?.displayName
+        val runProvider = providerKind
+        val runOnDevice = usesOnDeviceModel
+        val runEndpoint = endpoint
+        val runModel = model
         activeRun = scope.launch {
             isRunning = true
             streamVisible = true
             lastRunFailed = false
             lastError = null
             streamingAnswer = ""
-            android.util.Log.i(LOG_TAG, "run start council=$council onDevice=$usesOnDeviceModel")
+            android.util.Log.i(LOG_TAG, "run start council=$council onDevice=$runOnDevice")
             status = if (council) "Совет разбирает задачу…" else "${speaker ?: "NEX"} отвечает…"
             if (council) {
                 liveAgentEvents = emptyMap()
@@ -528,14 +529,14 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             var missionId: String? = null
             try {
                 require(submittedPrompt.isNotBlank()) { "Сообщение не может быть пустым." }
-                val selectedModelId = if (usesOnDeviceModel) {
+                val selectedModelId = if (runOnDevice) {
                     withContext(Dispatchers.IO) { engineRegistry.activeModel().id }
-                } else model.trim()
-                require(usesOnDeviceModel || (endpoint.isNotBlank() && selectedModelId.isNotBlank())) {
+                } else runModel.trim()
+                require(runOnDevice || (runEndpoint.isNotBlank() && selectedModelId.isNotBlank())) {
                     "Ядро не подключено: выберите модель."
                 }
                 missionId = withContext(Dispatchers.IO) {
-                    journal.createMission(submittedPrompt, endpoint, selectedModelId).also { id ->
+                    journal.createMission(submittedPrompt, runEndpoint, selectedModelId).also { id ->
                         journal.transition(id, MissionStatus.QUEUED, "Миссия поставлена в очередь")
                         journal.transition(id, MissionStatus.RUNNING, "Запрос отправлен провайдеру")
                     }
@@ -548,24 +549,24 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 conversationId = chatState.first
                 messages = chatState.second
                 val activeKey = withContext(Dispatchers.IO) {
-                    credentialVault.get(AndroidCredentialVault.providerKeyId(providerKind.name))
+                    credentialVault.get(AndroidCredentialVault.providerKeyId(runProvider.name))
                 }
                 if (council) {
                     val toolInstructions = run {
                         val runtime = (appContext as NexusApplication).deviceToolRuntime
-                        if (!providerKind.isLocalChatProvider()) {
+                        if (!runProvider.isLocalChatProvider()) {
                             withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
                         }
                         val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
-                            registry = runtime.registry,
+                            registry = runtime.registryForChat(runOnDevice),
                             deviceAwarenessContext = liveContext
                         )
                     }
                     val goal = withContext(Dispatchers.IO) {
                         buildCouncilConversationContext(
                             chatState.second,
-                            if (usesOnDeviceModel || providerKind == ProviderKind.OLLAMA) "" else listOf(
+                            if (runProvider.isLocalChatProvider()) "" else listOf(
                                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
                                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
                             ).filter { it.isNotBlank() }.joinToString("\n\n"),
@@ -584,12 +585,12 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         CouncilMissionRunner.Request(
                             missionId = missionId!!,
                             goal = goal,
-                            providerKind = providerKind,
-                            endpoint = endpoint,
-                            model = model,
+                            providerKind = runProvider,
+                            endpoint = runEndpoint,
+                            model = runModel,
                             apiKey = activeKey.orEmpty(),
                             agents = councilAgents,
-                            useOnDeviceModel = usesOnDeviceModel,
+                            useOnDeviceModel = runOnDevice,
                             onAgentEvent = { event ->
                                 liveAgentEvents = liveAgentEvents + (event.agentId to event)
                                 agentEventLog = agentEventLog + event
@@ -599,6 +600,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     val councilToolResult = applyAgentToolProposal(
                         response = outcome.answer,
                         origin = AgentToolOrigin.COUNCIL,
+                        onDevice = runOnDevice,
                         contextMessages = listOf(
                             ProviderMessage("system", toolInstructions),
                             ProviderMessage("user", goal)
@@ -606,17 +608,17 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     ) { followUpMessages ->
                         streamingAnswer = ""
                         status = "Инструмент обработан — Council анализирует полученные данные…"
-                        val localRuntime = if (usesOnDeviceModel) engineRegistry.activeManagerRuntimeInfo() else null
+                        val localRuntime = if (runOnDevice) engineRegistry.activeManagerRuntimeInfo() else null
                         val gateway = if (localRuntime != null) {
                             engineRegistry.activeLocalGateway()
                         } else {
-                            engineRegistry.gateway(providerKind)
+                            engineRegistry.gateway(runProvider)
                         }
                         val output = StringBuilder()
                         gateway.stream(
                             CompletionRequest(
-                                endpoint = localRuntime?.let { "" } ?: endpoint,
-                                model = localRuntime?.modelId ?: model,
+                                endpoint = localRuntime?.let { "" } ?: runEndpoint,
+                                model = localRuntime?.modelId ?: runModel,
                                 apiKey = if (localRuntime != null) "" else activeKey.orEmpty(),
                                 messages = followUpMessages,
                                 temperature = 0.1
@@ -639,7 +641,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         commitAnswer(saved)
                     }
                 } else {
-                    val instructions = if (providerKind.isLocalChatProvider()) "" else withContext(Dispatchers.IO) {
+                    val instructions = if (runProvider.isLocalChatProvider()) "" else withContext(Dispatchers.IO) {
                         listOf(
                             evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
                             evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
@@ -647,24 +649,24 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     }
                     val toolInstructions = run {
                         val runtime = (appContext as NexusApplication).deviceToolRuntime
-                        if (!providerKind.isLocalChatProvider()) {
+                        if (!runProvider.isLocalChatProvider()) {
                             withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
                         }
                         val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
                         AgentToolCallProtocol.systemInstruction(
-                            registry = runtime.registry,
+                            registry = runtime.registryForChat(runOnDevice),
                             deviceAwarenessContext = liveContext
                         )
                     }
                     val history = buildProviderConversationMessages(
-                        chatState.second, instructions, userName, toolInstructions, providerKind
+                        chatState.second, instructions, userName, toolInstructions, runProvider
                     )
                     // Voice questions: start speaking after the first finished sentence, not after the whole answer.
                     val chunker = if (speakNextAnswer) SentenceChunker() else null
-                    engineRegistry.gateway(providerKind).stream(
+                    engineRegistry.gateway(runProvider).stream(
                         CompletionRequest(
-                            endpoint = endpoint,
-                            model = model,
+                            endpoint = runEndpoint,
+                            model = runModel,
                             apiKey = activeKey.orEmpty(),
                             messages = history
                         )
@@ -680,14 +682,15 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     val toolResult = applyAgentToolProposal(
                         response = streamingAnswer,
                         origin = origin,
+                        onDevice = runOnDevice,
                         contextMessages = history
                     ) { followUpMessages ->
                         streamingAnswer = ""
                         status = "Инструмент обработан — NEX анализирует результат…"
                         val output = StringBuilder()
-                        engineRegistry.gateway(providerKind).stream(
+                        engineRegistry.gateway(runProvider).stream(
                             CompletionRequest(
-                                endpoint = endpoint,
+                                endpoint = runEndpoint,
                                 model = selectedModelId,
                                 apiKey = activeKey.orEmpty(),
                                 messages = followUpMessages,
@@ -727,7 +730,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         lastFromVoice -> PetEvent.VOICE_ANSWER
                         else -> PetEvent.ANSWER
                     },
-                    onDevice = usesOnDeviceModel
+                    onDevice = runOnDevice
                 )
             } catch (cancelled: CancellationException) {
                 withContext(NonCancellable + Dispatchers.IO) {

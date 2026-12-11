@@ -79,12 +79,12 @@ internal object GgufFixture {
 }
 
 class ModelCatalogTiersTest {
-    @Test fun twelvePinnedPhoneModelsInThreeTiersNoneAboveNineBillion() {
+    @Test fun pinnedPhoneModelsInThreeTiersNoneAboveNineBillion() {
         val phone = NexusModelCatalog.onDevice
-        assertEquals(12, phone.size)
-        assertEquals(4, NexusModelCatalog.byTier(ModelTier.LIGHT).size)
-        assertEquals(3, NexusModelCatalog.byTier(ModelTier.MEDIUM).size)
-        assertEquals(5, NexusModelCatalog.byTier(ModelTier.MAX).size)
+        assertEquals(17, phone.size)
+        assertEquals(6, NexusModelCatalog.byTier(ModelTier.LIGHT).size)
+        assertEquals(5, NexusModelCatalog.byTier(ModelTier.MEDIUM).size)
+        assertEquals(6, NexusModelCatalog.byTier(ModelTier.MAX).size)
         assertEquals(phone.size, phone.map { it.id }.toSet().size)
         phone.forEach { model ->
             val artifact = model.artifact!!
@@ -112,6 +112,8 @@ class ModelCatalogTiersTest {
     @Test fun foundFileMatchesCatalogBySize() {
         assertEquals("qwen3.5-2b", NexusModelCatalog.matchFile(1_280_835_840L, "Qwen3.5-2B-Q4_K_M.gguf")?.id)
         assertEquals("qwen3-0.6b", NexusModelCatalog.matchFile(428_970_080L)?.id)
+        assertEquals("vikhr-qwen2.5-0.5b", NexusModelCatalog.matchFile(397_543_680L)?.id)
+        assertEquals("qvikhr-3-8b", NexusModelCatalog.matchFile(5_027_783_552L)?.id)
         assertNull(NexusModelCatalog.matchFile(123_456L))
     }
 

@@ -3,14 +3,12 @@ package ai.hybrid.commandcenter
 import ai.hybrid.commandcenter.nexus.LanScanner
 import ai.hybrid.commandcenter.nexus.ProviderKind
 import ai.hybrid.commandcenter.nexus.defaultProviderEndpoint
-import ai.hybrid.commandcenter.ui.HoloGeometry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
-import kotlin.math.abs
 
 class CoreSetupLogicTest {
 
@@ -84,27 +82,4 @@ class CoreSetupLogicTest {
         assertEquals("что-то своё", ChatController.friendlyError(IllegalStateException("что-то своё")))
     }
 
-    @Test
-    fun `hologram head is symmetric and has a nose`() {
-        val theta = kotlin.math.acos(-0.2).toFloat()
-        val left = HoloGeometry.head(theta, -0.5f)
-        val right = HoloGeometry.head(theta, 0.5f)
-        assertEquals(left.x, -right.x, 1e-5f)
-        assertEquals(left.z, right.z, 1e-5f)
-        val noseTip = HoloGeometry.head(theta, 0f)
-        val cheek = HoloGeometry.head(theta, 0.35f)
-        assertTrue("nose must stand out of the face", noseTip.z > cheek.z + 0.1f)
-    }
-
-    @Test
-    fun `hologram shoulders are wider than the neck and rings close`() {
-        val neck = HoloGeometry.bodyAt(0f)
-        val shoulders = HoloGeometry.bodyAt(0.7f)
-        assertTrue(shoulders[1] > neck[1] * 2.5f)
-        val rings = HoloGeometry.rings()
-        assertEquals(HoloGeometry.HEAD_RINGS + 14, rings.size)
-        assertTrue(rings.all { ring -> ring.size == 72 })
-        val eye = HoloGeometry.eye(left = true)
-        assertTrue(eye.x < 0f && abs(eye.y - HoloGeometry.EYE_Y) < 0.01f)
-    }
 }

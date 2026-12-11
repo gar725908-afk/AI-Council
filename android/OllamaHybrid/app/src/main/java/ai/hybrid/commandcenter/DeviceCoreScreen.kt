@@ -234,6 +234,8 @@ fun DeviceCoreScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        item { DeviceDocuments() }
+
         item {
             SectionCard(title = "Диагностика устройства", accent = Cyan) {
                 val diag = diagnostics

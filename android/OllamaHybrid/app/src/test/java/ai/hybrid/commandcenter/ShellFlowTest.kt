@@ -89,6 +89,18 @@ class ShellFlowTest {
     }
 
     @Test
+    fun robotPetCanReactAndOpenItsProfileBeforeSetup() {
+        NexusProfile.markSetupPrompted(app)
+        compose.setContent { NexusApp() }
+        awaitTag("pet")
+        compose.onNodeWithTag("pet").assertIsDisplayed().performClick()
+        awaitTag("pet-bubble")
+        compose.onNodeWithTag("pet-profile", useUnmergedTree = true).assertIsDisplayed().performClick()
+        awaitTag("pet-sheet")
+        compose.onNodeWithTag("pet-sheet").assertIsDisplayed()
+    }
+
+    @Test
     fun connectOpensWizardWithThreePaths() {
         NexusProfile.markSetupPrompted(app)
         compose.setContent { NexusApp() }
