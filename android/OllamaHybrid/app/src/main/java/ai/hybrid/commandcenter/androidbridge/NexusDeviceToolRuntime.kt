@@ -7,6 +7,7 @@ import ai.hybrid.commandcenter.nexus.McpClient
 import ai.hybrid.commandcenter.nexus.McpServer
 import ai.hybrid.commandcenter.nexus.McpServerStore
 import ai.hybrid.commandcenter.nexus.McpTool
+import ai.hybrid.commandcenter.nexus.ProviderMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -166,6 +167,19 @@ class NexusDeviceToolRuntime(
     ): AgentToolSubmission {
         val access = withContext(Dispatchers.IO) { currentExecutionAccessState(proposal.toolId) }
         return agentRuntime.propose(proposal, access.capabilities, access.transports, origin)
+    }
+
+    internal suspend fun resolveChatTools(
+        onDevice: Boolean,
+        response: String,
+        history: List<ProviderMessage>,
+        origin: AgentToolOrigin,
+        complete: suspend (List<ProviderMessage>) -> String
+    ): AgentToolLoopResult {
+        val loop = NexusAgentToolLoop(registryForChat(onDevice)) { proposal, callOrigin ->
+            withContext(Dispatchers.IO) { propose(proposal, callOrigin) }
+        }
+        return loop.resolve(response, history, origin, complete)
     }
 
     internal fun registryForChat(onDevice: Boolean): BridgeToolRegistry {

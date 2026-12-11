@@ -1,0 +1,50 @@
+package ai.hybrid.commandcenter.androidbridge
+
+import ai.hybrid.commandcenter.NexusApplication
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class NexusVoiceDocumentToolsTest {
+    @Test
+    fun onDeviceChatCanProposeScopedDocumentChanges() {
+        val runtime = ApplicationProvider.getApplicationContext<NexusApplication>().deviceToolRuntime
+        val local = runtime.registryForChat(onDevice = true)
+        val remote = runtime.registryForChat(onDevice = false)
+        val actions = mapOf(
+            "documents.rename" to """{"path":"Черновики/один.txt","name":"два.txt"}""",
+            "documents.move" to """{"path":"Черновики/два.txt","folder":""}""",
+            "documents.delete" to """{"path":"Черновики"}"""
+        )
+
+        for ((id, args) in actions) {
+            assertNotNull("$id must be advertised to the on-device model", local.get(id))
+            assertNull(remote.get(id))
+            val result = AgentToolCallProtocol.parse(call(id, args), local)
+            assertTrue("$id must accept its declared arguments", result is AgentToolParseResult.Call)
+            assertEquals(id, (result as AgentToolParseResult.Call).proposal.toolId)
+        }
+
+        val invalid = listOf(
+            "documents.delete" to """{"path":""}""",
+            "documents.delete" to """{"path":"../чужой.txt"}""",
+            "documents.delete" to """{"path":"*.txt"}""",
+            "documents.move" to """{"path":"Черновики","folder":"/storage"}""",
+            "documents.rename" to """{"path":"Черновики","name":"другая/Новая"}"""
+        )
+        for ((id, args) in invalid) {
+            assertTrue("$id must reject $args", AgentToolCallProtocol.parse(call(id, args), local) is AgentToolParseResult.Invalid)
+        }
+    }
+
+    private fun call(id: String, args: String) =
+        """<nexus_tool_call>{"toolId":"$id","arguments":$args}</nexus_tool_call>"""
+}

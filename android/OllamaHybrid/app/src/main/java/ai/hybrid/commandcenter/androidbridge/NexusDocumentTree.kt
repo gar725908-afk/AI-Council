@@ -209,14 +209,25 @@ internal class NexusDocumentTree(context: Context) {
         }
     }
 
+    fun move(path: String, destination: String): Pair<Entry, Entry> = mutations.withLock {
+        val entry = resolve(path)
+        entry to move(entry, resolve(destination))
+    }
+
     fun move(entry: Entry, folder: Entry): Entry = mutations.withLock {
         requireActive(entry, folder)
         checkDestination(entry, folder)
         val source = entry.parent ?: throw IllegalArgumentException("Выберите файл или вложенную папку.")
         if (source == folder.uri) return@withLock entry
+        require(list(folder).none { it.name == entry.name }) { "В папке назначения уже есть «${entry.name}»." }
         val moved = DocumentsContract.moveDocument(resolver, entry.uri, source, folder.uri)
             ?: throw IOException("Android не переместил файл или папку.")
         query(folder.tree, moved, folder.path, folder.uri)
+    }
+
+    fun rename(path: String, name: String): Pair<Entry, Entry> = mutations.withLock {
+        val entry = resolve(path)
+        entry to rename(entry, name)
     }
 
     fun rename(entry: Entry, name: String): Entry = mutations.withLock {
@@ -224,12 +235,21 @@ internal class NexusDocumentTree(context: Context) {
         val parent = entry.parent ?: throw IllegalArgumentException("Выберите файл или вложенную папку.")
         validateName(name)
         if (name == entry.name) return@withLock entry
-        val parentEntry = query(entry.tree, parent, "", null)
+        val parentPath = entry.path.substringBeforeLast('/', "")
+        val parentEntry = query(entry.tree, parent, "", null).copy(path = parentPath)
         val exists = list(parentEntry).any { it.name == name && it.id != entry.id }
         require(!exists) { "В папке уже есть «$name»." }
         val renamed = DocumentsContract.renameDocument(resolver, entry.uri, name)
+        if (renamed != null) return@withLock query(entry.tree, renamed, parentPath, parent)
+        // Providers may keep the existing document ID and return no new URI.
+        list(parentEntry).singleOrNull { it.id == entry.id && it.name == name }
             ?: throw IOException("Android не переименовал файл или папку.")
-        query(entry.tree, renamed, entry.path.substringBeforeLast('/', ""), parent)
+    }
+
+    fun delete(path: String): Entry = mutations.withLock {
+        val entry = resolve(path)
+        delete(entry)
+        entry
     }
 
     fun delete(entry: Entry) = mutations.withLock {

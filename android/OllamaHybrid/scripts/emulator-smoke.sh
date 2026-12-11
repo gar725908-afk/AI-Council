@@ -31,6 +31,17 @@ if fetch "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e202
 fi
 # «Доступ ко всем файлам», as the owner would allow it in Settings
 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
+echo "== Russian offline voice and selected-folder tools on Android"
+adb shell cmd connectivity airplane-mode enable
+timeout 300 adb shell am instrument -w -e voiceDocuments true -e class "$PKG.androidbridge.NexusVoiceDocumentE2ETest" \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/voice-documents.txt"
+VOICE_DOCUMENTS_EXIT=${PIPESTATUS[0]}
+adb shell cmd connectivity airplane-mode disable || true
+if [ "$VOICE_DOCUMENTS_EXIT" -ne 0 ] || ! grep -q '^OK (1 test)' "$OUT/voice-documents.txt"; then
+  echo "Voice document test failed — see voice-documents.txt"
+  adb logcat -d -t 800 > "$OUT/voice-documents-logcat.txt"
+  exit 1
+fi
 adb shell ls -la /sdcard/Download | tee "$OUT/download-dir.txt"
 adb logcat -c || true
 

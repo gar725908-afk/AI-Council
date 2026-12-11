@@ -2,7 +2,6 @@ package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.androidbridge.AgentToolCallProtocol
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
-import ai.hybrid.commandcenter.androidbridge.NexusAgentToolLoop
 import ai.hybrid.commandcenter.nexus.AndroidCredentialVault
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
 import ai.hybrid.commandcenter.nexus.ChatMessageRecord
@@ -483,10 +482,6 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         spokeEarly = true
     }
 
-    /**
-     * Parses a bounded model proposal, then routes it through the app-scoped
-     * policy gateway. Model text never supplies request IDs, grants or transports.
-     */
     /** Resolve typed calls through the app runtime and return results to the active chat route. */
     private suspend fun applyAgentToolProposal(
         response: String,
@@ -496,12 +491,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         complete: suspend (List<ProviderMessage>) -> String
     ): String? {
         val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
-        val loop = NexusAgentToolLoop(registry = deviceRuntime.registryForChat(onDevice)) { proposal, callOrigin ->
-            // DeviceToolRuntime supplies a fresh permission/capability snapshot
-            // and live transport set for every proposal.
-            withContext(Dispatchers.IO) { deviceRuntime.propose(proposal, callOrigin) }
-        }
-        val result = loop.resolve(response, contextMessages, origin, complete)
+        val result = deviceRuntime.resolveChatTools(onDevice, response, contextMessages, origin, complete)
         return result.takeIf { it.handled }?.answer
     }
 

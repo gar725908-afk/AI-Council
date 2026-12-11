@@ -36,6 +36,11 @@ internal class NexusDocumentTool private constructor(
             arguments["path"]?.let {
                 require(action == Action.LIST || it.isNotBlank()) { "Укажите путь к файлу или вложенной папке." }
                 NexusDocumentTree.pathParts(it)
+                if (action == Action.DELETE) {
+                    require(it.none { character -> character == '*' || character == '?' }) {
+                        "Укажите точное имя удаляемого файла или папки."
+                    }
+                }
             }
             arguments["folder"]?.let(NexusDocumentTree::pathParts)
             arguments["name"]?.let(NexusDocumentTree::validateName)
@@ -105,6 +110,23 @@ internal class NexusDocumentTool private constructor(
                     tree.replaceText(file, arguments.getValue("previous"), arguments.getValue("text"))
                     BridgeResult(true, transport, "Текст сохранён.", mapOf("path" to file.path))
                 }
+                Action.RENAME -> {
+                    val (entry, renamed) = tree.rename(arguments.getValue("path"), arguments.getValue("name"))
+                    val message = if (entry.path == renamed.path) "Имя «${entry.name}» уже задано."
+                    else "«${entry.path}» переименован в «${renamed.path}»."
+                    BridgeResult(true, transport, message,
+                        mapOf("path" to renamed.path, "previous_path" to entry.path))
+                }
+                Action.MOVE -> {
+                    val (entry, moved) = tree.move(arguments.getValue("path"), arguments.getValue("folder"))
+                    val message = if (entry.path == moved.path) "«${entry.path}» уже находится в указанной папке."
+                    else "«${entry.path}» перемещён в «${moved.path}»."
+                    BridgeResult(true, transport, message, mapOf("path" to moved.path, "previous_path" to entry.path))
+                }
+                Action.DELETE -> {
+                    val entry = tree.delete(arguments.getValue("path"))
+                    BridgeResult(true, transport, "«${entry.path}» удалён.", mapOf("path" to entry.path))
+                }
             }
         }
     } catch (error: CancellationException) {
@@ -138,7 +160,16 @@ internal class NexusDocumentTool private constructor(
             setOf("path", "folder"), risk = ActionRisk.REVERSIBLE),
         REPLACE_TEXT("replace_text",
             "Редактирует TXT, MD, JSON, LOG или CSV в выбранной папке. Передайте path, исходный текст previous из documents.read и новый текст text.",
-            setOf("path", "previous", "text"), risk = ActionRisk.REVERSIBLE)
+            setOf("path", "previous", "text"), risk = ActionRisk.REVERSIBLE),
+        RENAME("rename",
+            "По просьбе владельца переименовывает файл или вложенную папку. path — точный путь из documents.list, name — новое имя без пути.",
+            setOf("path", "name"), risk = ActionRisk.REVERSIBLE),
+        MOVE("move",
+            "По просьбе владельца перемещает файл или папку внутри выбранной папки. path — точный исходный путь, folder — существующая папка назначения, пустой folder означает корень.",
+            setOf("path", "folder"), risk = ActionRisk.REVERSIBLE),
+        DELETE("delete",
+            "Удаляет явно указанный владельцем файл или вложенную папку целиком. path — один точный путь из documents.list. Уточни, если названо несколько одноимённых объектов.",
+            setOf("path"), risk = ActionRisk.DESTRUCTIVE)
     }
 
     companion object {
