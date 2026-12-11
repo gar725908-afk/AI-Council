@@ -19,6 +19,9 @@ class NexusVoiceDocumentToolsTest {
         val runtime = ApplicationProvider.getApplicationContext<NexusApplication>().deviceToolRuntime
         val local = runtime.registryForChat(onDevice = true)
         val remote = runtime.registryForChat(onDevice = false)
+        val localInstruction = AgentToolCallProtocol.systemInstruction(local)
+        assertTrue(localInstruction.contains(call("documents.rename", """{"path":"заметка.txt","name":"черновик.txt"}""")))
+        assertTrue(!AgentToolCallProtocol.systemInstruction(remote).contains("черновик.txt"))
         val actions = mapOf(
             "documents.rename" to """{"path":"Черновики/один.txt","name":"два.txt"}""",
             "documents.move" to """{"path":"Черновики/два.txt","folder":""}""",
