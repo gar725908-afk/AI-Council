@@ -60,7 +60,7 @@ internal class BundledVoice(
                     val audio = when (agent) {
                         ChatAgent.DMITRI -> engine.generate(line, speed = rate)
                         ChatAgent.ALINA -> engine.generateWithConfig(line, GenerationConfig(
-                            speed = rate, sid = 6, numSteps = 8, extra = mapOf("lang" to "ru")
+                            speed = rate, sid = ALINA_SPEAKER_ID, numSteps = 8, extra = mapOf("lang" to "ru")
                         ))
                     }
                     if (request != generation.get()) break
@@ -178,5 +178,10 @@ internal class BundledVoice(
             loadedAgent = null
         }
         worker.shutdown()
+    }
+
+    private companion object {
+        // Sherpa orders the Supertonic presets F1–F5, followed by M1–M5.
+        const val ALINA_SPEAKER_ID = 1 // F2
     }
 }
