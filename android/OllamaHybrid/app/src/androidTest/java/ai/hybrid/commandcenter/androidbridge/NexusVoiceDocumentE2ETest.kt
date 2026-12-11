@@ -1,6 +1,5 @@
 package ai.hybrid.commandcenter.androidbridge
 
-import ai.hybrid.commandcenter.MainActivity
 import ai.hybrid.commandcenter.NexusApplication
 import ai.hybrid.commandcenter.nexus.AudioTranscription
 import ai.hybrid.commandcenter.nexus.ProviderMessage
@@ -11,6 +10,7 @@ import android.os.Environment
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -55,8 +55,8 @@ class NexusVoiceDocumentE2ETest {
                 audio.outputStream().use { input.copyTo(it) }
             }
             val activity = instrumentation.startActivitySync(
-                Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ) as MainActivity
+                Intent(app, ComponentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ) as ComponentActivity
             try {
                 val selection = LinkedBlockingQueue<ActivityResult>()
                 instrumentation.runOnMainSync {
