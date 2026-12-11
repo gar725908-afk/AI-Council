@@ -38,6 +38,12 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Test native context allocation
+        working-directory: android/OllamaHybrid
+        run: |
+          c++ -std=c++17 app/src/test/cpp/ContextCapacityTest.cpp -o "$RUNNER_TEMP/nexus-context-test"
+          "$RUNNER_TEMP/nexus-context-test"
+
       - name: Build debug APK
         working-directory: android/OllamaHybrid
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug

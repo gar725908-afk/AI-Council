@@ -307,7 +307,8 @@ class MeshNode(
     }
 
     fun stop() {
-        live.values.toList().forEach { it.close("Узел остановлен владельцем.") }
+        // A peer may disconnect here; toList() assumes size == 1 still has an element.
+        live.values.forEach { it.close("Узел остановлен владельцем.") }
         runCatching { server?.close() }
         server = null
         _port.value = null
@@ -386,10 +387,14 @@ class MeshNode(
         val state = _pairing.value ?: return
         if (state.status != PairingState.Status.WAITING || state.localConfirmed) return
         val session = pendingPairings[state.inviteId] ?: return failPairing(state.inviteId, "Соединение для сопряжения уже закрыто.")
-        runCatching { session.send(MeshProtocol.message("pair_confirm")) }
-        // Atomic: the other phone's confirmation may land on the network thread at this very moment.
-        _pairing.update { current -> if (current?.inviteId == state.inviteId) current.copy(localConfirmed = true) else current }
-        maybeCompletePairing(state.inviteId)
+        // The peer can answer our confirmation before this call returns.
+        synchronized(session) {
+            val latest = _pairing.value ?: return
+            if (latest.inviteId != state.inviteId || latest.status != PairingState.Status.WAITING || latest.localConfirmed) return
+            _pairing.update { current -> if (current?.inviteId == state.inviteId) current.copy(localConfirmed = true) else current }
+            runCatching { session.send(MeshProtocol.message("pair_confirm")) }
+            maybeCompletePairing(state.inviteId)
+        }
     }
 
     fun rejectPairing(reason: String = "Владелец отклонил сопряжение.") {
@@ -420,9 +425,9 @@ class MeshNode(
         trust.save(peer)
         invites[inviteId]?.used = true
         _peers.value = trust.peers()
+        establish(session)
         _pairing.update { current -> if (current?.inviteId == inviteId) current.copy(status = PairingState.Status.PAIRED) else current }
         audit("paired", "Сопряжено: ${peer.name} (${peer.deviceId}), код ${state.sas}")
-        establish(session)
     }
 
     private fun failPairing(inviteId: String, reason: String) {
@@ -1247,14 +1252,17 @@ class MeshNode(
             "ping" -> session.send(MeshProtocol.message("pong", "n" to message.optLong("n")))
             "pong" -> session.pongs.remove(message.optLong("n"))?.complete(System.nanoTime())
             "bye" -> session.close()
-            "pair_confirm" -> {
+            "pair_confirm" -> synchronized(session) {
                 val invite = session.pairingInvite ?: return
                 _pairing.update { current -> if (current?.inviteId == invite) current.copy(remoteConfirmed = true) else current }
                 maybeCompletePairing(invite)
             }
             "pair_reject" -> session.pairingInvite?.let { failPairing(it, message.optString("reason", "Другой телефон отклонил сопряжение.")) }
             else -> {
-                if (!session.trusted) throw MeshProtocol.ProtocolException("Устройство не сопряжено.")
+                // A reply to pair_confirm must wait for the local trust commit.
+                synchronized(session) {
+                    if (!session.trusted) throw MeshProtocol.ProtocolException("Устройство не сопряжено.")
+                }
                 handleTrusted(session, message)
             }
         }

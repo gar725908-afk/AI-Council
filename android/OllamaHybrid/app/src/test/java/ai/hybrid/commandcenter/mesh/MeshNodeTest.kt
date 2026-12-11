@@ -1,6 +1,8 @@
 package ai.hybrid.commandcenter.mesh
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -494,6 +496,24 @@ class MeshNodeTest {
         assertTrue(log, log.contains("answer: Телефон ответил на: Ответь одним предложением"))
         val done = phone.tasks.value.filter { !it.outgoing && it.status == MeshTaskRecord.Status.DONE }.map { it.op }.toSet()
         assertEquals(setOf(MeshOp.NODE_STATUS, MeshOp.RUNTIME_BENCHMARK, MeshOp.INFERENCE_RUN), done)
+    }
+
+    @Test fun pairedStateIsPublishedOnlyAfterTheSessionIsReady() = runBlocking {
+        val (a, _) = node("A")
+        val (b, _) = node("B")
+        val readyWhenPaired = listOf(a, b).map { current ->
+            // Observe inline at publication; waiting for sessions afterwards would hide the race.
+            async(kotlinx.coroutines.Dispatchers.Unconfined) {
+                val paired = current.pairing.first { it?.status == PairingState.Status.PAIRED }!!
+                current.sessions.value.containsKey(paired.peerFingerprint)
+            }
+        }
+
+        pair(a, b)
+
+        readyWhenPaired.forEach {
+            assertTrue("PAIRED must expose a ready session to observers immediately", it.await())
+        }
     }
 
     @Test fun simultaneousConfirmationsNeverLoseEachOther() = runBlocking {

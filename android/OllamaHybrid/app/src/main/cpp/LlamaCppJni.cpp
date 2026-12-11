@@ -2,6 +2,7 @@
 #include <android/log.h>
 #include <llama.h>
 #include <ggml-backend.h>
+#include "ContextCapacity.h"
 
 #include <atomic>
 #include <algorithm>
@@ -41,6 +42,9 @@ struct NexusLlamaState {
     llama_context * context = nullptr;
     const llama_vocab * vocab = nullptr;
     FILE * file = nullptr; // owned when the model was opened from a descriptor
+    // The logical model window is independent of the currently allocated KV.
+    uint32_t context_limit = 0;
+    llama_context_params context_params{};
     // Tokens whose keys/values are in the KV cache (sequence 0): the next turn
     // re-uses the longest common prefix instead of re-reading the whole chat.
     std::vector<llama_token> cached;
@@ -103,6 +107,7 @@ public:
     }
     // False for unknown ids and for engines released while this call was waiting.
     bool ok() const { return state_ && !state_->released && state_->model != nullptr; }
+    NexusLlamaState & operator*() const { return *state_; }
     NexusLlamaState * operator->() const { return state_.get(); }
 
 private:
@@ -169,6 +174,82 @@ static bool set_batch(
     return count > 0 && llama_batch_ext_set_output_logits(batch, count - 1, true);
 }
 
+static bool stop_requested(const NexusLlamaState & state) {
+    return state.cancelled.load() || state.closing.load();
+}
+
+static bool abort_generation(void * data) {
+    return stop_requested(*static_cast<NexusLlamaState *>(data));
+}
+
+using BatchPtr = std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)>;
+using SamplerPtr = std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)>;
+enum class DecodeStatus { ready, cancelled, failed };
+
+static void clear_cache(NexusLlamaState & state) {
+    if (state.context != nullptr) llama_memory_clear(llama_get_memory(state.context), false);
+    state.cached.clear();
+}
+
+// Used both for the new prompt tail and for replay after a context allocation.
+// Replaying must not accept tokens into the sampler again: its penalties and RNG
+// already describe every generated token, and survive the context replacement.
+static DecodeStatus decode_tokens(
+    NexusLlamaState & state, llama_batch_ext * batch,
+    const llama_token * tokens, size_t count, llama_pos first_position
+) {
+    const uint32_t n_batch = llama_n_batch(state.context);
+    for (size_t offset = 0; offset < count; offset += n_batch) {
+        if (stop_requested(state)) return DecodeStatus::cancelled;
+        const int32_t size = static_cast<int32_t>(std::min<size_t>(n_batch, count - offset));
+        const bool ok = set_batch(batch, tokens + offset, size, first_position + static_cast<llama_pos>(offset)) &&
+            llama_process(state.context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
+        if (stop_requested(state)) return DecodeStatus::cancelled;
+        if (!ok) return DecodeStatus::failed;
+    }
+    return DecodeStatus::ready;
+}
+
+// Called only under generation_mutex and the shared lifecycle lock. llama.cpp
+// v1.0.0 cannot resize a context, and batch_ext retains its memory pointer. Free
+// both before creating their replacements, so two large KV buffers never coexist.
+// A sequence snapshot would duplicate the KV in RAM and does not restore logits;
+// replaying the compact token list also works for recurrent/hybrid model memory.
+static DecodeStatus ensure_context(NexusLlamaState & state, uint32_t required, BatchPtr & batch) {
+    if (stop_requested(state)) return DecodeStatus::cancelled;
+    const uint32_t current = state.context != nullptr ? llama_n_ctx(state.context) : 0;
+    const uint32_t capacity = nexus::context_capacity_for(current, required, state.context_limit);
+    if (capacity == 0) return DecodeStatus::failed;
+    if (state.context != nullptr && current >= required) {
+        if (!batch) batch.reset(llama_batch_ext_init(state.context));
+        return batch ? DecodeStatus::ready : DecodeStatus::failed;
+    }
+
+    batch.reset();
+    if (state.context != nullptr) llama_free(state.context);
+    state.context = nullptr;
+    if (stop_requested(state)) {
+        state.cached.clear();
+        return DecodeStatus::cancelled;
+    }
+    auto params = state.context_params;
+    params.n_ctx = capacity;
+    state.context = llama_init_from_model(state.model, params);
+    if (state.context == nullptr) {
+        // The model/handle remains valid. A subsequent request retries the
+        // allocation before touching context, rather than dereferencing null.
+        state.cached.clear();
+        return stop_requested(state) ? DecodeStatus::cancelled : DecodeStatus::failed;
+    }
+    LOGI("Context allocation: %u -> %u tokens; model window %u; replay %zu tokens",
+         current, llama_n_ctx(state.context), state.context_limit, state.cached.size());
+    batch.reset(llama_batch_ext_init(state.context));
+    const DecodeStatus status = batch ?
+        decode_tokens(state, batch.get(), state.cached.data(), state.cached.size(), 0) : DecodeStatus::failed;
+    if (status != DecodeStatus::ready) clear_cache(state);
+    return status;
+}
+
 // Creates the context for a loaded model and hands Kotlin an id for it.
 // On failure the state (and with it the model and the file) is freed by its owner.
 static jlong finish_create(JNIEnv * env, StatePtr state, jint context_size, jint threads) {
@@ -177,16 +258,28 @@ static jlong finish_create(JNIEnv * env, StatePtr state, jint context_size, jint
         return 0;
     }
     state->vocab = llama_model_get_vocab(state->model);
-    llama_context_params context_params = llama_context_default_params();
-    // llama.cpp takes the native context size from the GGUF metadata when n_ctx is zero.
-    context_params.n_ctx = context_size > 0 ? static_cast<uint32_t>(context_size) : 0;
-    state->context = llama_init_from_model(state->model, context_params);
+    const int32_t model_context = llama_model_n_ctx_train(state->model);
+    if (context_size <= 0 && model_context <= 0) {
+        throw_java(env, "GGUF-модель не содержит допустимый размер контекста.");
+        return 0;
+    }
+    state->context_limit = static_cast<uint32_t>(context_size > 0 ? context_size : model_context);
+    state->context_params = llama_context_default_params();
+    // n_ctx=0 eagerly allocates the entire GGUF window in llama.cpp. Keep that
+    // window available while committing only a small initial allocation.
+    state->context_params.n_ctx = context_size > 0 ? state->context_limit :
+        nexus::initial_context_capacity(state->context_limit);
+    state->context_params.n_threads = std::max(1, static_cast<int>(threads));
+    state->context_params.n_threads_batch = state->context_params.n_threads;
+    state->context_params.abort_callback = abort_generation;
+    state->context_params.abort_callback_data = state.get();
+    state->context = llama_init_from_model(state->model, state->context_params);
     if (state->context == nullptr) {
         throw_java(env, "llama.cpp не смог создать контекст модели (не хватает памяти?).");
         return 0;
     }
-    const int n_threads = std::max(1, static_cast<int>(threads));
-    llama_set_n_threads(state->context, n_threads, n_threads);
+    LOGI("Initial context allocation: %u tokens; model window %u",
+         llama_n_ctx(state->context), state->context_limit);
     return register_state(std::move(state));
 }
 
@@ -382,7 +475,6 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     // A close that arrived while this call waited for the previous generation wins.
     if (state->closing.load()) return;
     state->cancelled.store(false);
-    auto stop_requested = [&state]() { return state->cancelled.load() || state->closing.load(); };
     const std::string prompt = bytes_to_string(env, prompt_value);
     if (env->ExceptionCheck()) return;
 
@@ -410,65 +502,55 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     }
     prompt_tokens.resize(static_cast<size_t>(tokenized));
 
-    const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(state->context));
-    const int32_t room = n_ctx - static_cast<int32_t>(prompt_tokens.size());
+    const int32_t room = static_cast<int32_t>(state->context_limit) - static_cast<int32_t>(prompt_tokens.size());
     if (prompt_tokens.empty() || room <= 0) {
         throw_java(env, "Запрос слишком длинный для контекста модели. Начни новый чат.");
         return;
     }
     const int32_t limit = max_tokens > 0 ? std::min<int32_t>(max_tokens, room) : room;
 
-    llama_batch_ext * batch = llama_batch_ext_init(state->context);
-    if (batch == nullptr) {
-        throw_java(env, "Не удалось создать batch для llama.cpp.");
-        return;
-    }
-
-    auto sampler_params = llama_sampler_chain_default_params();
-    llama_sampler * sampler = llama_sampler_chain_init(sampler_params);
-    if (sampler == nullptr) {
-        llama_batch_ext_free(batch);
-        throw_java(env, "Не удалось создать sampler llama.cpp.");
-        return;
-    }
-    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(
-        llama_vocab_n_tokens(state->vocab), 64, 1.08f, 0.0f, 0.0f));
-    llama_sampler_chain_add(sampler, llama_sampler_init_temp(std::max(0.0f, temperature)));
-    llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-
     // Prefix cache: the gateway sends the whole chat every turn, but everything up
     // to the last answer is already in the KV cache. Keep the common prefix and
     // decode only the new tail. Recurrent/hybrid memories cannot drop a partial
     // sequence; then llama_memory_seq_rm refuses and the cache is rebuilt.
-    llama_memory_t memory = llama_get_memory(state->context);
     size_t keep = 0;
     const size_t max_keep = prompt_tokens.size() - 1; // at least one token is decoded for fresh logits
     while (keep < state->cached.size() && keep < max_keep && state->cached[keep] == prompt_tokens[keep]) ++keep;
-    if (keep == 0 || !llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(keep), -1)) {
-        llama_memory_clear(memory, false);
+    if (state->context == nullptr || keep == 0 ||
+        !llama_memory_seq_rm(llama_get_memory(state->context), 0, static_cast<llama_pos>(keep), -1)) {
+        clear_cache(*state);
         keep = 0;
     }
-    state->cached.assign(prompt_tokens.begin(), prompt_tokens.begin() + static_cast<long>(keep));
+    state->cached.resize(keep);
 
-    // Long prompts are decoded in n_batch-sized slices.
-    const uint32_t n_batch = llama_n_batch(state->context);
-    bool prompt_ok = true;
-    for (size_t offset = keep; offset < prompt_tokens.size() && prompt_ok; offset += n_batch) {
-        const int32_t count = static_cast<int32_t>(std::min<size_t>(n_batch, prompt_tokens.size() - offset));
-        prompt_ok = set_batch(batch, prompt_tokens.data() + offset, count, static_cast<llama_pos>(offset)) &&
-            llama_process(state->context, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
-        if (prompt_ok) state->cached.insert(state->cached.end(), prompt_tokens.begin() + static_cast<long>(offset),
-                                            prompt_tokens.begin() + static_cast<long>(offset) + count);
-        if (stop_requested()) break;
-    }
-    if (!prompt_ok || stop_requested()) {
-        llama_memory_clear(memory, false);
-        state->cached.clear();
-        llama_sampler_free(sampler);
-        llama_batch_ext_free(batch);
-        if (!prompt_ok) throw_java(env, "llama.cpp завершил ошибкой обработку входного запроса.");
+    BatchPtr batch(nullptr, llama_batch_ext_free);
+    const DecodeStatus allocation = ensure_context(*state, static_cast<uint32_t>(prompt_tokens.size()) + 1, batch);
+    if (allocation != DecodeStatus::ready) {
+        clear_cache(*state);
+        if (allocation == DecodeStatus::failed) {
+            throw_java(env, "llama.cpp не смог выделить память для контекста запроса.");
+        }
         return;
     }
+    const DecodeStatus prompt_status = decode_tokens(*state, batch.get(), prompt_tokens.data() + keep,
+        prompt_tokens.size() - keep, static_cast<llama_pos>(keep));
+    if (prompt_status != DecodeStatus::ready) {
+        clear_cache(*state);
+        if (prompt_status == DecodeStatus::failed) throw_java(env, "llama.cpp завершил ошибкой обработку входного запроса.");
+        return;
+    }
+    state->cached = prompt_tokens;
+
+    auto sampler_params = llama_sampler_chain_default_params();
+    SamplerPtr sampler(llama_sampler_chain_init(sampler_params), llama_sampler_free);
+    if (!sampler) {
+        throw_java(env, "Не удалось создать sampler llama.cpp.");
+        return;
+    }
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(
+        llama_vocab_n_tokens(state->vocab), 64, 1.08f, 0.0f, 0.0f));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(std::max(0.0f, temperature)));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string pending;
     bool keep_going = true;
@@ -487,8 +569,16 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     };
 
     llama_pos position = static_cast<llama_pos>(prompt_tokens.size());
-    for (int step = 0; step < limit && keep_going && !stop_requested(); ++step) {
-        const llama_token token = llama_sampler_sample(sampler, state->context, -1);
+    for (int step = 0; step < limit && keep_going && !stop_requested(*state); ++step) {
+        const DecodeStatus capacity = ensure_context(*state, static_cast<uint32_t>(position) + 1, batch);
+        if (capacity != DecodeStatus::ready) {
+            clear_cache(*state);
+            if (capacity == DecodeStatus::failed) {
+                throw_java(env, "llama.cpp не смог расширить контекст во время ответа.");
+            }
+            break;
+        }
+        const llama_token token = llama_sampler_sample(sampler.get(), state->context, -1);
         if (llama_vocab_is_eog(state->vocab, token)) break;
 
         char small_buffer[256];
@@ -503,22 +593,29 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
             pending.append(small_buffer, static_cast<size_t>(bytes));
         }
         emit(false);
-        if (!keep_going) break;
+        if (!keep_going || stop_requested(*state)) break;
 
-        if (!set_batch(batch, &token, 1, position) ||
-            llama_process(state->context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
-            LOGE("llama_process failed while decoding");
-            llama_memory_clear(memory, false);
-            state->cached.clear();
+        const DecodeStatus decoded = decode_tokens(*state, batch.get(), &token, 1, position);
+        if (decoded != DecodeStatus::ready) {
+            clear_cache(*state);
+            if (decoded == DecodeStatus::failed) {
+                LOGE("llama_process failed while decoding");
+                throw_java(env, "llama.cpp завершил ошибкой генерацию ответа.");
+            }
             break;
         }
         state->cached.push_back(token);
         ++position;
     }
-    if (keep_going && !env->ExceptionCheck()) emit(true);
+    if (keep_going && !stop_requested(*state) && !env->ExceptionCheck()) emit(true);
+}
 
-    llama_sampler_free(sampler);
-    llama_batch_ext_free(batch);
+// Registry-only lifecycle diagnostic: never waits for a generation's shared lock.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeIsRegistered(
+    JNIEnv *, jobject, jlong handle
+) {
+    return find_state(handle) != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
 // Asks a running generation to stop at the next token. Safe with any id, at any time.

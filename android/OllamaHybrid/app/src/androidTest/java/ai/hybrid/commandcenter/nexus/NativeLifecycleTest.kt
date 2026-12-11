@@ -59,7 +59,7 @@ class NativeLifecycleTest {
     }
 
     private fun open(): Long =
-        NativeLlamaBridge.nativeCreate(model.path.toByteArray(Charsets.UTF_8), 512, 2)
+        NativeLlamaBridge.nativeCreate(model.path.toByteArray(Charsets.UTF_8), 0, 2)
             .also { assertNotEquals("the engine did not open", 0L, it) }
 
     private fun generate(handle: Long, maxTokens: Int, onPiece: (String) -> Boolean = { true }): String {

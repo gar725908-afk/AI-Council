@@ -10,6 +10,20 @@ OUT=build/emulator-smoke
 MODEL="${NEXUS_OLLAMA_MODEL:-qwen2.5:0.5b}"
 mkdir -p "$OUT/shots"
 
+collect_diagnostics() {
+  timeout 20 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
+  timeout 20 adb shell dumpsys activity exit-info "$PKG" > "$OUT/process-exits.txt" 2>/dev/null || true
+  grep -E "FATAL EXCEPTION|Fatal signal|>>> $PKG <<<|lowmemorykiller.*$PKG|JNI DETECTED ERROR" -A 25 "$OUT/logcat.txt" > "$OUT/crashes.txt" || true
+  grep -E "JNI DETECTED ERROR|Late-enabling -Xcheck:jni" "$OUT/logcat.txt" | head -20 > "$OUT/checkjni.txt" || true
+}
+trap collect_diagnostics EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+instrumentation_ok() {
+  [ "$2" -eq 0 ] && grep -q '^OK (' "$1" && ! grep -q 'FAILURES!!!\|Process crashed' "$1"
+}
+
 adb wait-for-device
 # software-rendered CI emulators often show "Pixel Launcher isn't responding";
 # hide system error dialogs so they do not cover the app in screenshots
@@ -23,7 +37,7 @@ echo "== autonomous local shell and streamed UserService output"
 timeout 120 adb shell am instrument -w -e class "$PKG.androidbridge.NexusShellE2ETest" \
   "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/shell-tools.txt"
 SHELL_EXIT=${PIPESTATUS[0]}
-if [ "$SHELL_EXIT" -ne 0 ] || grep -q 'FAILURES!!!' "$OUT/shell-tools.txt" || ! grep -q '^OK (' "$OUT/shell-tools.txt"; then
+if ! instrumentation_ok "$OUT/shell-tools.txt" "$SHELL_EXIT"; then
   echo "Shell integration failed — see shell-tools.txt"
   exit 1
 fi
@@ -34,12 +48,26 @@ mkdir -p /tmp/nexus-found
 fetch() {
   curl -fsSL --retry 3 -o "/tmp/nexus-found/$2" "$1" && adb push "/tmp/nexus-found/$2" "/sdcard/Download/$2" >/dev/null
 }
-if fetch "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf" Qwen3.5-0.8B-Q4_K_M.gguf &&
-   fetch "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/e7647be17ae1108f2f605ed061ca0608b171afff/gemma-3-270m-it-Q8_0.gguf" gemma-3-270m-it-Q8_0.gguf; then
+if ! fetch "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/e7647be17ae1108f2f605ed061ca0608b171afff/gemma-3-270m-it-Q8_0.gguf" gemma-3-270m-it-Q8_0.gguf; then
+  echo "Required native context test model could not be downloaded"
+  exit 1
+fi
+if fetch "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf" Qwen3.5-0.8B-Q4_K_M.gguf; then
   FOUND=true
 fi
+
 # «Доступ ко всем файлам», as the owner would allow it in Settings
 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
+echo "== demand-grown native model context"
+timeout 300 adb shell am instrument -w -e class "$PKG.nexus.NativeContextE2ETest" \
+  -e model /sdcard/Download/gemma-3-270m-it-Q8_0.gguf -e nativeContextRequired true \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/native-context.txt"
+CONTEXT_EXIT=${PIPESTATUS[0]}
+if ! instrumentation_ok "$OUT/native-context.txt" "$CONTEXT_EXIT"; then
+  echo "Native context test failed — see native-context.txt and logcat.txt"
+  exit 1
+fi
+adb logcat -d -s NexusContext:I NexusLlama:I '*:S' > "$OUT/native-context-logcat.txt" || true
 echo "== Russian offline voice and selected-folder tools on Android"
 adb shell cmd connectivity airplane-mode enable
 timeout 300 adb shell am instrument -w -e voiceDocuments true -e class "$PKG.androidbridge.NexusVoiceDocumentE2ETest" \
@@ -54,9 +82,14 @@ fi
 adb shell ls -la /sdcard/Download | tee "$OUT/download-dir.txt"
 adb logcat -c || true
 
-echo "== bounded agent tool runtime on Android emulator"
+echo "== shared agent tool runtime on Android emulator"
 adb shell am instrument -w -e class "$PKG.androidbridge.NexusAgentToolRuntimeE2ETest" \
   "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/agent-runtime.txt"
+AGENT_EXIT=${PIPESTATUS[0]}
+if ! instrumentation_ok "$OUT/agent-runtime.txt" "$AGENT_EXIT"; then
+  echo "Agent tool runtime failed — see agent-runtime.txt and logcat.txt"
+  exit 1
+fi
 
 echo "== instrumentation"
 adb shell am instrument -w \
@@ -67,6 +100,11 @@ adb shell am instrument -w \
   -e gemma "${NEXUS_GEMMA:-false}" \
   -e found "$FOUND" \
   "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/instrument.txt"
+INSTRUMENT_EXIT=${PIPESTATUS[0]}
+if ! instrumentation_ok "$OUT/instrument.txt" "$INSTRUMENT_EXIT"; then
+  echo "Owner journey failed — see instrument.txt and logcat.txt"
+  exit 1
+fi
 
 echo "== local on-device inference with Android network disabled"
 adb shell cmd connectivity airplane-mode enable
@@ -82,19 +120,20 @@ adb shell am instrument -w -e offline true -e class "$PKG.NexusSmokeTest#f_offli
 OFFLINE_EXIT=$?
 cat "$OUT/offline-instrument.txt"
 adb shell cmd connectivity airplane-mode disable || true
-if [ "$OFFLINE_EXIT" -ne 0 ] || grep -q "FAILURES!!!" "$OUT/offline-instrument.txt"; then
+if ! instrumentation_ok "$OUT/offline-instrument.txt" "$OFFLINE_EXIT"; then
   echo "Local on-device inference failed with network disabled — see offline-instrument.txt"
   exit 1
 fi
 
 echo "== llama.cpp engine lifecycle: load / answer / cancel / free (debuggable app: CheckJNI is on)"
-if [ "$FOUND" = true ]; then
-  timeout 1500 adb shell am instrument -w -e class "$PKG.nexus.NativeLifecycleTest" \
-    -e model /sdcard/Download/gemma-3-270m-it-Q8_0.gguf \
-    "$PKG.test/androidx.test.runner.AndroidJUnitRunner" > "$OUT/native-lifecycle.txt" 2>&1
-  cat "$OUT/native-lifecycle.txt"
-else
-  echo "skipped: the test model could not be downloaded" > "$OUT/native-lifecycle.txt"
+timeout 1500 adb shell am instrument -w -e class "$PKG.nexus.NativeLifecycleTest" \
+  -e model /sdcard/Download/gemma-3-270m-it-Q8_0.gguf \
+  "$PKG.test/androidx.test.runner.AndroidJUnitRunner" > "$OUT/native-lifecycle.txt" 2>&1
+NATIVE_EXIT=$?
+cat "$OUT/native-lifecycle.txt"
+if ! instrumentation_ok "$OUT/native-lifecycle.txt" "$NATIVE_EXIT"; then
+  echo "Native lifecycle failed — see native-lifecycle.txt and logcat.txt"
+  exit 1
 fi
 
 echo "== NEXUS Mesh: this emulator + a second node on the CI host"
@@ -155,22 +194,7 @@ adb exec-out screencap -p > "$OUT/shots/21_live_home.png" || true
 adb shell screenrecord --time-limit 12 --bit-rate 6000000 /sdcard/nexus-live.mp4 || true
 adb pull /sdcard/nexus-live.mp4 "$OUT/nexus-live.mp4" >/dev/null 2>&1 || true
 
-adb logcat -d > "$OUT/logcat.txt" || true
-grep -E "FATAL EXCEPTION" -A 25 "$OUT/logcat.txt" > "$OUT/crashes.txt" || true
-grep -E "JNI DETECTED ERROR|Late-enabling -Xcheck:jni" "$OUT/logcat.txt" | head -20 > "$OUT/checkjni.txt" || true
-
-if grep -q "FAILURES!!!" "$OUT/agent-runtime.txt" || ! grep -q "^OK (" "$OUT/agent-runtime.txt"; then
-  echo "Agent tool runtime emulator journey failed — see agent-runtime.txt and logcat.txt"
-  exit 1
-fi
-if grep -q "FAILURES!!!" "$OUT/instrument.txt" || ! grep -q "^OK (" "$OUT/instrument.txt"; then
-  echo "Instrumentation failed — see instrument.txt and logcat.txt"
-  exit 1
-fi
-if [ "$FOUND" = true ] && { grep -q "FAILURES!!!" "$OUT/native-lifecycle.txt" || ! grep -q "^OK (" "$OUT/native-lifecycle.txt"; }; then
-  echo "llama.cpp engine lifecycle failed — see native-lifecycle.txt and logcat.txt"
-  exit 1
-fi
+collect_diagnostics
 if grep -q "FAILURES!!!" "$OUT/mesh-instrument.txt" || ! grep -q "^OK (" "$OUT/mesh-instrument.txt" || grep -q "HOST PEER FAILED" "$OUT/mesh-host.txt"; then
   echo "NEXUS Mesh journey failed — see mesh-instrument.txt, mesh-host.txt and mesh-result.txt"
   exit 1
@@ -179,7 +203,7 @@ if grep -q "JNI DETECTED ERROR" "$OUT/checkjni.txt"; then
   echo "CheckJNI caught a JNI misuse — see checkjni.txt and logcat.txt"
   exit 1
 fi
-if grep -q "Process: $PKG" "$OUT/crashes.txt"; then
+if grep -Fq -e "Process: $PKG" -e ">>> $PKG <<<" -e "Kill '$PKG'" "$OUT/crashes.txt"; then
   echo "The app crashed during the live launch — see crashes.txt"
   exit 1
 fi

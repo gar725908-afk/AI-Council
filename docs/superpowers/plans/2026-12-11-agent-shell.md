@@ -58,3 +58,11 @@
 - Termux uses its official API instead of a private process supervisor. Cancellation reports execution-unknown; it never claims remote termination. This keeps optional integration compatible with normal Termux installations.
 - Legacy unit tests still expected removed command-length, endpoint, settings-key and branch-name policies. Update their contracts to the owner's already requested behavior and continue testing actual API results and malformed input.
 - A live Qwen3 1.7B check exposed a malformed closing tag on an otherwise correct root call. Two new regression tests reproduced the early termination. The loop now returns format errors to the model for correction, keeps completed actions and propagates cancellation. The same live model corrected the root call with the final feedback. A follow-up review found no material issues.
+
+## CI regressions found during final verification
+
+- Android shell, voice-document and shared-runtime tests passed on the emulator. Later inference tests reported process termination. The previous complete logcat proves Android lowmemorykiller killed Nexus at roughly 2.9 GB RSS plus swap; the native bridge eagerly reserved the model's full metadata context even for short input.
+- [ ] Allocate native context on demand and grow for input and generation without an artificial final context/token cap; verify cache, sampling and cancellation. Implementation, host policy test and Android-test compilation passed; mandatory native Android suite awaits the final CI run.
+- [x] Fix the independently observed Mesh shutdown race in ConcurrentHashMap values iteration; retain concurrent-confirmation coverage. Also reproduce and fix the independent confirmation/ready-state race; all 25 MeshNodeTest checks passed in the full Gradle run.
+- [x] Make CI collect logcat/process-exit diagnostics on early exit/cancellation and reject instrumentation crashes even when adb exits zero. Four checks use actual saved success/crash/failure reports.
+- [ ] Rebuild and verify the resulting APK and publish the final source and test evidence. Local build, Android-test compilation and 532 unit tests passed (499 passed, 33 skipped); APK signature, 16 KB alignment, all offline assets and updated JNI verified.

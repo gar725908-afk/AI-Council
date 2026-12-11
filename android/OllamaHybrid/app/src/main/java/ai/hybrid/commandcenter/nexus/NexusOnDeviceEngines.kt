@@ -392,7 +392,11 @@ internal object NativeLlamaBridge {
 
     private external fun nativeInitBackends(libDir: String): String
 
-    /** [modelPath] is UTF-8 bytes, so any file name reaches fopen intact. */
+    /**
+     * [modelPath] is UTF-8 bytes, so any file name reaches fopen intact.
+     * A nonpositive [contextSize] makes the full GGUF window available, allocating
+     * its KV cache incrementally as prompts and generated answers grow.
+     */
     external fun nativeCreate(modelPath: ByteArray, contextSize: Int, threads: Int): Long
     external fun nativeCreateFromFd(fd: Int, contextSize: Int, threads: Int): Long
     external fun nativeMetadata(handle: Long, key: String): ByteArray?
@@ -400,6 +404,8 @@ internal object NativeLlamaBridge {
     external fun nativeFormatChat(handle: Long, roles: Array<ByteArray>, contents: Array<ByteArray>): ByteArray?
     /** A nonpositive maxTokens lets the model use the available context for the response. */
     external fun nativeGenerate(handle: Long, prompt: ByteArray, maxTokens: Int, temperature: Float, sink: LlamaTokenSink)
+    /** Registry-only lifecycle check; does not wait for an in-flight generation. */
+    external fun nativeIsRegistered(handle: Long): Boolean
     external fun nativeCancel(handle: Long)
     external fun nativeDestroy(handle: Long)
 
