@@ -73,9 +73,6 @@ class NexusApkInstaller(
                 )) { "GitHub перенаправил загрузку на недоверенный адрес." }
 
                 val body = response.body ?: throw IOException("GitHub вернул пустой APK.")
-                val declaredLength = body.contentLength()
-                require(declaredLength <= MAX_APK_BYTES) { "APK превышает лимит 500 МиБ." }
-
                 val digest = MessageDigest.getInstance("SHA-256")
                 var total = 0L
                 body.byteStream().use { input ->
@@ -85,7 +82,6 @@ class NexusApkInstaller(
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            require(total <= MAX_APK_BYTES) { "APK превышает лимит 500 МиБ." }
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }
@@ -170,7 +166,4 @@ class NexusApkInstaller(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private companion object {
-        const val MAX_APK_BYTES = 500L * 1024L * 1024L
-    }
 }

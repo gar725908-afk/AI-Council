@@ -62,6 +62,9 @@ AddressSanitizer только для CI — `-Pnexus.asan=true` (x86_64, в те
 ## Сохранность проекта
 
 - Основная ветка проекта — `nexus/local-android-experiment`.
+- Офлайн-голос Алины использует [Supertonic 3](https://huggingface.co/Supertone/supertonic-3).
+  На модель распространяются условия [Open RAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE).
+  Копия лицензии входит в APK.
 - Desktop Python/PySide6 AI-Council не изменяется.
 - Исторические namespace и applicationId не переименовываются автоматически.
 - APK не коммитится в исходники и не публикуется до сборки, установки и QA.

@@ -64,6 +64,7 @@ internal class BundledVoice(
                         ))
                     }
                     if (request != generation.get()) break
+                    check(audio.samples.isNotEmpty()) { "Speech engine returned no audio" }
                     val file = File.createTempFile("nexus-voice-", ".wav", context.cacheDir)
                     try {
                         check(audio.save(file.absolutePath)) { "Could not save synthesized speech" }
@@ -171,7 +172,11 @@ internal class BundledVoice(
 
     fun shutdown() {
         stop()
-        worker.execute { model?.release(); model = null }
+        worker.execute {
+            model?.release()
+            model = null
+            loadedAgent = null
+        }
         worker.shutdown()
     }
 }

@@ -27,8 +27,9 @@ val nexusAsan = providers.gradleProperty("nexus.asan").orNull == "true"
 val voiceLibrary = layout.buildDirectory.file("nexus-voice/sherpa-onnx.aar")
 val voiceAssets = layout.buildDirectory.dir("generated/nexusVoiceAssets")
 val prepareOfflineVoice by tasks.registering {
-    val engineUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"
-    val engineSha = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
+    // This release supports Russian Supertonic 3 and still phonemizes Piper voices.
+    val engineUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar"
+    val engineSha = "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471"
     val dmitriUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ru_RU-dmitri-medium.tar.bz2"
     val dmitriSha = "c86d0803737de13d441923ff3b3f309482fab8d7af3ec85949942809eb9a3660"
     val alinaUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
