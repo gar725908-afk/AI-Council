@@ -293,7 +293,7 @@ class FoundModelsTest {
         GgufFixture.sparseFile(File(root, "Download/broken.gguf"), "nope".toByteArray(), 64L * 1024 * 1024)
 
         val files = LocalModelScanner.findFiles(listOf(root)).map { it.name }.toSet()
-        assertEquals(setOf("my-model.gguf", "Qwen3-0.6B-Q4_0.gguf", "mmproj.gguf", "broken.gguf"), files)
+        assertEquals(setOf("my-model.gguf", "Qwen3-0.6B-Q4_0.gguf", "mmproj.gguf", "broken.gguf", "tiny.gguf", "secret.gguf"), files)
 
         val inspected = LocalModelScanner.findFiles(listOf(root)).mapNotNull { LocalModelScanner.inspect(it) }.associateBy { it.fileName }
         assertEquals("qwen3-0.6b", inspected.getValue("Qwen3-0.6B-Q4_0.gguf").catalogMatch?.id)

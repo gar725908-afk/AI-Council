@@ -1,6 +1,7 @@
 package ai.hybrid.commandcenter.androidbridge
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,7 +35,8 @@ class AgentToolCallProtocolTest {
         assertTrue(prompt.contains("extension.camera.inspect"))
         assertTrue(prompt.contains("Registered extension test tool."))
         assertTrue(prompt.contains("input JSON Schema"))
-        assertTrue(prompt.contains("there is no separate hard-coded model tool list"))
+        registry.removeTools(setOf("extension.camera.inspect"))
+        assertFalse(AgentToolCallProtocol.systemInstruction(registry).contains("extension.camera.inspect"))
     }
 
     @Test

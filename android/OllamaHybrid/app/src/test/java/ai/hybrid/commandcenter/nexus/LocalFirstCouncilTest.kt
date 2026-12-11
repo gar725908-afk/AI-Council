@@ -344,7 +344,7 @@ class LocalFirstCouncilTest {
 
         assertEquals(LocalCouncilExecutionStatus.COMPLETED, result.status)
         assertEquals(2, result.results.size)
-        assertEquals(listOf("First independent task", "Second independent task"), adapter.tasks)
+        assertEquals(listOf("First independent task", "Second independent task"), adapter.tasks.sorted())
     }
 
     private class QueueManager(
@@ -371,7 +371,7 @@ class LocalFirstCouncilTest {
     private class RecordingAdapter(
         override val descriptor: CouncilParticipantDescriptor
     ) : CouncilParticipantAdapter {
-        val tasks = mutableListOf<String>()
+        val tasks = java.util.Collections.synchronizedList(mutableListOf<String>())
 
         override suspend fun execute(
             assignment: CouncilAssignment,
