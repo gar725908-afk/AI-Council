@@ -37,7 +37,7 @@ timeout 300 adb shell am instrument -w -e voiceDocuments true -e class "$PKG.and
   "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/voice-documents.txt"
 VOICE_DOCUMENTS_EXIT=${PIPESTATUS[0]}
 adb shell cmd connectivity airplane-mode disable || true
-if [ "$VOICE_DOCUMENTS_EXIT" -ne 0 ] || ! grep -q '^OK (1 test)' "$OUT/voice-documents.txt"; then
+if [ "$VOICE_DOCUMENTS_EXIT" -ne 0 ] || ! grep -q '^OK (2 tests)' "$OUT/voice-documents.txt"; then
   echo "Voice document test failed — see voice-documents.txt"
   adb logcat -d -t 800 > "$OUT/voice-documents-logcat.txt"
   exit 1

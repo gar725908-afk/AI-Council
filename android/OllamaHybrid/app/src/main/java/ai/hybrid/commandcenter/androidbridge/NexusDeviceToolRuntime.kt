@@ -87,6 +87,7 @@ class NexusDeviceToolRuntime(
         register(SharedStorageTool(readText = false))
         register(SharedStorageTool(readText = true))
         NexusDocumentTool.tools(appContext).forEach { register(it) }
+        register(AndroidShellQueryTool(appContext))
         register(PrivilegedShellTool(appContext))
         register(ReadScreenTool())
         register(TapElementTool())
@@ -185,7 +186,7 @@ class NexusDeviceToolRuntime(
     internal fun registryForChat(onDevice: Boolean): BridgeToolRegistry {
         val tools = registry.all().filter { tool ->
             // The chat runs structured tools. Privileged shell remains outside model proposals.
-            tool.id != "root.shell" && (onDevice || !tool.id.startsWith("documents."))
+            tool.id != "root.shell" && (onDevice || (!tool.id.startsWith("documents.") && tool.id != AndroidShellQueryTool.ID))
         }
         return BridgeToolRegistry().apply { tools.forEach { register(it) } }
     }

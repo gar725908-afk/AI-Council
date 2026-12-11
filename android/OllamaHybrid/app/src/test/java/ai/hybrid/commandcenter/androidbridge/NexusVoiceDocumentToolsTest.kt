@@ -45,6 +45,21 @@ class NexusVoiceDocumentToolsTest {
         }
     }
 
+    @Test
+    fun localModelCanCallAndroidShellForBuiltInQueries() {
+        val runtime = ApplicationProvider.getApplicationContext<NexusApplication>().deviceToolRuntime
+        val local = runtime.registryForChat(onDevice = true)
+        assertNull(runtime.registryForChat(onDevice = false).get("shell.query"))
+        for (command in listOf("pwd", "ls", "id", "df")) {
+            val parsed = AgentToolCallProtocol.parse(call("shell.query", """{"command":"$command"}"""), local)
+            assertTrue("$command must be offered to the local model", parsed is AgentToolParseResult.Call)
+        }
+        val otherInput = listOf("""{"command":"pwd","args":"other"}""", """{"command":"unknown"}""")
+        for (args in otherInput) {
+            assertTrue(AgentToolCallProtocol.parse(call("shell.query", args), local) is AgentToolParseResult.Invalid)
+        }
+    }
+
     private fun call(id: String, args: String) =
         """<nexus_tool_call>{"toolId":"$id","arguments":$args}</nexus_tool_call>"""
 }

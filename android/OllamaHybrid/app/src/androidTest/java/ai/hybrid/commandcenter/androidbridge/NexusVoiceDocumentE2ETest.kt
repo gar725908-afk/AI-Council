@@ -35,6 +35,22 @@ class NexusVoiceDocumentE2ETest {
     private val app = instrumentation.targetContext.applicationContext as NexusApplication
 
     @Test
+    fun localChatShellQueryRunsTheAndroidCommand() = runBlocking {
+        val runtime = app.deviceToolRuntime
+        val request = JSONObject().put("toolId", "shell.query").put("arguments", JSONObject().put("command", "pwd"))
+        val response = "${AgentToolCallProtocol.OPEN}$request${AgentToolCallProtocol.CLOSE}"
+        val history = listOf(ProviderMessage("user", "Покажи рабочую папку консоли."))
+        val resolved = runtime.resolveChatTools(true, response, history, AgentToolOrigin.NEX) { messages ->
+            val result = messages.last().content
+            assertTrue(result, consoleDirectory(app).absolutePath in result)
+            assertTrue(result, "\"status\":\"success\"" in result)
+            "Рабочий каталог получен."
+        }
+        assertEquals(1, resolved.toolCalls)
+        assertEquals("Рабочий каталог получен.", resolved.answer)
+    }
+
+    @Test
     fun russianVoiceRequestMovesRenamesAndDeletesFilesAndFolders() = runBlocking {
         assumeTrue("Uses a disposable Android emulator workspace", InstrumentationRegistry.getArguments().getString("voiceDocuments") == "true")
         val tree = NexusDocumentTree(app)

@@ -2,6 +2,7 @@ package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.androidbridge.BridgeAuditEntry
 import ai.hybrid.commandcenter.androidbridge.PrivilegedProcessRunner
+import ai.hybrid.commandcenter.androidbridge.consoleDirectory
 import ai.hybrid.commandcenter.ui.Cyber
 import ai.hybrid.commandcenter.ui.HudPanel
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,10 +75,7 @@ internal fun DeviceConsole() {
                                     timeoutMillis = 0,
                                     outputLimitChars = Int.MAX_VALUE,
                                     closeInput = true,
-                                    directory = File(app.filesDir, "console").apply {
-                                        if (!isDirectory) mkdirs()
-                                        check(isDirectory) { "Не удалось открыть рабочую папку консоли." }
-                                    }
+                                    directory = consoleDirectory(app)
                                 )
                             }
                             output = buildString {
