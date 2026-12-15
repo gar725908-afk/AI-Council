@@ -59,7 +59,7 @@ fi
 # «Доступ ко всем файлам», as the owner would allow it in Settings
 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow || true
 echo "== demand-grown native model context"
-timeout 300 adb shell am instrument -w -e class "$PKG.nexus.NativeContextE2ETest" \
+timeout 600 adb shell am instrument -w -e class "$PKG.nexus.NativeContextE2ETest" \
   -e model /sdcard/Download/gemma-3-270m-it-Q8_0.gguf -e nativeContextRequired true \
   "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/native-context.txt"
 CONTEXT_EXIT=${PIPESTATUS[0]}

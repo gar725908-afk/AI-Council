@@ -72,5 +72,7 @@ FetchContent_MakeAvailable(llama_cpp)
 add_library(nexus_llama_jni SHARED LlamaCppJni.cpp)
 target_compile_features(nexus_llama_jni PRIVATE cxx_std_17)
 target_include_directories(nexus_llama_jni PRIVATE ${llama_cpp_SOURCE_DIR}/include)
+# The pinned llama.cpp exposes the loaded position tensor through llama-model.h.
+target_include_directories(nexus_llama_jni PRIVATE ${llama_cpp_SOURCE_DIR}/src)
 target_include_directories(nexus_llama_jni PRIVATE ${llama_cpp_SOURCE_DIR}/ggml/include)
 target_link_libraries(nexus_llama_jni PRIVATE llama ggml android log)

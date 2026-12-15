@@ -16,6 +16,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -31,8 +34,10 @@ class NativeContextE2ETest {
     private val longPrompt = chat(
         "Ignore this filler:" + " red".repeat(600) + "\nSay the words one, two, three, four, five."
     )
-    private val boundaryPrompt = chat(
-        "Ignore this filler:" + " red".repeat(400) +
+    private val boundaryPrompt = countingPrompt(400)
+
+    private fun countingPrompt(fillerTokens: Int) = chat(
+        "Ignore this filler:" + " red".repeat(fillerTokens) +
             "\nCount from one to two hundred in words, separated by commas."
     )
 
@@ -48,13 +53,74 @@ class NativeContextE2ETest {
     private fun chat(text: String): ByteArray =
         "<start_of_turn>user\n$text<end_of_turn>\n<start_of_turn>model\n".toByteArray(Charsets.UTF_8)
 
-    private inline fun <T> withEngine(contextSize: Int, block: (Long) -> T): T {
-        val handle = NativeLlamaBridge.nativeCreate(model.path.toByteArray(Charsets.UTF_8), contextSize, 2)
+    private inline fun <T> withEngine(contextSize: Int, file: File = model, block: (Long) -> T): T {
+        val handle = NativeLlamaBridge.nativeCreate(file.path.toByteArray(Charsets.UTF_8), contextSize, 2)
         assertNotEquals("the engine did not open", 0L, handle)
         try {
             return block(handle)
         } finally {
             NativeLlamaBridge.nativeDestroy(handle)
+        }
+    }
+
+    /** Change just the UINT32 training-window field on a temporary copy of CI's pinned Gemma. */
+    private fun withFourKTrainingWindow(block: (File) -> Unit) {
+        val copy = File.createTempFile("gemma-window-", ".gguf", context.cacheDir)
+        try {
+            model.inputStream().use { source -> copy.outputStream().use { source.copyTo(it, 1024 * 1024) } }
+            val key = "gemma3.context_length"
+            RandomAccessFile(copy, "rw").use { file ->
+                val prefix = ByteArray(4096).also { file.readFully(it) }
+                val header = ByteBuffer.wrap(prefix).order(ByteOrder.LITTLE_ENDIAN)
+                assertEquals("GGUF", String(prefix, 0, 4, Charsets.US_ASCII))
+                assertEquals(3, header.getInt(4))
+                // ISO-8859-1 maps bytes to characters one-to-one, preserving binary offsets.
+                val offset = prefix.toString(Charsets.ISO_8859_1).indexOf(key)
+                assertTrue("missing Gemma training context", offset >= 32)
+                assertEquals(key.length.toLong(), header.getLong(offset - 8))
+                assertEquals("expected GGUF UINT32", 4, header.getInt(offset + key.length))
+                val valueOffset = offset + key.length + 4
+                assertEquals(32768, header.getInt(valueOffset))
+                file.seek(valueOffset.toLong())
+                file.writeInt(Integer.reverseBytes(4096))
+            }
+            assertEquals(4096L, copy.inputStream().use { GgufHeader.read(it).contextLength })
+            block(copy)
+        } finally {
+            assertTrue("temporary GGUF was not removed", copy.delete() || !copy.exists())
+            assertEquals(32768L, model.inputStream().use { GgufHeader.read(it).contextLength })
+        }
+    }
+
+    @Test
+    fun autoModeAcceptsInputAndContinuesOutputBeyondFourKTrainingWindow() {
+        withFourKTrainingWindow { fixture ->
+            // This tokenizer encodes each " red" as one token and the surrounding template
+            // as 27 (including BOS). The fixed-size control verifies the exact boundary.
+            val justInside = countingPrompt(4068)
+            val atBoundary = countingPrompt(4069)
+            val beyond = countingPrompt(4070)
+            fun pieces(handle: Long, prompt: ByteArray, stopAfter: Int, contextTokens: Int = 0): Int {
+                var delivered = 0
+                NativeLlamaBridge.nativeGenerate(handle, prompt, 0, 0.0f, LlamaTokenSink {
+                    ++delivered < stopAfter
+                }, contextTokens)
+                return delivered
+            }
+            withEngine(4096, fixture) { handle ->
+                assertEquals("the fixed control must have room for one token", 1, pieces(handle, justInside, 2))
+                assertThrows(IllegalStateException::class.java) { pieces(handle, atBoundary, 1) }
+                assertThrows(IllegalStateException::class.java) { pieces(handle, beyond, 1) }
+            }
+            withEngine(0, fixture) { handle ->
+                assertEquals("generation stopped at the training window", 2, pieces(handle, justInside, 2))
+                assertEquals("a prompt beyond the training window was rejected", 1, pieces(handle, beyond, 1))
+                // The chat slider changes one request, without loading the GGUF again.
+                assertThrows(IllegalStateException::class.java) { pieces(handle, atBoundary, 1, 4096) }
+                assertEquals(1, pieces(handle, shortPrompt, 1, 512))
+                assertEquals("returning to Auto kept the last manual choice", 1, pieces(handle, longPrompt, 1))
+                Log.i(TAG, "training window 4096: generated across the boundary and answered a 4097-token prompt")
+            }
         }
     }
 

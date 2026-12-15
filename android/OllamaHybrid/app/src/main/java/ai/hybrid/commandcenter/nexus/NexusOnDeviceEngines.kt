@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
  */
 /** Engines that can load their model ahead of the first question. */
 interface Prewarmable {
-    suspend fun prewarm()
+    suspend fun prewarm(contextTokens: Int = 0)
 }
 
 class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
@@ -47,6 +47,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     @Volatile private var engine: Engine? = null
     @Volatile private var conversation: Conversation? = null
     @Volatile private var loadedPath: String? = null
+    private var loadedContextTokens = 0
     private val closed = AtomicBoolean(false)
     private val generation = AtomicLong(0)
 
@@ -69,7 +70,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                             "Активная модель работает через другой движок. Переподключи ядро."
                         }
                         check(record.location != ModelLocation.EXTERNAL_URI) { "LiteRT-LM нужен файл, а не ссылка." }
-                        ensureEngine(record)
+                        ensureEngine(record, request.contextTokens)
                         // Each gateway request carries complete chat history. Recreate the conversation
                         // when the history changes so old model state cannot leak between AI Studio turns.
                         replaceConversation(request)
@@ -97,20 +98,20 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         }
     }
 
-    override suspend fun prewarm() {
+    override suspend fun prewarm(contextTokens: Int) {
         withContext(dispatcher) {
             lifecycle.withLock {
                 if (closed.get()) return@withLock
                 val record = storage.activeModel() ?: return@withLock
                 if (record.runtime != ModelRuntimeKind.LITERT_LM || record.location == ModelLocation.EXTERNAL_URI) return@withLock
-                ensureEngine(record)
+                ensureEngine(record, contextTokens)
             }
         }
     }
 
-    private fun ensureEngine(record: InstalledNexusModel) {
+    private fun ensureEngine(record: InstalledNexusModel, contextTokens: Int) {
         val modelPath = record.path
-        if (engine != null && loadedPath == modelPath) return
+        if (engine != null && loadedPath == modelPath && loadedContextTokens == contextTokens) return
         storage.verifyIntegrity(record)
         releaseOwnedObjects()
         check(File(modelPath).isFile) { "Файл активной LiteRT-LM модели не найден." }
@@ -119,6 +120,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                 EngineConfig(
                     modelPath = modelPath,
                     backend = Backend.GPU(),
+                    maxNumTokens = contextTokens.takeIf { it > 0 },
                     cacheDir = appContext.cacheDir.absolutePath
                 )
             ).also { it.initialize() }
@@ -127,12 +129,14 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                 EngineConfig(
                     modelPath = modelPath,
                     backend = Backend.CPU(),
+                    maxNumTokens = contextTokens.takeIf { it > 0 },
                     cacheDir = appContext.cacheDir.absolutePath
                 )
             ).also { it.initialize() }
         }
         engine = candidate
         loadedPath = modelPath
+        loadedContextTokens = contextTokens
     }
 
     private fun replaceConversation(request: CompletionRequest) {
@@ -233,7 +237,8 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                             if (generation.get() != requestGeneration) return false
                             return channel.trySendBlocking(String(value, Charsets.UTF_8)).isSuccess
                         }
-                    }
+                    },
+                    contextTokens = request.contextTokens
                 )
                 close()
             } catch (error: Throwable) {
@@ -268,7 +273,7 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     }
 
     /** Maps the model before the first question so the owner does not wait for loading. */
-    override suspend fun prewarm() {
+    override suspend fun prewarm(contextTokens: Int) {
         if (storage.activeModel()?.runtime == ModelRuntimeKind.LLAMA_CPP) getOrCreateHandle()
     }
 
@@ -308,11 +313,11 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                 val threads = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
                 val created = if (verified.location == ModelLocation.EXTERNAL_URI) {
                     storage.openReadDescriptor(verified).use { descriptor ->
-                        NativeLlamaBridge.nativeCreateFromFd(descriptor.fd, CONTEXT_SIZE, threads)
+                        NativeLlamaBridge.nativeCreateFromFd(descriptor.fd, 0, threads)
                     }
                 } else {
                     check(File(verified.path).isFile) { "Файл GGUF-модели не найден." }
-                    NativeLlamaBridge.nativeCreate(verified.path.toByteArray(Charsets.UTF_8), CONTEXT_SIZE, threads)
+                    NativeLlamaBridge.nativeCreate(verified.path.toByteArray(Charsets.UTF_8), 0, threads)
                 }
                 check(created != 0L) { "llama.cpp не смог открыть GGUF-модель." }
                 if (closed.get()) {
@@ -366,9 +371,6 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         }.onFailure { cleanupExecutor.shutdown() }
     }
 
-    private companion object {
-        const val CONTEXT_SIZE = 0
-    }
 }
 
 /** Which llama.cpp CPU build this phone uses, e.g. «CPU: NEON ARM_FMA FP16_VA DOTPROD»; null if the engine cannot load. */
@@ -394,16 +396,19 @@ internal object NativeLlamaBridge {
 
     /**
      * [modelPath] is UTF-8 bytes, so any file name reaches fopen intact.
-     * A nonpositive [contextSize] makes the full GGUF window available, allocating
-     * its KV cache incrementally as prompts and generated answers grow.
+     * Zero opens an engine that grows on demand, independent of the GGUF training window.
+     * A chat selects its own context at generation time, keeping the model weights loaded.
      */
     external fun nativeCreate(modelPath: ByteArray, contextSize: Int, threads: Int): Long
     external fun nativeCreateFromFd(fd: Int, contextSize: Int, threads: Int): Long
     external fun nativeMetadata(handle: Long, key: String): ByteArray?
     external fun nativeChatTemplate(handle: Long): ByteArray?
     external fun nativeFormatChat(handle: Long, roles: Array<ByteArray>, contents: Array<ByteArray>): ByteArray?
-    /** A nonpositive maxTokens lets the model use the available context for the response. */
-    external fun nativeGenerate(handle: Long, prompt: ByteArray, maxTokens: Int, temperature: Float, sink: LlamaTokenSink)
+    /** Zero for maxTokens and contextTokens lets the answer grow until EOS or cancellation. */
+    external fun nativeGenerate(
+        handle: Long, prompt: ByteArray, maxTokens: Int, temperature: Float, sink: LlamaTokenSink,
+        contextTokens: Int = 0
+    )
     /** Registry-only lifecycle check; does not wait for an in-flight generation. */
     external fun nativeIsRegistered(handle: Long): Boolean
     external fun nativeCancel(handle: Long)

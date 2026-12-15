@@ -62,6 +62,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
     context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION
 ) {
     private val contentCipher = MissionDataCipher()
+    private val chatContexts = ChatContextStore(context)
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
@@ -207,6 +208,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
         } finally {
             db.endTransaction()
         }
+        chatContexts.clear()
     }
 
     /** User-initiated wipe of the tool audit trail. */

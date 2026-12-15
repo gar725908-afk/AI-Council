@@ -4,6 +4,7 @@ import ai.hybrid.commandcenter.androidbridge.AgentToolCallProtocol
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
 import ai.hybrid.commandcenter.nexus.AndroidCredentialVault
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
+import ai.hybrid.commandcenter.nexus.ChatContextStore
 import ai.hybrid.commandcenter.nexus.ChatMessageRecord
 import ai.hybrid.commandcenter.nexus.CompletionRequest
 import ai.hybrid.commandcenter.nexus.CouncilAgentEvent
@@ -124,6 +125,28 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
     var activeOnDeviceModel by mutableStateOf<InstalledNexusModel?>(null); private set
 
     // ---- conversation ----
+    private val chatContexts = ChatContextStore(appContext)
+    var contextTokens by mutableStateOf(0); private set
+    val supportsChatContext: Boolean get() = providerKind.isLocalChatProvider()
+    val isGgufContext: Boolean get() = providerKind == ProviderKind.ON_DEVICE_LLAMA_CPP
+    val contextEngineLabel: String get() = when (providerKind) {
+        ProviderKind.ON_DEVICE_LLAMA_CPP -> "GGUF"
+        ProviderKind.ON_DEVICE_LITERT -> "LiteRT-LM"
+        ProviderKind.OLLAMA -> "Ollama"
+        else -> providerKind.displayName
+    }
+
+    fun setChatContextTokens(value: Int) {
+        val id = conversationId ?: return
+        chatContexts.save(id, value)
+        contextTokens = value
+    }
+
+    private fun selectConversation(id: String) {
+        conversationId = id
+        contextTokens = chatContexts.read(id)
+    }
+
     var conversationId by mutableStateOf<String?>(null); private set
     var messages by mutableStateOf(emptyList<ChatMessageRecord>()); private set
     var streamingAnswer by mutableStateOf(""); private set
@@ -229,7 +252,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 val id = journal.getLatestConversationId() ?: journal.createConversation()
                 id to journal.getChatMessages(id, Int.MAX_VALUE)
             }
-            conversationId = initial.first
+            selectConversation(initial.first)
             messages = initial.second
             recentMissions = withContext(Dispatchers.IO) { journal.getRecentMissions(8) }
         }.onFailure { status = "Журнал чатов недоступен: " + (it.message ?: it::class.java.simpleName) }
@@ -248,7 +271,9 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         val kind = providerKind
         scope.launch(Dispatchers.IO) {
             delay(1_200)
-            runCatching { (engineRegistry.gateway(kind) as? ai.hybrid.commandcenter.nexus.Prewarmable)?.prewarm() }
+            if (kind == providerKind && !isRunning) {
+                runCatching { (engineRegistry.gateway(kind) as? ai.hybrid.commandcenter.nexus.Prewarmable)?.prewarm(contextTokens) }
+            }
         }
     }
 
@@ -383,7 +408,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         if (isRunning) return
         scope.launch {
             val id = withContext(Dispatchers.IO) { journal.createConversation() }
-            conversationId = id
+            selectConversation(id)
             messages = emptyList()
             streamingAnswer = ""
             lastRunFailed = false
@@ -396,7 +421,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         if (isRunning) return
         scope.launch {
             val loaded = withContext(Dispatchers.IO) { journal.getChatMessages(id, Int.MAX_VALUE) }
-            conversationId = id
+            selectConversation(id)
             messages = loaded
             streamingAnswer = ""
             lastRunFailed = false
@@ -502,6 +527,8 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         val runOnDevice = usesOnDeviceModel
         val runEndpoint = endpoint
         val runModel = model
+        // All steps in one turn, including voice and tool follow-ups, share the setting.
+        val runContextTokens = if (supportsChatContext) contextTokens else 0
         activeRun = scope.launch {
             isRunning = true
             streamVisible = true
@@ -536,7 +563,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                     if (appendUser) journal.appendChatMessage(chatId, "user", submittedPrompt)
                     chatId to journal.getChatMessages(chatId, Int.MAX_VALUE)
                 }
-                conversationId = chatState.first
+                if (conversationId != chatState.first) selectConversation(chatState.first)
                 messages = chatState.second
                 val activeKey = withContext(Dispatchers.IO) {
                     credentialVault.get(AndroidCredentialVault.providerKeyId(runProvider.name))
@@ -581,6 +608,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             apiKey = activeKey.orEmpty(),
                             agents = councilAgents,
                             useOnDeviceModel = runOnDevice,
+                            contextTokens = runContextTokens,
                             onAgentEvent = { event ->
                                 liveAgentEvents = liveAgentEvents + (event.agentId to event)
                                 agentEventLog = agentEventLog + event
@@ -611,6 +639,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                                 model = localRuntime?.modelId ?: runModel,
                                 apiKey = if (localRuntime != null) "" else activeKey.orEmpty(),
                                 messages = followUpMessages,
+                                contextTokens = runContextTokens,
                                 temperature = 0.1
                             )
                         ).flowOn(Dispatchers.IO).collect { chunk ->
@@ -658,7 +687,8 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             endpoint = runEndpoint,
                             model = runModel,
                             apiKey = activeKey.orEmpty(),
-                            messages = history
+                            messages = history,
+                            contextTokens = runContextTokens
                         )
                     ).flowOn(Dispatchers.IO).collect { chunk ->
                         streamingAnswer += chunk
@@ -684,6 +714,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                                 model = selectedModelId,
                                 apiKey = activeKey.orEmpty(),
                                 messages = followUpMessages,
+                                contextTokens = runContextTokens,
                                 temperature = 0.1
                             )
                         ).flowOn(Dispatchers.IO).collect { chunk ->

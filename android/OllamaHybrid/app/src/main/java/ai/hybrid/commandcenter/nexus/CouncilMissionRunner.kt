@@ -31,6 +31,7 @@ class CouncilMissionRunner(
         val agents: List<CouncilAgent>,
         val useOnDeviceModel: Boolean,
         val maxParallelAgents: Int = Int.MAX_VALUE,
+        val contextTokens: Int = 0,
         /** Live orchestrator events; not supported on the on-device path yet. */
         val onAgentEvent: ((CouncilAgentEvent) -> Unit)? = null
     )
@@ -46,7 +47,7 @@ class CouncilMissionRunner(
         require(request.missionId.isNotBlank()) { "Mission id must not be blank." }
 
         val result = if (request.useOnDeviceModel) {
-            engineRegistry.runLocalCouncil(request.goal)
+            engineRegistry.runLocalCouncil(request.goal, contextTokens = request.contextTokens)
         } else {
             val activeRoutingPolicy = withContext(Dispatchers.IO) {
                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.ROUTING_POLICY)
@@ -66,6 +67,7 @@ class CouncilMissionRunner(
                 model = request.model,
                 apiKey = request.apiKey,
                 agents = request.agents,
+                contextTokens = request.contextTokens,
                 onEvent = request.onAgentEvent
             )
         }

@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <llama.h>
+#include <llama-model.h>
 #include <ggml-backend.h>
 #include "ContextCapacity.h"
 #include "ContextReplay.h"
@@ -43,8 +44,10 @@ struct NexusLlamaState {
     llama_context * context = nullptr;
     const llama_vocab * vocab = nullptr;
     FILE * file = nullptr; // owned when the model was opened from a descriptor
-    // The logical model window is independent of the currently allocated KV.
-    uint32_t context_limit = 0;
+    // Optional fixed size for callers that explicitly create a fixed engine.
+    // Normal chats use a shared auto engine and select their window per request.
+    uint32_t fixed_context = 0;
+    uint64_t position_rows = 0;
     llama_context_params context_params{};
     // Tokens whose keys/values are in the KV cache (sequence 0): the next turn
     // re-uses the longest common prefix instead of re-reading the whole chat.
@@ -225,10 +228,10 @@ static DecodeStatus decode_tokens(
 // both before creating their replacements, so two large KV buffers never coexist.
 // A sequence snapshot would duplicate the KV in RAM and does not restore logits;
 // replaying the compact token list also works for recurrent/hybrid model memory.
-static DecodeStatus ensure_context(NexusLlamaState & state, uint32_t required, BatchPtr & batch) {
+static DecodeStatus ensure_context(NexusLlamaState & state, uint32_t required, uint32_t requested, BatchPtr & batch) {
     if (stop_requested(state)) return DecodeStatus::cancelled;
     const uint32_t current = state.context != nullptr ? llama_n_ctx(state.context) : 0;
-    const uint32_t capacity = nexus::context_capacity_for(current, required, state.context_limit);
+    const uint32_t capacity = nexus::context_capacity_for(current, required, requested);
     if (capacity == 0) return DecodeStatus::failed;
     if (state.context != nullptr && current >= required) {
         if (!batch) batch.reset(llama_batch_ext_init(state.context));
@@ -251,8 +254,8 @@ static DecodeStatus ensure_context(NexusLlamaState & state, uint32_t required, B
         clear_cache(state);
         return stop_requested(state) ? DecodeStatus::cancelled : DecodeStatus::failed;
     }
-    LOGI("Context allocation: %u -> %u tokens; model window %u; replay %zu tokens in %zu batches",
-         current, llama_n_ctx(state.context), state.context_limit, state.cached.size(), state.cached_batch_ends.size());
+    LOGI("Context allocation: %u -> %u tokens; requested %u (0 = auto); replay %zu tokens in %zu batches",
+         current, llama_n_ctx(state.context), requested, state.cached.size(), state.cached_batch_ends.size());
     batch.reset(llama_batch_ext_init(state.context));
     DecodeStatus status = batch ? DecodeStatus::ready : DecodeStatus::failed;
     if (batch) {
@@ -277,17 +280,21 @@ static jlong finish_create(JNIEnv * env, StatePtr state, jint context_size, jint
         return 0;
     }
     state->vocab = llama_model_get_vocab(state->model);
-    const int32_t model_context = llama_model_n_ctx_train(state->model);
-    if (context_size <= 0 && model_context <= 0) {
-        throw_java(env, "GGUF-модель не содержит допустимый размер контекста.");
+    // Some older architectures index a learned embedding table. ggml_get_rows
+    // aborts on an invalid index. RoPE has no such table and can keep growing.
+    if (const auto * table = state->model->get_tensor("position_embd.weight")) {
+        state->position_rows = static_cast<uint64_t>(table->ne[1]);
+    }
+    if (context_size > static_cast<int32_t>(nexus::max_context_positions)) {
+        throw_java(env, "Размер контекста не представим в llama.cpp.");
         return 0;
     }
-    state->context_limit = static_cast<uint32_t>(context_size > 0 ? context_size : model_context);
+    state->fixed_context = context_size > 0 ? static_cast<uint32_t>(context_size) : 0;
     state->context_params = llama_context_default_params();
-    // n_ctx=0 eagerly allocates the entire GGUF window in llama.cpp. Keep that
-    // window available while committing only a small initial allocation.
-    state->context_params.n_ctx = context_size > 0 ? state->context_limit :
-        nexus::initial_context_capacity(state->context_limit);
+    // n_ctx_train describes training, not a hard runtime limit. Start small and
+    // grow on demand, even if the request crosses the training window.
+    state->context_params.n_ctx = state->fixed_context != 0 ? state->fixed_context :
+        nexus::initial_context_capacity(nexus::max_context_positions);
     state->context_params.n_threads = std::max(1, static_cast<int>(threads));
     state->context_params.n_threads_batch = state->context_params.n_threads;
     state->context_params.abort_callback = abort_generation;
@@ -297,8 +304,8 @@ static jlong finish_create(JNIEnv * env, StatePtr state, jint context_size, jint
         throw_java(env, "llama.cpp не смог создать контекст модели (не хватает памяти?).");
         return 0;
     }
-    LOGI("Initial context allocation: %u tokens; model window %u",
-         llama_n_ctx(state->context), state->context_limit);
+    LOGI("Initial context allocation: %u tokens; training context %d",
+         llama_n_ctx(state->context), llama_model_n_ctx_train(state->model));
     return register_state(std::move(state));
 }
 
@@ -477,7 +484,7 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeFormatChat(
 extern "C" JNIEXPORT void JNICALL
 Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     JNIEnv * env, jobject, jlong handle, jbyteArray prompt_value,
-    jint max_tokens, jfloat temperature, jobject sink
+    jint max_tokens, jfloat temperature, jobject sink, jint context_tokens
 ) {
     if (sink == nullptr) {
         throw_java(env, "Не найден callback для потока токенов.");
@@ -502,14 +509,15 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     env->DeleteLocalRef(sink_class);
     if (on_token == nullptr) return; // NoSuchMethodError is pending
 
-    const int32_t token_count = -llama_tokenize(
+    const int32_t sizing = llama_tokenize(
         state->vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
         nullptr, 0, true, true
     );
-    if (token_count <= 0) {
+    if (sizing >= 0 || sizing == INT32_MIN) {
         throw_java(env, "Не удалось токенизировать запрос.");
         return;
     }
+    const int32_t token_count = -sizing;
     std::vector<llama_token> prompt_tokens(static_cast<size_t>(token_count));
     const int32_t tokenized = llama_tokenize(
         state->vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
@@ -521,12 +529,31 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     }
     prompt_tokens.resize(static_cast<size_t>(tokenized));
 
-    const int32_t room = static_cast<int32_t>(state->context_limit) - static_cast<int32_t>(prompt_tokens.size());
-    if (prompt_tokens.empty() || room <= 0) {
-        throw_java(env, "Запрос слишком длинный для контекста модели. Начни новый чат.");
+    if (prompt_tokens.empty() || context_tokens < 0 ||
+        static_cast<uint32_t>(context_tokens) > nexus::max_context_positions) {
+        throw_java(env, "Не удалось задать размер контекста llama.cpp.");
         return;
     }
-    const int32_t limit = max_tokens > 0 ? std::min<int32_t>(max_tokens, room) : room;
+    const uint32_t requested = state->fixed_context ? state->fixed_context : static_cast<uint32_t>(context_tokens);
+    if (requested && prompt_tokens.size() >= requested) {
+        throw_java(env, "Запрос занял весь выбранный контекст. В чате выбери «Авто» или увеличь размер контекста.");
+        return;
+    }
+    if (prompt_tokens.size() >= nexus::max_context_positions) {
+        throw_java(env, "Число позиций запроса не представимо в llama.cpp.");
+        return;
+    }
+    if (!nexus::position_available(prompt_tokens.size() - 1, state->position_rows)) {
+        throw_java(env, "В файле модели нет позиционных векторов для конца запроса.");
+        return;
+    }
+    // A smaller window selected for a new turn should release the larger KV,
+    // without reloading model weights or affecting any in-flight generation.
+    if (requested && state->context && llama_n_ctx(state->context) > ((requested + 255u) & ~255u)) {
+        llama_free(state->context);
+        state->context = nullptr;
+        clear_cache(*state);
+    }
 
     // Prefix cache: the gateway sends the whole chat every turn, but everything up
     // to the last answer is already in the KV cache. Keep the common prefix and
@@ -548,7 +575,7 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     }
 
     BatchPtr batch(nullptr, llama_batch_ext_free);
-    const DecodeStatus allocation = ensure_context(*state, static_cast<uint32_t>(prompt_tokens.size()) + 1, batch);
+    const DecodeStatus allocation = ensure_context(*state, static_cast<uint32_t>(prompt_tokens.size()) + 1, requested, batch);
     if (allocation != DecodeStatus::ready) {
         clear_cache(*state);
         if (allocation == DecodeStatus::failed) {
@@ -593,8 +620,10 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     };
 
     llama_pos position = static_cast<llama_pos>(prompt_tokens.size());
-    for (int step = 0; step < limit && keep_going && !stop_requested(*state); ++step) {
-        const DecodeStatus capacity = ensure_context(*state, static_cast<uint32_t>(position) + 1, batch);
+    for (int step = 0; keep_going && !stop_requested(*state); ++step) {
+        if (max_tokens > 0 && step >= max_tokens) break;
+        if (requested && static_cast<uint32_t>(position) >= requested) break;
+        const DecodeStatus capacity = ensure_context(*state, static_cast<uint32_t>(position) + 1, requested, batch);
         if (capacity != DecodeStatus::ready) {
             clear_cache(*state);
             if (capacity == DecodeStatus::failed) {
@@ -618,6 +647,9 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
         }
         emit(false);
         if (!keep_going || stop_requested(*state)) break;
+        // The last valid logits can still produce a token. Only feeding it back
+        // into a learned table would index the first nonexistent row.
+        if (!nexus::position_available(position, state->position_rows)) break;
 
         const DecodeStatus decoded = decode_tokens(*state, batch.get(), &token, 1, position);
         if (decoded != DecodeStatus::ready) {

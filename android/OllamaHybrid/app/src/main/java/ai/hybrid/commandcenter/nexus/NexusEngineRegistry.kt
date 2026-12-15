@@ -76,7 +76,8 @@ class NexusEngineRegistry(context: Context) : Closeable {
  * or introduce participant IDs that were not supplied by the application.
  */
 class NexusLocalCouncilManager(
-    private val engines: NexusEngineRegistry
+    private val engines: NexusEngineRegistry,
+    private val contextTokens: Int = 0
 ) : LocalCouncilManager {
 
     override val runtimeInfo: LocalManagerRuntimeInfo
@@ -140,6 +141,7 @@ class NexusLocalCouncilManager(
                     endpoint = "",
                     model = runtime.modelId,
                     apiKey = "",
+                    contextTokens = contextTokens,
                     messages = listOf(
                         ProviderMessage("system", systemInstruction),
                         ProviderMessage("user", payload.toString())
@@ -232,7 +234,8 @@ class NexusLocalCouncilManager(
 /** Executes one Council role on the currently active on-device model. */
 class NexusLocalModelParticipantAdapter(
     private val engines: NexusEngineRegistry,
-    private val agent: CouncilAgent
+    private val agent: CouncilAgent,
+    private val contextTokens: Int = 0
 ) : CouncilParticipantAdapter {
     override val descriptor = CouncilParticipantDescriptor(
         id = agent.id,
@@ -266,6 +269,7 @@ class NexusLocalModelParticipantAdapter(
                 model = runtime.modelId,
                 apiKey = "",
                 messages = listOf(ProviderMessage("user", context)),
+                contextTokens = contextTokens,
                 temperature = 0.2
             )
         ).collectBounded()
@@ -279,7 +283,8 @@ class NexusLocalModelParticipantAdapter(
  */
 suspend fun NexusEngineRegistry.runLocalCouncil(
     goal: String,
-    maxManagerTurns: Int = Int.MAX_VALUE
+    maxManagerTurns: Int = Int.MAX_VALUE,
+    contextTokens: Int = 0
 ): CouncilRunResult {
     val active = activeModel()
     require(active.runtime == ModelRuntimeKind.LITERT_LM || active.runtime == ModelRuntimeKind.LLAMA_CPP) {
@@ -293,7 +298,7 @@ suspend fun NexusEngineRegistry.runLocalCouncil(
             transport = CouncilParticipantTransport.ON_DEVICE_LOCAL_MODEL
         )
     }
-    val adapters = agents.map { agent -> NexusLocalModelParticipantAdapter(this, agent) }
+    val adapters = agents.map { agent -> NexusLocalModelParticipantAdapter(this, agent, contextTokens) }
     val profile = LocalCouncilProfile(
         mode = CouncilControlMode.LOCAL_AUTONOMOUS,
         managerModelId = active.id,
@@ -302,7 +307,7 @@ suspend fun NexusEngineRegistry.runLocalCouncil(
         maxParallelParticipants = agents.size
     )
     val execution = LocalFirstCouncilOrchestrator(
-        manager = NexusLocalCouncilManager(this),
+        manager = NexusLocalCouncilManager(this, contextTokens),
         participantAdapters = adapters,
         approval = CouncilDispatchApproval { _, _, _ -> true },
         maxParallelism = agents.size

@@ -35,6 +35,20 @@ object OllamaApi {
 
     fun tagsUrl(endpoint: String): String = baseUrl(endpoint) + "/api/tags"
 
+    internal fun chatPayload(request: CompletionRequest): JSONObject {
+        val options = JSONObject().put("num_predict", -1)
+        if (request.contextTokens > 0) options.put("num_ctx", request.contextTokens)
+        return JSONObject()
+            .put("model", request.model)
+            .put("stream", true)
+            .put("options", options)
+            .put("messages", JSONArray().apply {
+                request.messages.forEach { message ->
+                    put(JSONObject().put("role", message.role).put("content", message.content))
+                }
+            })
+    }
+
     /**
      * One NDJSON line of a streaming /api/chat response. Unparseable lines
      * return null so a partial buffer never crashes the stream.
@@ -76,18 +90,7 @@ class OllamaNativeGateway(
 
     override fun stream(request: CompletionRequest): Flow<String> = flow {
         require(request.model.isNotBlank()) { "Не указана модель." }
-        val payload = JSONObject()
-            .put("model", request.model)
-            .put("stream", true)
-            .put("options", JSONObject().put("num_predict", -1))
-            .put(
-                "messages",
-                JSONArray().apply {
-                    request.messages.forEach { message ->
-                        put(JSONObject().put("role", message.role).put("content", message.content))
-                    }
-                }
-            )
+        val payload = OllamaApi.chatPayload(request)
         val httpRequest = Request.Builder()
             .url(OllamaApi.chatUrl(request.endpoint))
             .header("Accept", "application/x-ndjson")

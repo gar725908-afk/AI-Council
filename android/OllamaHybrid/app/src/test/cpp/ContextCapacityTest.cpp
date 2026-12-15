@@ -17,5 +17,18 @@ int main() {
     if (context_capacity_for(1u << 30, (1u << 30) + 1, 0x7fffffffu) != 0x7fffffffu) return 8;
     if (context_capacity_for(0, 1, 32768) == 0) return 9;
     if (initial_context_capacity(0) != 0) return 10;
+    // Zero is the user's automatic mode. A GGUF trained at 4096 must be able
+    // to both start a longer prompt and continue a response past that point.
+    if (context_capacity_for(4096, 4097, 0) < 4097) return 11;
+    if (context_capacity_for(512, 65000, 0) < 65000) return 12;
+    if (context_capacity_for(4096, 4097, 4096) != 0) return 13;
+    if (context_capacity_for(4096, 4097, 5000) != 5000) return 14;
+    if (context_capacity_for(1u << 30, (1u << 30) + 1, 0) != 0x7fffff00u) return 15;
+    if (context_capacity_for(512, 0x7fffff01u, 0) != 0) return 16;
+    // A real position embedding table (e.g. GPT-2) cannot be indexed beyond
+    // its rows. RoPE models have no such tensor, regardless of n_ctx_train.
+    if (!nexus::position_available(65536, 0)) return 17;
+    if (!nexus::position_available(4095, 4096)) return 18;
+    if (nexus::position_available(4096, 4096)) return 19;
     return 0;
 }

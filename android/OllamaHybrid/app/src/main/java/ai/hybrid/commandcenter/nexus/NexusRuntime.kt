@@ -22,7 +22,9 @@ data class CompletionRequest(
     val model: String,
     val apiKey: String,
     val messages: List<ProviderMessage>,
-    val temperature: Double = 0.2
+    val temperature: Double = 0.2,
+    /** Total window selected in this chat. Zero asks the runtime for automatic sizing. */
+    val contextTokens: Int = 0
 ) {
     init {
         require(model.isNotBlank()) { "Model ID must not be blank." }
@@ -31,6 +33,7 @@ data class CompletionRequest(
             "Completion messages contain an unsupported role."
         }
         require(temperature.isFinite()) { "Temperature must be a finite number." }
+        require(contextTokens in 0..MAX_CHAT_CONTEXT_TOKENS)
     }
 
     private companion object {
@@ -190,6 +193,7 @@ class CouncilOrchestrator(
         model: String,
         apiKey: String,
         agents: List<CouncilAgent> = defaultAgents(),
+        contextTokens: Int = 0,
         onEvent: ((CouncilAgentEvent) -> Unit)? = null
     ): CouncilRunResult {
         require(goal.isNotBlank()) { "Задача не может быть пустой." }
@@ -213,6 +217,7 @@ class CouncilOrchestrator(
                             endpoint = selectedEndpoint,
                             model = selectedModel,
                             apiKey = selectedApiKey,
+                            contextTokens = contextTokens,
                             messages = listOf(
                                 ProviderMessage(
                                     "system",
@@ -264,6 +269,7 @@ class CouncilOrchestrator(
                     endpoint = endpoint,
                     model = model,
                     apiKey = apiKey,
+                    contextTokens = contextTokens,
                     messages = listOf(
                         ProviderMessage(
                             "system",
