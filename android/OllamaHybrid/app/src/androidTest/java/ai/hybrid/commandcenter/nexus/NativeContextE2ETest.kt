@@ -93,6 +93,28 @@ class NativeContextE2ETest {
     }
 
     @Test
+    fun encryptedChatExceedingCursorWindowCanBeReadInFull() {
+        val input = "начало " + "текст🙂".repeat(180_000) + " конец"
+        MissionJournal(context).use { journal ->
+            val db = journal.writableDatabase
+            db.beginTransaction()
+            try {
+                val chat = journal.createConversation()
+                journal.appendChatMessage(chat, "user", input)
+                journal.appendChatMessage(chat, "assistant", input + "!")
+                journal.appendChatMessage(chat, "user", "ещё")
+                val saved = journal.getChatMessages(chat)
+                assertEquals(input, saved[0].content)
+                assertEquals(input + "!", saved[1].content)
+                assertEquals("ещё", saved[2].content)
+                assertEquals(input, journal.getRecentConversations().first { it.id == chat }.title)
+            } finally {
+                db.endTransaction() // rollback the fixture without touching other chats
+            }
+        }
+    }
+
+    @Test
     fun autoModeAcceptsInputAndContinuesOutputBeyondFourKTrainingWindow() {
         withFourKTrainingWindow { fixture ->
             // This tokenizer encodes each " red" as one token and the surrounding template

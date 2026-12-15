@@ -182,7 +182,8 @@ fun CommandDeckScreen(
     onCompose: (String, DeckTarget) -> Unit = { _, destination -> onNavigate(destination) },
     onConnectCore: () -> Unit = { onNavigate(DeckTarget.SETTINGS) },
     autoRefresh: Boolean = true,
-    companionCard: (@Composable () -> Unit)? = null
+    companionCard: (@Composable () -> Unit)? = null,
+    chat: ChatController? = null
 ) {
     val context = LocalContext.current
     val app = remember(context) { context.applicationContext as NexusApplication }
@@ -225,7 +226,7 @@ fun CommandDeckScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        item { TopBar(onNavigate) }
+        item { TopBar(onNavigate, chat) }
         if (companionCard != null) item { companionCard() }
 
         if (deck == null) {
@@ -333,9 +334,12 @@ fun CommandDeckScreen(
 }
 
 @Composable
-private fun TopBar(onNavigate: (DeckTarget) -> Unit) {
+private fun TopBar(onNavigate: (DeckTarget) -> Unit, chat: ChatController?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("NEXUS", style = NexusText.Wordmark, modifier = Modifier.weight(1f))
+        Text("NEXUS", style = NexusText.Wordmark, modifier = Modifier.weight(1f), maxLines = 1)
+        if (chat != null && chat.supportsChatContext && chat.conversationId != null) {
+            ChatContextControl(chat, Modifier.padding(end = 8.dp))
+        }
         CircleIconButton(
             NexIcons.Settings2,
             onClick = { onNavigate(DeckTarget.SETTINGS) },

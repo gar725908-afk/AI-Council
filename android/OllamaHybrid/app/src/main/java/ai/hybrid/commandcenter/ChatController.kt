@@ -903,7 +903,7 @@ internal fun buildCouncilConversationContext(
         "ПОДТВЕРЖДЁННЫЕ НАСТРОЙКИ EVOLUTION:\n" + evolutionInstructions + "\n\n"
     } else ""
     val toolBlock = if (toolInstructions.isNotBlank()) {
-        "ПРОТОКОЛ ИНСТРУМЕНТОВ NEXUS (все вызовы проверяются приложением):\n" +
+        "ПРОТОКОЛ ИНСТРУМЕНТОВ NEXUS:\n" +
             toolInstructions + "\n\n"
     } else ""
     return (evolutionBlock + toolBlock + "КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА:\n$transcript\n\n" +

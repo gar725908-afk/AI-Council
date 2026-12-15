@@ -104,6 +104,9 @@ class NexusSmokeTest {
         shot("04_context_slider")
         compose.onNodeWithTag("chat-context-apply").performScrollTo().performClick()
         awaitText("Контекст · 1 млн")
+        compose.onNodeWithTag("tab-chat").performClick()
+        awaitTag("chat-agent")
+        awaitText("Контекст · 1 млн")
         compose.onNodeWithTag("chat-context").performClick()
         awaitTag("chat-context-tokens")
         awaitText("1000000")
@@ -116,6 +119,9 @@ class NexusSmokeTest {
         compose.onNodeWithTag("chat-context-auto").assertIsOn()
         shot("04_context_unlimited")
         compose.onNodeWithTag("chat-context-apply").performScrollTo().performClick()
+        awaitText("Контекст · ∞")
+        compose.onNodeWithTag("tab-home").performClick()
+        awaitTag("composer")
         awaitText("Контекст · ∞")
 
         // 4. A real question, a real streamed answer.
@@ -213,6 +219,7 @@ class NexusSmokeTest {
         awaitTag("composer")
         compose.onNode(hasContentDescription("Новый чат")).performClick()
         Thread.sleep(1_000)
+        awaitText("Контекст · ∞")
         compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним предложением: что такое NEXUS?")
         awaitTag("send")
         compose.onNodeWithTag("send").performClick()

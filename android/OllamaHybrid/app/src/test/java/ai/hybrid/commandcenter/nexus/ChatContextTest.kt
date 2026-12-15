@@ -15,6 +15,20 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class)
 class ChatContextTest {
     @Test
+    fun largeStoredMessageAndTitleRoundTripWithoutTruncation() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val longText = "начало " + "текст🙂".repeat(250_000) + " конец"
+        MissionJournal(app).use { journal ->
+            val db = journal.writableDatabase
+            db.execSQL("INSERT INTO chat_conversations VALUES (?, ?, ?, ?)", arrayOf<Any>("large", longText, 1, 1))
+            db.execSQL("INSERT INTO chat_messages VALUES (?, ?, ?, ?, ?, ?)",
+                arrayOf<Any?>("row", "large", "user", longText, 1, null))
+            assertEquals(longText, journal.getChatMessages("large").single().content)
+            assertEquals(longText, journal.getRecentConversations().first { it.id == "large" }.title)
+        }
+    }
+
+    @Test
     fun sliderReachesOneMillionAndSupportsIntermediateValues() {
         assertEquals(1, ChatContextScale.tokens(0f))
         assertEquals(16_384, ChatContextScale.tokens(5f))

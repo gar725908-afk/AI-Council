@@ -20,6 +20,9 @@ class NexusVoiceDocumentToolsTest {
         val local = runtime.registryForChat(onDevice = true)
         val remote = runtime.registryForChat(onDevice = false)
         val localInstruction = AgentToolCallProtocol.systemInstruction(local)
+        assertTrue(local.all().map { it.id }.toSet() == runtime.registry.all().map { it.id }.toSet())
+        local.all().forEach { assertTrue(it.id, localInstruction.contains(it.id)) }
+        assertTrue(!localInstruction.contains("do not blindly", ignoreCase = true))
         assertTrue(localInstruction.contains(call("documents.rename", """{"path":"заметка.txt","name":"черновик.txt"}""")))
         assertTrue(!AgentToolCallProtocol.systemInstruction(remote).contains("черновик.txt"))
         val actions = mapOf(

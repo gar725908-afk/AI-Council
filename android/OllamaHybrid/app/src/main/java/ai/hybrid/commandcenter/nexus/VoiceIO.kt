@@ -62,7 +62,7 @@ class SentenceChunker {
             val end = c == '\n' || ((c == '.' || c == '!' || c == '?' || c == '…') && i + 1 < buffer.length && buffer[i + 1].isWhitespace())
             if (end) {
                 val sentence = buffer.substring(start, i + 1).trim()
-                if (sentence.length >= 2) out += sentence
+                if (sentence.isNotEmpty()) out += sentence
                 start = i + 1
             }
             i++

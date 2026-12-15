@@ -108,7 +108,7 @@ object CapabilityMatrix {
             BridgeCapability.SYSTEM_SETTINGS,
             CapabilityAvailability.AVAILABLE,
             BridgeTransport.NATIVE,
-            "Чтение публичных настроек и открытие системных экранов; NEXUS ничего не меняет молча"
+            "Чтение публичных настроек и открытие системных экранов Android"
         ),
         privilegedState(BridgeCapability.PRIVILEGED_PACKAGE_OPERATIONS, inputs),
         privilegedState(BridgeCapability.PRIVILEGED_FILESYSTEM, inputs),
@@ -128,7 +128,7 @@ object CapabilityMatrix {
             BridgeCapability.UI_GESTURES,
             CapabilityAvailability.AVAILABLE,
             BridgeTransport.ACCESSIBILITY,
-            "Нажатия выполняются только по подтверждённому запросу через Gateway"
+            "Служба NEXUS Bridge доступна для нажатий на элементы интерфейса"
         ) else CapabilityState(
             BridgeCapability.UI_GESTURES,
             CapabilityAvailability.PERMISSION_REQUIRED,
@@ -145,7 +145,7 @@ object CapabilityMatrix {
             BridgeCapability.REMOTE_CONNECTOR,
             CapabilityAvailability.AVAILABLE,
             BridgeTransport.NATIVE,
-            "Инструменты MCP-коннекторов доступны через Gateway (одобрение для изменяющих действий)"
+            "Инструменты подключённых MCP-серверов доступны через NEXUS"
         ) else CapabilityState(
             BridgeCapability.REMOTE_CONNECTOR,
             CapabilityAvailability.UNAVAILABLE,

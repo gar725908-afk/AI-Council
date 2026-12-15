@@ -100,6 +100,12 @@ class LocalIntentParserTest {
 }
 
 class SentenceChunkerTest {
+    @Test fun keepsSingleDigitAndSingleLetterLines() {
+        val chunker = SentenceChunker()
+        assertEquals(listOf("5", "Я"), chunker.add("5\n\nЯ\n"))
+        assertNull(chunker.flush())
+    }
+
     @Test fun speaksFinishedSentencesAndKeepsDecimals() {
         val chunker = SentenceChunker()
         assertEquals(listOf("Привет!"), chunker.add("Привет! Цена 3.5 тыс"))

@@ -11,6 +11,12 @@ MODEL="${NEXUS_OLLAMA_MODEL:-qwen2.5:0.5b}"
 mkdir -p "$OUT/shots"
 
 collect_diagnostics() {
+  # Retain the context panel evidence even if a later part of the journey fails.
+  for shot in 04_home_ready 04_context_slider 04_context_unlimited 05_chat_answer; do
+    if [ ! -s "$OUT/shots/$shot.png" ] && timeout 5 adb shell run-as "$PKG" test -s "files/smoke/$shot.png"; then
+      timeout 10 adb exec-out run-as "$PKG" cat "files/smoke/$shot.png" > "$OUT/shots/$shot.png" || true
+    fi
+  done
   timeout 20 adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
   timeout 20 adb shell dumpsys activity exit-info "$PKG" > "$OUT/process-exits.txt" 2>/dev/null || true
   grep -E "FATAL EXCEPTION|Fatal signal|>>> $PKG <<<|lowmemorykiller.*$PKG|JNI DETECTED ERROR" -A 25 "$OUT/logcat.txt" > "$OUT/crashes.txt" || true

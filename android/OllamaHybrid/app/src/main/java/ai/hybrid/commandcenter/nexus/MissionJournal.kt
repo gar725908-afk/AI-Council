@@ -4,6 +4,8 @@ import ai.hybrid.commandcenter.androidbridge.BridgeAuditEntry
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.UUID
@@ -63,6 +65,18 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
 ) {
     private val contentCipher = MissionDataCipher()
     private val chatContexts = ChatContextStore(context)
+
+    // CursorWindow must fit the whole row. Keep normal rows in one query and
+    // read oversized values intact via SQLiteStatement, which bypasses that buffer.
+    // A one-byte blob is a marker distinct from SQL NULL and empty text.
+    private fun inlineText(column: String) =
+        "CASE WHEN length(CAST($column AS BLOB)) > 131072 THEN X'01' ELSE $column END"
+
+    private fun Cursor.fullText(index: Int, table: String, column: String): String? =
+        if (getType(index) == Cursor.FIELD_TYPE_BLOB) {
+            DatabaseUtils.stringForQuery(readableDatabase, "SELECT $column FROM $table WHERE id = ?", arrayOf(getString(0)))
+        } else getString(index)
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
@@ -161,7 +175,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
     fun getRecentToolAudit(limit: Int = Int.MAX_VALUE): List<BridgeAuditEntry> {
         return readableDatabase.rawQuery(
             "SELECT id, request_id, tool_id, risk, transport, initiator, approval_present, " +
-                "outcome, detail, created_at FROM tool_audit ORDER BY created_at DESC, rowid DESC",
+                "outcome, ${inlineText("detail")}, created_at FROM tool_audit ORDER BY created_at DESC, rowid DESC",
             emptyArray()
         ).use { cursor ->
             buildList {
@@ -176,7 +190,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
                             initiator = cursor.getString(5),
                             approvalPresent = cursor.getInt(6) == 1,
                             outcome = cursor.getString(7),
-                            detail = cursor.getString(8),
+                            detail = cursor.fullText(8, "tool_audit", "detail").orEmpty(),
                             createdAtEpochMillis = cursor.getLong(9)
                         )
                     )
@@ -255,15 +269,11 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
             })
             val update = ContentValues().apply { put("updated_at", now) }
             if (role == "user") {
-                db.rawQuery(
-                    "SELECT title FROM chat_conversations WHERE id = ?",
-                    arrayOf(conversationId)
-                ).use { cursor ->
-                    if (cursor.moveToFirst() &&
-                        contentCipher.decrypt(cursor.getString(0)) == "Новый чат"
-                    ) {
-                        update.put("title", contentCipher.encrypt(content))
-                    }
+                val title = DatabaseUtils.stringForQuery(
+                    db, "SELECT title FROM chat_conversations WHERE id = ?", arrayOf(conversationId)
+                )
+                if (contentCipher.decrypt(title) == "Новый чат") {
+                    update.put("title", contentCipher.encrypt(content))
                 }
             }
             db.update("chat_conversations", update, "id = ?", arrayOf(conversationId))
@@ -276,8 +286,8 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
     @Suppress("UNUSED_PARAMETER")
     fun getChatMessages(conversationId: String, limit: Int = Int.MAX_VALUE): List<ChatMessageRecord> {
         return readableDatabase.rawQuery(
-            "SELECT id, conversation_id, role, content, created_at, speaker FROM chat_messages " +
-                "WHERE conversation_id = ? ORDER BY created_at ASC, id ASC",
+            "SELECT id, conversation_id, role, ${inlineText("content")}, created_at, speaker FROM chat_messages " +
+                "WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC",
             arrayOf(conversationId)
         ).use { cursor ->
             buildList {
@@ -285,7 +295,7 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
                     id = cursor.getString(0),
                     conversationId = cursor.getString(1),
                     role = cursor.getString(2),
-                    content = contentCipher.decrypt(cursor.getString(3)).orEmpty(),
+                    content = contentCipher.decrypt(cursor.fullText(3, "chat_messages", "content")).orEmpty(),
                     createdAt = cursor.getLong(4),
                     speaker = cursor.getString(5)
                 ))
@@ -296,14 +306,14 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
     @Suppress("UNUSED_PARAMETER")
     fun getRecentConversations(limit: Int = Int.MAX_VALUE): List<ChatConversationRecord> {
         return readableDatabase.rawQuery(
-            "SELECT id, title, created_at, updated_at FROM chat_conversations " +
+            "SELECT id, ${inlineText("title")}, created_at, updated_at FROM chat_conversations " +
                 "ORDER BY updated_at DESC",
             emptyArray()
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(ChatConversationRecord(
                     id = cursor.getString(0),
-                    title = contentCipher.decrypt(cursor.getString(1)).orEmpty(),
+                    title = contentCipher.decrypt(cursor.fullText(1, "chat_conversations", "title")).orEmpty(),
                     createdAt = cursor.getLong(2),
                     updatedAt = cursor.getLong(3)
                 ))
@@ -386,13 +396,15 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
     @Suppress("UNUSED_PARAMETER")
     fun getRecentMissions(limit: Int = Int.MAX_VALUE): List<MissionRecord> {
         return readableDatabase.rawQuery(
-            "SELECT id, goal, state, created_at, updated_at, result, error FROM missions ORDER BY updated_at DESC",
+            "SELECT id, ${inlineText("goal")}, state, created_at, updated_at, ${inlineText("result")}, " +
+                "${inlineText("error")} FROM missions ORDER BY updated_at DESC",
             emptyArray()
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(MissionRecord(
-                    cursor.getString(0), contentCipher.decrypt(cursor.getString(1)).orEmpty(), MissionStatus.valueOf(cursor.getString(2)),
-                    cursor.getLong(3), cursor.getLong(4), contentCipher.decrypt(cursor.getString(5)), contentCipher.decrypt(cursor.getString(6))
+                    cursor.getString(0), contentCipher.decrypt(cursor.fullText(1, "missions", "goal")).orEmpty(), MissionStatus.valueOf(cursor.getString(2)),
+                    cursor.getLong(3), cursor.getLong(4), contentCipher.decrypt(cursor.fullText(5, "missions", "result")),
+                    contentCipher.decrypt(cursor.fullText(6, "missions", "error"))
                 ))
             }
         }
@@ -400,15 +412,15 @@ class MissionJournal(context: Context) : SQLiteOpenHelper(
 
     fun getAgentResults(missionId: String): List<AgentJournalRecord> =
         readableDatabase.rawQuery(
-            "SELECT id, mission_id, agent_id, agent_name, role, status, output, error, created_at " +
+            "SELECT id, mission_id, agent_id, agent_name, role, status, ${inlineText("output")}, ${inlineText("error")}, created_at " +
                 "FROM agent_results WHERE mission_id = ? ORDER BY created_at ASC",
             arrayOf(missionId)
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(AgentJournalRecord(
                     cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3),
-                    cursor.getString(4), cursor.getString(5), contentCipher.decrypt(cursor.getString(6)),
-                    contentCipher.decrypt(cursor.getString(7)), cursor.getLong(8)
+                    cursor.getString(4), cursor.getString(5), contentCipher.decrypt(cursor.fullText(6, "agent_results", "output")),
+                    contentCipher.decrypt(cursor.fullText(7, "agent_results", "error")), cursor.getLong(8)
                 ))
             }
         }

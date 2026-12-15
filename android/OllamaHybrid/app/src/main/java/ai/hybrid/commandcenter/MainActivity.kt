@@ -143,6 +143,7 @@ fun NexusApp(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (tab) {
                         AppTab.HOME -> CommandDeckScreen(
+                            chat = chat,
                             onNavigate = ::openTarget,
                             onCompose = { text, target ->
                                 if (text.isNotBlank()) {
@@ -234,6 +235,7 @@ private fun ModuleContent(page: ModulePage, chat: ChatController, onToChat: (Str
         ModulePage.REPAIRS -> RepairPanel(fill, onSendToCouncil = { onToChat(it, true) })
         ModulePage.CONNECTORS -> McpConnectorsPanel(fill)
         ModulePage.STATUS -> CommandDeckScreen(
+            chat = chat,
             onNavigate = onTarget,
             onCompose = { text, target -> onToChat(text, target == DeckTarget.COUNCIL) },
             modifier = fill
