@@ -30,5 +30,9 @@ int main() {
     if (!nexus::position_available(65536, 0)) return 17;
     if (!nexus::position_available(4095, 4096)) return 18;
     if (nexus::position_available(4096, 4096)) return 19;
+    if (context_capacity_for(512, 1, 1000000) != 512) return 20;
+    if (context_capacity_for(524288, 999999, 1000000) != 1000000) return 21;
+    if (context_capacity_for(1000000, 1000001, 1000000) != 0) return 22;
+    if (context_capacity_for(1000000, 1000001, 0) <= 1000000) return 23;
     return 0;
 }

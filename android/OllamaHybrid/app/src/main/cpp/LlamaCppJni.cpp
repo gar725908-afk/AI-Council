@@ -536,7 +536,7 @@ Java_ai_hybrid_commandcenter_nexus_NativeLlamaBridge_nativeGenerate(
     }
     const uint32_t requested = state->fixed_context ? state->fixed_context : static_cast<uint32_t>(context_tokens);
     if (requested && prompt_tokens.size() >= requested) {
-        throw_java(env, "Запрос занял весь выбранный контекст. В чате выбери «Авто» или увеличь размер контекста.");
+        throw_java(env, "Запрос занял весь выбранный контекст. Включи «Без ограничений» или увеличь размер контекста.");
         return;
     }
     if (prompt_tokens.size() >= nexus::max_context_positions) {

@@ -1,10 +1,10 @@
 package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.nexus.MAX_CHAT_CONTEXT_TOKENS
+import ai.hybrid.commandcenter.nexus.ChatContextScale
 import ai.hybrid.commandcenter.ui.Cyber
 import ai.hybrid.commandcenter.ui.CyberText
 import ai.hybrid.commandcenter.ui.HudButton
-import ai.hybrid.commandcenter.ui.HudButtonStyle
 import ai.hybrid.commandcenter.ui.HudIconButton
 import ai.hybrid.commandcenter.ui.HudShapes
 import ai.hybrid.commandcenter.ui.NexIcon
@@ -13,6 +13,7 @@ import ai.hybrid.commandcenter.ui.NexusTypography
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -48,13 +51,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
-import kotlin.math.roundToInt
-
-private val contextPresets = intArrayOf(0, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144)
 
 private fun Int.contextLabel(): String = when {
-    this == 0 -> "Авто"
+    this == 0 -> "∞"
+    this == 1_000_000 -> "1 млн"
     this % 1024 == 0 -> "${this / 1024}К"
     else -> toString()
 }
@@ -91,11 +91,8 @@ internal fun ChatContextControl(chat: ChatController, modifier: Modifier = Modif
     var input by rememberSaveable(chat.conversationId) {
         mutableStateOf(tokens.takeIf { it > 0 }?.toString().orEmpty())
     }
-    val value = if (input.isEmpty()) 0 else input.toIntOrNull()?.takeIf { it in 0..MAX_CHAT_CONTEXT_TOKENS }
-    val position = when (value) {
-        null, 0 -> 0
-        else -> (1..contextPresets.lastIndex).minBy { abs(contextPresets[it] - value) }
-    }
+    var unlimited by rememberSaveable(chat.conversationId) { mutableStateOf(tokens == 0) }
+    val value = if (unlimited) 0 else input.toIntOrNull()?.takeIf { it in 1..MAX_CHAT_CONTEXT_TOKENS }
     ModalBottomSheet(
         onDismissRequest = { open = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -121,62 +118,72 @@ internal fun ChatContextControl(chat: ChatController, modifier: Modifier = Modif
                 style = NexusTypography.bodySmall, color = Cyber.TextDim
             )
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(HudShapes.Small)
+                    .background(accent.copy(alpha = if (unlimited) 0.10f else 0.04f))
+                    .testTag("chat-context-auto")
+                    .toggleable(value = unlimited, role = Role.Checkbox) { checked ->
+                        unlimited = checked
+                        focus.clearFocus()
+                    }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it.filterNot(Char::isWhitespace) },
-                    label = { Text("Токены") },
-                    placeholder = { Text("Авто") },
-                    singleLine = true,
-                    isError = value == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.weight(1f).testTag("chat-context-tokens")
+                Checkbox(
+                    checked = unlimited, onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(checkedColor = accent, checkmarkColor = Cyber.Night, uncheckedColor = Cyber.TextDim)
                 )
-                HudButton(
-                    "Авто", { input = ""; focus.clearFocus() },
-                    modifier = Modifier.testTag("chat-context-auto"),
-                    style = if (value == 0) HudButtonStyle.Primary else HudButtonStyle.Secondary
-                )
+                Text("Без ограничений", style = NexusTypography.bodyMedium, color = Cyber.Text, modifier = Modifier.weight(1f))
+                Text("∞", style = CyberText.Title, color = accent)
             }
-            if (value == null) {
+            OutlinedTextField(
+                value = if (unlimited) "" else input,
+                onValueChange = {
+                    input = it.filterNot(Char::isWhitespace)
+                    unlimited = false
+                },
+                label = { Text("Токены") },
+                placeholder = { Text(if (unlimited) "Без ограничений" else "Введи число или сдвинь ползунок") },
+                singleLine = true,
+                isError = !unlimited && input.isNotEmpty() && value == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().testTag("chat-context-tokens")
+            )
+            if (value == null && input.isNotEmpty()) {
                 Text(
-                    "Введи целое число от 1 до $MAX_CHAT_CONTEXT_TOKENS или выбери «Авто».",
+                    "Введи целое число от 1 до $MAX_CHAT_CONTEXT_TOKENS или выбери «Без ограничений».",
                     style = NexusTypography.bodySmall, color = Cyber.Red
                 )
             }
             Column {
                 Slider(
-                    value = position.toFloat(),
+                    value = ChatContextScale.position(value ?: 0),
                     onValueChange = { step ->
-                        input = contextPresets[step.roundToInt()].takeIf { it > 0 }?.toString().orEmpty()
+                        input = ChatContextScale.tokens(step).toString()
+                        unlimited = false
                     },
-                    valueRange = 0f..contextPresets.lastIndex.toFloat(),
-                    steps = contextPresets.size - 2,
+                    valueRange = 0f..ChatContextScale.end,
                     colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("chat-context-slider")
                         .semantics {
                             contentDescription = "Размер контекста"
                             stateDescription = when (value) {
                                 null -> "Проверь число токенов"
-                                0 -> "Авто"
+                                0 -> "Без ограничений"
                                 else -> "Токенов $value"
                             }
                         }
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Авто", style = CyberText.Label, color = Cyber.TextDim)
-                    Text("256К", style = CyberText.Label, color = Cyber.TextDim)
+                    Text("1", style = CyberText.Label, color = Cyber.TextDim)
+                    Text("1 000 000", style = CyberText.Label, color = Cyber.TextDim)
                 }
             }
             Text(
                 when {
-                    value != 0 -> "Можно ввести точное число, в том числе больше 256К."
-                    chat.isGgufContext -> "В режиме «Авто» окно растёт по мере диалога. NEXUS не задаёт предел токенов."
-                    else -> "В режиме «Авто» размер окна определяет ${chat.contextEngineLabel}."
+                    !unlimited -> "Для точного выбора введи число. Ползунок меняет размер окна до 1 000 000 токенов."
+                    chat.isGgufContext -> "NEXUS не задаёт лимит на вход и ответ. Окно растёт по мере диалога."
+                    else -> "NEXUS не задаёт лимит на вход и ответ. Размер окна определяет ${chat.contextEngineLabel}."
                 },
                 style = NexusTypography.bodySmall, color = Cyber.TextDim
             )

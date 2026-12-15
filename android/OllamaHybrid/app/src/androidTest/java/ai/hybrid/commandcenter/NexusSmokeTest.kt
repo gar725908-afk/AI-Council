@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsActions
@@ -93,21 +95,28 @@ class NexusSmokeTest {
         awaitTag("chat-context")
         compose.onNodeWithTag("chat-context").performClick()
         awaitTag("chat-context-slider")
+        compose.onNodeWithTag("chat-context-auto").assertIsOn()
         compose.onNodeWithTag("chat-context-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(5f) }
         awaitText("16384")
+        compose.onNodeWithTag("chat-context-auto").assertIsOff()
+        compose.onNodeWithTag("chat-context-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(12f) }
+        awaitText("1000000")
         shot("04_context_slider")
         compose.onNodeWithTag("chat-context-apply").performScrollTo().performClick()
-        awaitText("Контекст · 16К")
+        awaitText("Контекст · 1 млн")
         compose.onNodeWithTag("chat-context").performClick()
         awaitTag("chat-context-tokens")
+        awaitText("1000000")
         compose.onNodeWithTag("chat-context-tokens").performTextReplacement("48001")
         compose.onNodeWithTag("chat-context-apply").performScrollTo().performClick()
         awaitText("Контекст · 48001")
         compose.onNodeWithTag("chat-context").performClick()
         awaitTag("chat-context-auto")
         compose.onNodeWithTag("chat-context-auto").performClick()
+        compose.onNodeWithTag("chat-context-auto").assertIsOn()
+        shot("04_context_unlimited")
         compose.onNodeWithTag("chat-context-apply").performScrollTo().performClick()
-        awaitText("Контекст · Авто")
+        awaitText("Контекст · ∞")
 
         // 4. A real question, a real streamed answer.
         compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним коротким предложением: кто ты?")
