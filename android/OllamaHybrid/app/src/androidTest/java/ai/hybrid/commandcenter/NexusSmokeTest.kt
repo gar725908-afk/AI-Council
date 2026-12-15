@@ -68,6 +68,19 @@ class NexusSmokeTest {
 
     private fun count(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
+    private fun openEmptyChat() {
+        val journal = (instrumentation.targetContext.applicationContext as NexusApplication).missionJournal
+        val previous = journal.getLatestConversationId()
+        compose.onNode(hasContentDescription("Новый чат")).performClick()
+        // newChat() creates the conversation on IO before clearing the old chat on screen.
+        compose.waitUntil(30_000) {
+            val current = journal.getLatestConversationId()
+            current != null && current != previous && count("nex-message") == 0 &&
+                count("user-message") == 0 && count("nex-streaming") == 0
+        }
+        awaitTag("composer")
+    }
+
     // While text streams, polling the semantics tree from the instrumentation
     // thread can race an AndroidComposeView draw. Wait for this specific turn
     // in the journal first, then assert that the answer is actually on screen.
@@ -252,8 +265,7 @@ class NexusSmokeTest {
         compose.onNodeWithTag("setup-finish").performClick()
         compose.onNodeWithTag("tab-chat").performClick()
         awaitTag("composer")
-        compose.onNode(hasContentDescription("Новый чат")).performClick()
-        Thread.sleep(1_000)
+        openEmptyChat()
         awaitText("Контекст · ∞")
         compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним предложением: что такое NEXUS?")
         awaitTag("send")
@@ -285,8 +297,7 @@ class NexusSmokeTest {
         assertTrue("Gemma must download and activate", count("setup-error") == 0)
         compose.onNodeWithTag("setup-finish").performClick()
         awaitTag("composer")
-        compose.onNode(hasContentDescription("Новый чат")).performClick()
-        Thread.sleep(1_000)
+        openEmptyChat()
         compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним предложением: чем ты можешь помочь?")
         awaitTag("send")
         sendAndAwaitAnswer(900_000)
@@ -314,8 +325,7 @@ class NexusSmokeTest {
         compose.onNodeWithTag("setup-finish").performClick()
         compose.onNodeWithTag("tab-chat").performClick()
         awaitTag("composer")
-        compose.onNode(hasContentDescription("Новый чат")).performClick()
-        Thread.sleep(1_000)
+        openEmptyChat()
         compose.onNodeWithTag("composer").performTextInput(question)
         awaitTag("send")
         sendAndAwaitAnswer(timeout)
@@ -369,7 +379,7 @@ class NexusSmokeTest {
         awaitTag("tab-chat")
         compose.onNodeWithTag("tab-chat").performClick()
         awaitTag("composer")
-        compose.onNode(hasContentDescription("Новый чат")).performClick()
+        openEmptyChat()
         val previousMessages = count("nex-message")
         compose.onNodeWithTag("composer").performTextInput(
             "Ответь одним коротким предложением без доступа к интернету: что такое NEXUS?"
