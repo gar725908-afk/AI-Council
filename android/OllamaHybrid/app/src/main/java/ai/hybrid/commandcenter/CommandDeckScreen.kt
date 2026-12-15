@@ -195,8 +195,10 @@ fun CommandDeckScreen(
     var health by remember { mutableStateOf<HealthCheckResult?>(null) }
     var overviewOpen by remember { mutableStateOf(false) }
 
-    // Re-read while something is in flight; otherwise refresh slowly.
-    LaunchedEffect(Unit) {
+    // The setup wizard overlays Home. Refresh as soon as its model changes,
+    // even if the previous snapshot was waiting for the next polling interval.
+    LaunchedEffect(chat?.providerKind, chat?.endpoint, chat?.model, chat?.activeOnDeviceModel?.id) {
+        health = null
         while (true) {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching { loadDeckState(context.applicationContext) }

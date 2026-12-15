@@ -1,7 +1,9 @@
 package ai.hybrid.commandcenter
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Log
+import ai.hybrid.commandcenter.nexus.MissionStatus
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -68,6 +70,30 @@ class NexusSmokeTest {
 
     private fun count(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
 
+    // While text streams, polling the semantics tree from the instrumentation
+    // thread can race an AndroidComposeView draw. Wait for this specific turn
+    // in the journal first, then assert that the answer is actually on screen.
+    private fun sendAndAwaitAnswer(timeout: Long) {
+        val journal = (instrumentation.targetContext.applicationContext as NexusApplication).missionJournal
+        val previous = journal.getRecentMissions().mapTo(mutableSetOf()) { it.id }
+        compose.onNodeWithTag("send").performClick()
+        val deadline = SystemClock.elapsedRealtime() + timeout
+        while (true) {
+            val result = journal.getRecentMissions().firstOrNull { it.id !in previous }
+            if (result != null && result.status !in setOf(
+                    MissionStatus.DRAFT, MissionStatus.QUEUED, MissionStatus.RUNNING, MissionStatus.VERIFYING
+                )) {
+                assertTrue("Answer failed: ${result.status} ${result.error}", result.status == MissionStatus.COMPLETED)
+                assertTrue("Missing answer in journal", !result.result.isNullOrBlank())
+                break
+            }
+            assertTrue("No completed answer within ${timeout}ms", SystemClock.elapsedRealtime() < deadline)
+            Thread.sleep(350)
+        }
+        awaitTag("nex-message")
+        assertTrue("Unexpected chat error", count("error-panel") == 0)
+    }
+
     @Test
     fun a_ownerJourney() {
         // 1. First launch: the core setup opens by itself.
@@ -89,6 +115,7 @@ class NexusSmokeTest {
 
         // 3. Command Deck with a connected core.
         awaitTag("composer")
+        awaitText("ЯДРО ПОДКЛЮЧЕНО")
         shot("04_home_ready")
 
         // Change the real chat setting, reopen it, then return to Auto for the journey.
@@ -127,11 +154,7 @@ class NexusSmokeTest {
         // 4. A real question, a real streamed answer.
         compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним коротким предложением: кто ты?")
         awaitTag("send")
-        compose.onNodeWithTag("send").performClick()
-        compose.waitUntil(300_000) {
-            compose.onAllNodes(hasTestTag("nex-message")).fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodes(hasTestTag("error-panel")).fetchSemanticsNodes().isNotEmpty()
-        }
+        sendAndAwaitAnswer(300_000)
         shot("05_chat_answer")
         assertTrue("NEX must answer through Ollama, got an error panel instead", count("error-panel") == 0)
 
