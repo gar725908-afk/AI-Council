@@ -5,7 +5,6 @@ import android.util.Log
 import ai.hybrid.commandcenter.nexus.MissionStatus
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -72,13 +71,21 @@ class NexusSmokeTest {
     // While text streams, polling the semantics tree from the instrumentation
     // thread can race an AndroidComposeView draw. Wait for this specific turn
     // in the journal first, then assert that the answer is actually on screen.
-    private fun sendAndAwaitAnswer(timeout: Long) {
+    private fun sendAndAwaitAnswer(timeout: Long, fromHome: Boolean = false, thinkingShot: String? = null) {
         val journal = (instrumentation.targetContext.applicationContext as NexusApplication).missionJournal
         val previous = journal.getRecentMissions().mapTo(mutableSetOf()) { it.id }
-        compose.onNodeWithTag("send").performScrollTo().performClick()
-        // Keep advancing the Compose frame clock so the pending Home submission
-        // can switch tabs and launch its effect before we wait for the journal.
-        awaitTag("chat-agent")
+        val send = compose.onNodeWithTag("send")
+        if (fromHome) {
+            send.performScrollTo().performClick()
+            // Advance the frame clock through the tab switch and pending submission.
+            awaitTag("chat-agent")
+        } else {
+            send.performClick()
+        }
+        if (thinkingShot != null) {
+            Thread.sleep(5_000)
+            shot(thinkingShot, idle = false)
+        }
         compose.waitUntil(timeout) {
             val result = journal.getRecentMissions().firstOrNull { it.id !in previous }
             if (result != null && result.status !in setOf(
@@ -159,7 +166,7 @@ class NexusSmokeTest {
         compose.onNodeWithTag("composer").performScrollTo().performTextInput(question)
         awaitText(question)
         awaitTag("send")
-        sendAndAwaitAnswer(300_000)
+        sendAndAwaitAnswer(300_000, fromHome = true)
         shot("05_chat_answer")
         assertTrue("NEX must answer through Ollama, got an error panel instead", count("error-panel") == 0)
 
@@ -250,13 +257,7 @@ class NexusSmokeTest {
         awaitText("Контекст · ∞")
         compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним предложением: что такое NEXUS?")
         awaitTag("send")
-        compose.onNodeWithTag("send").performClick()
-        Thread.sleep(5_000)
-        shot("16_phone_thinking", idle = false)
-        compose.waitUntil(600_000) {
-            compose.onAllNodes(hasTestTag("nex-message")).fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodes(hasTestTag("error-panel")).fetchSemanticsNodes().isNotEmpty()
-        }
+        sendAndAwaitAnswer(600_000, thinkingShot = "16_phone_thinking")
         shot("17_phone_answer")
         assertTrue("NEX must answer from the on-device model", count("error-panel") == 0)
     }
@@ -288,11 +289,7 @@ class NexusSmokeTest {
         Thread.sleep(1_000)
         compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним предложением: чем ты можешь помочь?")
         awaitTag("send")
-        compose.onNodeWithTag("send").performClick()
-        compose.waitUntil(900_000) {
-            compose.onAllNodes(hasTestTag("nex-message")).fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodes(hasTestTag("error-panel")).fetchSemanticsNodes().isNotEmpty()
-        }
+        sendAndAwaitAnswer(900_000)
         shot("19_gemma_answer")
         assertTrue("NEX must answer from Gemma on LiteRT-LM", count("error-panel") == 0)
     }
@@ -321,11 +318,7 @@ class NexusSmokeTest {
         Thread.sleep(1_000)
         compose.onNodeWithTag("composer").performTextInput(question)
         awaitTag("send")
-        compose.onNodeWithTag("send").performClick()
-        compose.waitUntil(timeout) {
-            compose.onAllNodes(hasTestTag("nex-message")).fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodes(hasTestTag("error-panel")).fetchSemanticsNodes().isNotEmpty()
-        }
+        sendAndAwaitAnswer(timeout)
         shot(shotName)
         assertTrue("NEX must answer ($shotName)", count("error-panel") == 0)
     }
@@ -382,10 +375,9 @@ class NexusSmokeTest {
             "Ответь одним коротким предложением без доступа к интернету: что такое NEXUS?"
         )
         awaitTag("send")
-        compose.onNodeWithTag("send").performClick()
-        compose.waitUntil(600_000) {
-            count("error-panel") > 0 ||
-                (count("nex-message") >= previousMessages + 1 && count("nex-streaming") == 0)
+        sendAndAwaitAnswer(600_000)
+        compose.waitUntil(30_000) {
+            count("nex-message") >= previousMessages + 1 && count("nex-streaming") == 0
         }
         assertTrue("the local model must answer without network access", count("error-panel") == 0)
         // nex-message tags belong only to assistant transmissions; user-message has its own tag.
