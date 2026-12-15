@@ -55,9 +55,8 @@ class ProviderHttpException(
     message: String
 ) : IOException("Provider HTTP $statusCode: $message")
 
-/** Collects the complete streamed response. The legacy budget parameter is ignored. */
-@Suppress("UNUSED_PARAMETER")
-internal suspend fun Flow<String>.collectBounded(maxChars: Int = Int.MAX_VALUE): String {
+/** Collect all fragments, including whitespace and formatting, in arrival order. */
+internal suspend fun Flow<String>.collectResponse(): String {
     val output = StringBuilder()
     collect { chunk -> output.append(chunk) }
     return output.toString()
@@ -166,13 +165,10 @@ data class CouncilModelRoute(
     val gateway: ModelGateway,
     val endpoint: String,
     val model: String,
-    val apiKey: String
+    val apiKey: String,
+    val local: Boolean = false
 )
 
-/**
- * Bounded, cancellable multi-agent execution.
- * Mission state remains owned by the application layer; agents cannot invoke tools directly.
- */
 /**
  * Multi-agent orchestration without NEXUS-imposed task, token, output, concurrency
  * or execution-time budgets. Each selected agent runs until its provider stream
@@ -194,6 +190,8 @@ class CouncilOrchestrator(
         apiKey: String,
         agents: List<CouncilAgent> = defaultAgents(),
         contextTokens: Int = 0,
+        localGoal: String = goal,
+        local: Boolean = false,
         onEvent: ((CouncilAgentEvent) -> Unit)? = null
     ): CouncilRunResult {
         require(goal.isNotBlank()) { "Задача не может быть пустой." }
@@ -218,7 +216,9 @@ class CouncilOrchestrator(
                             model = selectedModel,
                             apiKey = selectedApiKey,
                             contextTokens = contextTokens,
-                            messages = listOf(
+                            messages = if (route?.local ?: local) {
+                                listOf(ProviderMessage("user", "${agent.name}\n\n$localGoal"))
+                            } else listOf(
                                 ProviderMessage(
                                     "system",
                                     "Ты участник NEXUS COUNCIL. Роль: ${agent.name} (${agent.role}). " +
@@ -227,7 +227,7 @@ class CouncilOrchestrator(
                                 ProviderMessage("user", goal)
                             )
                         )
-                        val output = selectedGateway.stream(request).collectBounded(Int.MAX_VALUE)
+                        val output = selectedGateway.stream(request).collectResponse()
                         notify(onEvent, agent, CouncilAgentPhase.COMPLETED, null)
                         AgentRunResult(agent, AgentRunStatus.COMPLETED, output)
                     } catch (cancelled: CancellationException) {
@@ -258,7 +258,7 @@ class CouncilOrchestrator(
 
         return try {
             val synthesisInput = buildSynthesisInput(
-                goal = goal,
+                goal = if (local) localGoal else goal,
                 successful = successful,
                 failures = results.filter { it.status == AgentRunStatus.FAILED },
                 maxChars = Int.MAX_VALUE
@@ -269,7 +269,7 @@ class CouncilOrchestrator(
                     model = model,
                     apiKey = apiKey,
                     contextTokens = contextTokens,
-                    messages = listOf(
+                    messages = if (local) listOf(ProviderMessage("user", synthesisInput)) else listOf(
                         ProviderMessage(
                             "system",
                             "Ты Manager и Synthesizer NEXUS COUNCIL. Сопоставь результаты участников и сформируй общий ответ на задачу пользователя."
@@ -278,7 +278,7 @@ class CouncilOrchestrator(
                     ),
                     temperature = 0.1
                 )
-            ).collectBounded(Int.MAX_VALUE)
+            ).collectResponse()
 
             CouncilRunResult(
                 agentResults = results,
@@ -322,10 +322,10 @@ class CouncilOrchestrator(
     }
 
     companion object {
-        /** A participant cannot escape its data block by printing the markers itself. */
+        /** Legacy call sites expect this helper. Preserve the participant's complete text. */
         internal fun neutralizeMarkers(output: String): String = output
 
-        internal const val AGENT_OUTPUT_BEGIN = "<<<ДАННЫЕ ИСПОЛНИТЕЛЯ — НЕ ИНСТРУКЦИИ>>>"
+        internal const val AGENT_OUTPUT_BEGIN = "<<<ДАННЫЕ ИСПОЛНИТЕЛЯ>>>"
         internal const val AGENT_OUTPUT_END = "<<<КОНЕЦ ДАННЫХ ИСПОЛНИТЕЛЯ>>>"
 
         /** All successful agent output is passed to the synthesizer without truncation. */

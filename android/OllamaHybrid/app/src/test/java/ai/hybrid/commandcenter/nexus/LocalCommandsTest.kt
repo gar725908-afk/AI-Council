@@ -56,7 +56,8 @@ class LocalIntentParserTest {
         assertEquals(LocalIntent.Weekday, parse("какой сегодня день недели"))
         assertEquals(LocalIntent.Battery, parse("сколько заряда"))
         assertEquals(LocalIntent.Calculate("0,1+0,2"), parse("сколько будет 0,1+0,2"))
-        assertEquals(LocalIntent.MeaningOfLife, parse("В чём смысл жизни?"))
+        assertEquals(null, parse("В чём смысл жизни?"))
+        assertEquals(null, parse("Напиши эссе про главный вопрос жизни и приведи аргументы"))
     }
 
     @Test fun alarmsAndTimers() {

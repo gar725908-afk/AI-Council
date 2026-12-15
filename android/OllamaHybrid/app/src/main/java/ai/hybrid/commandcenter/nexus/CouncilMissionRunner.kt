@@ -1,5 +1,6 @@
 package ai.hybrid.commandcenter.nexus
 
+import ai.hybrid.commandcenter.usesLocalPrompt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -32,6 +33,7 @@ class CouncilMissionRunner(
         val useOnDeviceModel: Boolean,
         val maxParallelAgents: Int = Int.MAX_VALUE,
         val contextTokens: Int = 0,
+        val localGoal: String = goal,
         /** Live orchestrator events; not supported on the on-device path yet. */
         val onAgentEvent: ((CouncilAgentEvent) -> Unit)? = null
     )
@@ -47,7 +49,7 @@ class CouncilMissionRunner(
         require(request.missionId.isNotBlank()) { "Mission id must not be blank." }
 
         val result = if (request.useOnDeviceModel) {
-            engineRegistry.runLocalCouncil(request.goal, contextTokens = request.contextTokens)
+            engineRegistry.runLocalCouncil(request.localGoal, contextTokens = request.contextTokens)
         } else {
             val activeRoutingPolicy = withContext(Dispatchers.IO) {
                 evolutionExecutor.activeConfiguration(EvolutionChangeKind.ROUTING_POLICY)
@@ -68,6 +70,8 @@ class CouncilMissionRunner(
                 apiKey = request.apiKey,
                 agents = request.agents,
                 contextTokens = request.contextTokens,
+                localGoal = request.localGoal,
+                local = request.providerKind.usesLocalPrompt(request.endpoint),
                 onEvent = request.onAgentEvent
             )
         }
@@ -122,7 +126,8 @@ class CouncilMissionRunner(
                 gateway = defaultGateway,
                 endpoint = request.endpoint,
                 model = modelOverride ?: request.model,
-                apiKey = request.apiKey
+                apiKey = request.apiKey,
+                local = routeKind.usesLocalPrompt(request.endpoint)
             )
         }
         val profile = settingsStore.load(routeKind.name)
@@ -148,7 +153,8 @@ class CouncilMissionRunner(
             gateway = engineRegistry.gateway(routeKind),
             endpoint = routeEndpoint,
             model = routeModel,
-            apiKey = routeKey
+            apiKey = routeKey,
+            local = routeKind.usesLocalPrompt(routeEndpoint)
         )
     }
 

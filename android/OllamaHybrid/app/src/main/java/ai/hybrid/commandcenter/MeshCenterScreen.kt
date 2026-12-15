@@ -6,6 +6,7 @@ import ai.hybrid.commandcenter.mesh.MeshInvite
 import ai.hybrid.commandcenter.mesh.MeshNode
 import ai.hybrid.commandcenter.mesh.MeshOp
 import ai.hybrid.commandcenter.mesh.MeshPolicy
+import ai.hybrid.commandcenter.mesh.MeshTaskOutcome
 import ai.hybrid.commandcenter.mesh.MeshProfile
 import ai.hybrid.commandcenter.mesh.MeshRuntime
 import ai.hybrid.commandcenter.mesh.MeshService
@@ -98,11 +99,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * NEXUS Mesh Center: this phone's identity and worker, pairing with the
- * owner's other phones, the trusted devices, real tasks and the security log.
- * Every value on this screen comes from a handshake, a message or a measurement.
- */
+/** Keep the full input for the selected peer, including when its protocol rejects the task. */
+internal suspend fun submitMeshPrompt(
+    prompt: String,
+    submit: suspend (JSONObject) -> MeshTaskOutcome
+): MeshTaskOutcome = try {
+    submit(JSONObject().put("prompt", prompt))
+} catch (error: IllegalArgumentException) {
+    MeshTaskOutcome(false, null, error.message ?: "Не удалось сформировать задание Mesh.", 0)
+}
+
+/** Mesh identity, worker, trusted devices, current tasks and security log. */
 @Composable
 fun MeshCenterScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -350,7 +357,7 @@ private fun MeshContent(node: MeshNode, messengerRequester: BringIntoViewRequest
                 style = NexusTypography.bodySmall, color = Cyber.TextDim
             )
             HudTextField(
-                essPrompt, { essPrompt = it.take(4_000) }, label = "Запрос для Neural Fabric",
+                essPrompt, { essPrompt = it }, label = "Запрос для Neural Fabric",
                 placeholder = "Например: кратко объясни, что такое NEXUS", accent = Cyber.Cyan, testTag = "mesh-ess-prompt"
             )
             HudButton(
@@ -359,7 +366,7 @@ private fun MeshContent(node: MeshNode, messengerRequester: BringIntoViewRequest
                     essBusy = true
                     essResult = null
                     scope.launch {
-                        val outcome = node.runOnBestRemote(MeshOp.INFERENCE_RUN, JSONObject().put("prompt", essPrompt))
+                        val outcome = submitMeshPrompt(essPrompt) { node.runOnBestRemote(MeshOp.INFERENCE_RUN, it) }
                         val executorName = peers.firstOrNull { it.fingerprint == outcome.executorFingerprint }?.name
                             ?: outcome.executorFingerprint?.take(12)
                         essResult = if (outcome.ok) "Исполнитель: ${executorName ?: "узел"}. ${outcome.output}"
@@ -746,13 +753,13 @@ private fun PeerCard(node: MeshNode, peer: TrustedPeer, online: ai.hybrid.comman
                     icon = NexIcons.Activity, accent = accent, enabled = !busy, height = 40.dp)
                 HudButton("Отозвать", { node.revoke(peer.fingerprint) }, style = HudButtonStyle.Danger, height = 40.dp)
             }
-            HudTextField(prompt, { prompt = it.take(4_000) }, label = "Задача для этого телефона",
+            HudTextField(prompt, { prompt = it }, label = "Задача для этого телефона",
                 placeholder = "Например: кратко объясни, что такое NEXUS", accent = accent, testTag = "mesh-task-" + peer.deviceId)
             HudButton(if (busy) "Выполняется…" else "Выполнить там", {
                 busy = true
                 result = null
                 scope.launch {
-                    val outcome = node.runRemote(peer.fingerprint, MeshOp.INFERENCE_RUN, JSONObject().put("prompt", prompt))
+                    val outcome = submitMeshPrompt(prompt) { node.runRemote(peer.fingerprint, MeshOp.INFERENCE_RUN, it) }
                     result = if (outcome.ok) outcome.output else "Отказ: " + outcome.error
                     busy = false
                 }
@@ -782,7 +789,7 @@ private fun TaskRow(task: MeshTaskRecord) {
             Text(task.op.title + " · " + task.peerName, style = CyberText.Heading.copy(fontSize = 13.sp), color = Cyber.Text, maxLines = 1)
             val duration = task.finishedAt?.let { " · " + String.format(Locale.ROOT, "%.1f с", (it - task.startedAt) / 1000.0) } ?: ""
             HudLabel(task.status.title + duration + if (task.note.isNotBlank()) " · " + task.note else "", color = color, maxLines = 2)
-            task.output?.let { Text(it.take(160), style = NexusTypography.bodySmall, color = Cyber.TextDim, maxLines = 3) }
+            task.output?.let { Text(it, style = NexusTypography.bodySmall, color = Cyber.TextDim) }
         }
     }
 }

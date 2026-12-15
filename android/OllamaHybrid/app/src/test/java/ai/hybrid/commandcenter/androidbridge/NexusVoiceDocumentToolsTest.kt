@@ -23,7 +23,14 @@ class NexusVoiceDocumentToolsTest {
         assertTrue(local.all().map { it.id }.toSet() == runtime.registry.all().map { it.id }.toSet())
         local.all().forEach { assertTrue(it.id, localInstruction.contains(it.id)) }
         assertTrue(!localInstruction.contains("do not blindly", ignoreCase = true))
-        assertTrue(localInstruction.contains(call("documents.rename", """{"path":"заметка.txt","name":"черновик.txt"}""")))
+        assertTrue(localInstruction.contains(AgentToolCallProtocol.OPEN))
+        assertTrue(localInstruction.contains(AgentToolCallProtocol.CLOSE))
+        assertTrue(!localInstruction.contains("черновик.txt"))
+        assertTrue(!localInstruction.contains("User:"))
+        assertTrue(!localInstruction.contains("Assistant:"))
+        assertTrue(!localInstruction.contains("For device commands"))
+        assertTrue(!localInstruction.contains("Use native file tools"))
+        assertTrue(!localInstruction.contains("Check the returned output"))
         assertTrue(!AgentToolCallProtocol.systemInstruction(remote).contains("черновик.txt"))
         val actions = mapOf(
             "documents.rename" to """{"path":"Черновики/один.txt","name":"два.txt"}""",

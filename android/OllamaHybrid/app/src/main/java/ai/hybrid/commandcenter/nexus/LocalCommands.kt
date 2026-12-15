@@ -25,7 +25,6 @@ sealed interface LocalIntent {
     data class SetTimer(val seconds: Int) : LocalIntent
     data object ShowAlarms : LocalIntent
     data class OpenApp(val app: LocalApp) : LocalIntent
-    data object MeaningOfLife : LocalIntent
 }
 
 /**
@@ -51,7 +50,6 @@ object LocalIntentParser {
         if (Regex("^(какое\\s+(сегодня\\s+)?число|какая\\s+(сегодня\\s+)?дата|какое\\s+число\\s+сегодня|сегодняшняя\\s+дата|дата)$").matches(text)) return LocalIntent.Date
         if (Regex("^(какой\\s+(сегодня\\s+)?день(\\s+недели)?|какой\\s+день\\s+недели(\\s+сегодня)?|день\\s+недели)$").matches(text)) return LocalIntent.Weekday
         if (Regex("^(сколько\\s+(осталось\\s+)?заряда|какой\\s+заряд(\\s+батареи)?|заряд(\\s+батареи)?|сколько\\s+процентов\\s+(батареи|заряда)|батарея)$").matches(text)) return LocalIntent.Battery
-        if (Regex("^((в\\s+)?чем|каков|какой)?\\s*смысл\\s+жизни$").matches(text) || "главный вопрос жизни" in text) return LocalIntent.MeaningOfLife
 
         // exact arithmetic
         val math = Regex("^(сколько\\s+будет|посчитай|вычисли|реши|подсчитай|calc)\\s+(.+)$").find(text)?.groupValues?.get(2) ?: text
@@ -183,7 +181,6 @@ class LocalCommandExecutor(private val context: Context) {
         is LocalIntent.Calculate -> runCatching {
             "= " + ExactCalculator.format(ExactCalculator.evaluate(intent.expression))
         }.getOrElse { "Не смог посчитать: " + (it.message ?: "ошибка в выражении") }
-        LocalIntent.MeaningOfLife -> "42. Главное — без паники. 🌌"
         else -> perform(intent)
     }
 

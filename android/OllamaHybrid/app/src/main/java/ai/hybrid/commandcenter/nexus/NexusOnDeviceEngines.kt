@@ -12,30 +12,52 @@ import java.io.Closeable
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * One serialized owner for LiteRT-LM's Engine and Conversation lifecycle.
- * All SDK operations are serialized. Model initialization is performed off the main thread.
- */
 /** Engines that can load their model ahead of the first question. */
 interface Prewarmable {
     suspend fun prewarm(contextTokens: Int = 0)
 }
 
+/**
+ * One request owns the engine until its producer and cancellation handlers exit.
+ * A cancelled waiter never installs a callback on the active request's engine.
+ */
+internal class LocalGenerationQueue {
+    private val gate = Mutex()
+
+    fun stream(produce: suspend ProducerScope<String>.() -> Unit): Flow<String> = flow {
+        gate.withLock { emitAll(callbackFlow(produce)) }
+    }
+}
+
+/** System text is supplied separately in ConversationConfig. The final turn is sent live. */
+internal fun liteRtTurns(messages: List<ProviderMessage>): List<Message> = messages.mapNotNull { message ->
+    when (message.role) {
+        "system" -> null
+        "user" -> Message.user(message.content)
+        "assistant" -> Message.model(message.content)
+        "tool" -> Message.tool(Contents.of(message.content))
+        else -> error("Неизвестная роль LiteRT-LM: ${message.role}")
+    }
+}
+
+/** Owns LiteRT-LM's Engine and Conversation on a single SDK dispatcher. */
 class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     private val appContext = context.applicationContext
     private val storage = NexusModelStorage(appContext)
@@ -49,15 +71,11 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     @Volatile private var loadedPath: String? = null
     private var loadedContextTokens = 0
     private val closed = AtomicBoolean(false)
-    private val generation = AtomicLong(0)
+    private val generations = LocalGenerationQueue()
 
-    override fun stream(request: CompletionRequest): Flow<String> = callbackFlow {
+    override fun stream(request: CompletionRequest): Flow<String> = generations.stream {
         check(!closed.get()) { "LiteRT-LM gateway уже закрыт." }
         require(request.apiKey.isBlank()) { "Локальный LiteRT-LM не использует API-ключ." }
-        require(request.messages.any { it.role == "user" }) {
-            "Для локальной модели необходимо user-сообщение."
-        }
-        val requestGeneration = generation.incrementAndGet()
         val producer = this
         val job = launch {
             try {
@@ -73,29 +91,31 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                         ensureEngine(record, request.contextTokens)
                         // Each gateway request carries complete chat history. Recreate the conversation
                         // when the history changes so old model state cannot leak between AI Studio turns.
-                        replaceConversation(request)
+                        val turns = liteRtTurns(request.messages)
+                        require(turns.isNotEmpty()) { "Для локальной модели необходимо сообщение." }
+                        replaceConversation(request, turns.dropLast(1))
                         val current = checkNotNull(conversation)
-                        val lastUser = request.messages.last { it.role == "user" }
-                        current.sendMessageAsync(lastUser.content).collect { chunk ->
-                            if (generation.get() == requestGeneration) producer.send(chunk.toString())
+                        try {
+                            current.sendMessageAsync(turns.last()).collect { chunk ->
+                                if (closed.get()) throw CancellationException("LiteRT-LM gateway закрыт.")
+                                producer.send(chunk.toString())
+                            }
+                        } catch (cancel: CancellationException) {
+                            // Cancel this exact conversation before releasing the SDK lock.
+                            runCatching { current.cancelProcess() }
+                            throw cancel
                         }
                     }
                 }
                 close()
             } catch (cancel: CancellationException) {
+                close(cancel)
                 throw cancel
             } catch (error: Throwable) {
                 close(error)
             }
         }
-        awaitClose {
-            generation.incrementAndGet()
-            job.cancel()
-            // Schedule cancellation behind any in-progress SDK operation on the owner executor.
-            runCatching {
-                executor.execute { runCatching { conversation?.cancelProcess() } }
-            }
-        }
+        awaitClose { job.cancel() }
     }
 
     override suspend fun prewarm(contextTokens: Int) {
@@ -139,20 +159,12 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         loadedContextTokens = contextTokens
     }
 
-    private fun replaceConversation(request: CompletionRequest) {
+    private fun replaceConversation(request: CompletionRequest, initial: List<Message>) {
         val previous = conversation
         conversation = null
         previous?.close()
-        val lastUserIndex = request.messages.indexOfLast { it.role == "user" }
         val systemText = request.messages.filter { it.role == "system" }
             .joinToString("\n\n") { it.content }
-        val initial = request.messages.take(lastUserIndex).mapNotNull { message ->
-            when (message.role) {
-                "user" -> Message.user(message.content)
-                "assistant" -> Message.model(message.content)
-                else -> null
-            }
-        }
         val config = ConversationConfig(
             systemInstruction = systemText.takeIf { it.isNotBlank() }?.let { Contents.of(it) },
             initialMessages = initial
@@ -172,12 +184,12 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        generation.incrementAndGet()
         runCatching {
             executor.execute {
                 runCatching {
                     val oldConversation = conversation
                     conversation = null
+                    runCatching { oldConversation?.cancelProcess() }
                     runCatching { oldConversation?.close() }
                     val oldEngine = engine
                     engine = null
@@ -207,13 +219,13 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     private val mutex = Mutex()
     private val handleLock = ReentrantReadWriteLock()
     private val closed = AtomicBoolean(false)
-    private val generation = AtomicLong(0L)
+    private val generations = LocalGenerationQueue()
     @Volatile private var handle: Long = 0L
     @Volatile private var loadedKey: String? = null
     @Volatile private var loadedStyle: PromptStyle = PromptStyle.CHATML
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    override fun stream(request: CompletionRequest): Flow<String> = callbackFlow {
+    override fun stream(request: CompletionRequest): Flow<String> = generations.stream {
         check(!closed.get()) { "llama.cpp gateway уже закрыт." }
         require(request.apiKey.isBlank()) { "Локальный llama.cpp не использует API-ключ." }
         val nativeHandle = getOrCreateHandle()
@@ -222,7 +234,6 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
         val prompt = withContext(Dispatchers.IO) {
             withHandle(nativeHandle) { buildPrompt(it, loadedStyle, request.messages) }
         }
-        val requestGeneration = generation.incrementAndGet()
         val job = launch(Dispatchers.IO) {
             val readLock = handleLock.readLock()
             readLock.lock()
@@ -234,7 +245,7 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                     nativeHandle, prompt.toByteArray(Charsets.UTF_8), 0, request.temperature.toFloat(),
                     object : LlamaTokenSink {
                         override fun onToken(value: ByteArray): Boolean {
-                            if (generation.get() != requestGeneration) return false
+                            if (closed.get()) return false
                             return channel.trySendBlocking(String(value, Charsets.UTF_8)).isSuccess
                         }
                     },
@@ -248,7 +259,6 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
             }
         }
         awaitClose {
-            generation.incrementAndGet()
             val readLock = handleLock.readLock()
             readLock.lock()
             try {
@@ -345,7 +355,6 @@ class LlamaCppGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        generation.incrementAndGet()
         runCatching {
             cleanupExecutor.execute {
                 val readLock = handleLock.readLock()

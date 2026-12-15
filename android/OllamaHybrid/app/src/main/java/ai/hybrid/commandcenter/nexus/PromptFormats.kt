@@ -14,10 +14,21 @@ object PromptFormats {
         PromptStyle.NATIVE -> null
     }
 
-    /** Messages for llama.cpp's template engine: templates that ignore "system" still get the persona. */
+    // Some built-in llama.cpp and Gemma templates only recognize two turn roles.
+    // Label plain-text tool data explicitly so those templates cannot discard it.
+    private fun portableTurns(messages: List<ProviderMessage>): List<ProviderMessage> =
+        messages.mapNotNull { message ->
+            when (message.role) {
+                "user", "assistant" -> message
+                "tool" -> ProviderMessage("user", "[tool]\n" + message.content)
+                else -> null
+            }
+        }
+
+    /** Templates without a system role receive supplied system text in their first user turn. */
     fun nativeMessages(messages: List<ProviderMessage>): List<ProviderMessage> {
-        val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content.trim() }
-        val turns = messages.filter { it.role == "user" || it.role == "assistant" }
+        val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
+        val turns = portableTurns(messages)
         if (system.isBlank()) return turns
         val firstUser = turns.indexOfFirst { it.role == "user" }
         if (firstUser < 0) return listOf(ProviderMessage("user", system)) + turns
@@ -29,9 +40,9 @@ object PromptFormats {
     private fun chatMl(messages: List<ProviderMessage>): String = buildString {
         val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
         if (system.isNotBlank()) {
-            append("<|im_start|>system\n").append(system.trim()).append("<|im_end|>\n")
+            append("<|im_start|>system\n").append(system).append("<|im_end|>\n")
         }
-        messages.filter { it.role == "user" || it.role == "assistant" }.forEach { message ->
+        messages.filter { it.role != "system" }.forEach { message ->
             append("<|im_start|>").append(message.role).append('\n')
             append(message.content).append("<|im_end|>\n")
         }
@@ -40,9 +51,9 @@ object PromptFormats {
 
     /** Formats a Gemma 4 conversation; BOS is added by the tokenizer. */
     private fun gemma4(messages: List<ProviderMessage>): String = buildString {
-        val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content.trim() }
+        val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
         if (system.isNotBlank()) append("<|turn>system\n").append(system).append("<turn|>\n")
-        messages.filter { it.role == "user" || it.role == "assistant" }.forEach { message ->
+        portableTurns(messages).forEach { message ->
             append("<|turn>").append(if (message.role == "assistant") "model" else "user").append('\n')
             append(message.content).append("<turn|>\n")
         }

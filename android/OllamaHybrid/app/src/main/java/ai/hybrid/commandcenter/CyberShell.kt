@@ -269,13 +269,17 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
     val smooth by animateFloatAsState(level, tween(120), label = "mic")
 
     fun submit(text: String) {
-        val question = text.trim()
+        val question = text
         if (question.isBlank()) return
         if (chat.isRunning) {
             line = "В чате ещё готовится ответ."
             return
         }
         if (!chat.send(question, fromVoice = true)) {
+            if (!chat.settingsLoaded || chat.conversationId == null) {
+                line = "Чат ещё загружается."
+                return
+            }
             onClose()
             onNeedSetup()
             return

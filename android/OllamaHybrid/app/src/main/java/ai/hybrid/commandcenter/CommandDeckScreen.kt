@@ -543,7 +543,7 @@ private fun Composer(
 
     fun send() {
         if (task.isBlank()) return
-        onCompose(task.trim(), if (target == 0) DeckTarget.STUDIO else DeckTarget.COUNCIL)
+        onCompose(task, if (target == 0) DeckTarget.STUDIO else DeckTarget.COUNCIL)
         onTaskChange("")
     }
 

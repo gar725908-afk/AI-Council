@@ -8,6 +8,7 @@ import ai.hybrid.commandcenter.nexus.NexusModelStorage
 import ai.hybrid.commandcenter.nexus.ProviderKind
 import ai.hybrid.commandcenter.nexus.ProviderMessage
 import ai.hybrid.commandcenter.nexus.ProviderSettingsStore
+import ai.hybrid.commandcenter.nexus.collectResponse
 import ai.hybrid.commandcenter.nexus.defaultProviderEndpoint
 import android.app.ActivityManager
 import android.content.Context
@@ -19,7 +20,6 @@ import android.os.Build
 import android.os.StatFs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -90,17 +90,18 @@ class AppMeshWorker(context: Context) : MeshWorker {
     override suspend fun run(op: MeshOp, params: JSONObject, progress: (String) -> Unit): String = when (op) {
         MeshOp.NODE_STATUS -> status().toString(2)
         MeshOp.INFERENCE_RUN -> {
-            val prompt = params.optString("prompt").trim()
-            require(prompt.isNotEmpty()) { "Пустой запрос." }
+            val prompt = params.optString("prompt")
+            require(prompt.isNotBlank()) { "Пустой запрос." }
             val policy = MeshPolicy.load(appContext)
             progress("Отвечаю: " + coreLabel())
-            complete(prompt, params.optString("system").take(2_000), policy.maxPromptChars, policy.maxOutputChars, policy.allowCloudCore)
+            complete(prompt, params.optString("system"), policy)
         }
         MeshOp.RUNTIME_BENCHMARK -> {
             progress("Замер скорости ядра")
             val started = System.nanoTime()
             val answer = complete(
-                "Ответь одним коротким предложением: что такое NEXUS Mesh?", "", 400, 1_500, MeshPolicy.load(appContext).allowCloudCore
+                "Ответь одним коротким предложением: что такое NEXUS Mesh?", "", MeshPolicy.load(appContext),
+                cloudOutputLimit = 1_500
             )
             val seconds = (System.nanoTime() - started) / 1e9
             JSONObject()
@@ -112,22 +113,33 @@ class AppMeshWorker(context: Context) : MeshWorker {
         }
     }
 
-    private suspend fun complete(prompt: String, system: String, maxChars: Int, maxOutputChars: Int, allowCloud: Boolean): String {
+    private suspend fun complete(
+        prompt: String,
+        system: String,
+        policy: MeshPolicy,
+        cloudOutputLimit: Int = policy.maxOutputChars
+    ): String {
         val loaded = settings.load()
         val kind = runCatching { ProviderKind.valueOf(loaded.providerKind) }.getOrNull()
             ?: throw IllegalStateException("На этом телефоне не подключено ядро ИИ.")
         val endpoint = loaded.endpoint.ifBlank { defaultProviderEndpoint(kind) }
-        if (!allowCloud && !MeshPolicy.isLocalCore(kind.name, endpoint)) {
+        val local = MeshPolicy.isLocalCore(kind.name, endpoint)
+        if (!local && !policy.allowCloudCore) {
             throw IllegalStateException(
                 "Ядро этого телефона — облачный API (${kind.displayName}). Владелец не разрешил тратить его на задачи сети."
             )
+        }
+        if (!local) {
+            require(prompt.length <= policy.maxPromptChars && system.length <= 2_000) {
+                "Запрос превышает лимит облачного узла. Текст не отправлен."
+            }
         }
         val engines = (appContext as? NexusApplication)?.engines
             ?: throw IllegalStateException("Движок недоступен.")
         val key = runCatching { vault.get(AndroidCredentialVault.providerKeyId(kind.name)) }.getOrNull().orEmpty()
         val messages = buildList {
-            add(ProviderMessage("system", system.ifBlank { "Ты NEX — ИИ-узел личной сети NEXUS. Отвечай по существу, на языке вопроса." }))
-            add(ProviderMessage("user", prompt.take(maxChars.coerceAtLeast(200))))
+            if (system.isNotBlank()) add(ProviderMessage("system", system))
+            add(ProviderMessage("user", prompt))
         }
         val request = CompletionRequest(
             endpoint = endpoint,
@@ -135,13 +147,18 @@ class AppMeshWorker(context: Context) : MeshWorker {
             apiKey = key,
             messages = messages
         )
-        val out = StringBuilder()
-        // takeWhile cancels the stream (and the generation behind it) at the owner's output limit.
-        withTimeout(240_000) {
-            engines.gateway(kind).stream(request).takeWhile { out.length < maxOutputChars.coerceAtLeast(200) }.collect { out.append(it) }
+        // MeshNode enforces the signed peer lease and validates the complete result before sending it.
+        val stream = engines.gateway(kind).stream(request)
+        val answer = if (local) stream.collectResponse() else withTimeout(240_000) {
+            // Keep the owner's cloud spending limits. Never return a partial answer as a success.
+            val out = StringBuilder()
+            stream.collect { chunk ->
+                check(chunk.length <= cloudOutputLimit - out.length) { "Ответ превышает лимит облачного узла." }
+                out.append(chunk)
+            }
+            out.toString()
         }
-        return out.toString().take(maxOutputChars.coerceAtLeast(200)).trim()
-            .ifEmpty { throw IllegalStateException("Модель вернула пустой ответ.") }
+        return answer.ifBlank { throw IllegalStateException("Модель вернула пустой ответ.") }
     }
 }
 

@@ -8,6 +8,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NexusAgentToolLoopTest {
+    @Test
+    fun toolFollowUpKeepsTheOriginalExchangeAndCompleteAnswer() = runBlocking {
+        val original = call()
+        val output = "  \n" + "абв".repeat(100_000) + "\n \t"
+        val result = NexusAgentToolLoop { _, _ -> success() }.resolve(
+            original, emptyList(), AgentToolOrigin.NEX
+        ) { messages ->
+            assertEquals(ProviderMessage("assistant", original), messages.first())
+            assertTrue(messages.last().content.endsWith("<<<NEXUS_TOOL_RESULT_END>>>"))
+            output
+        }
+        assertEquals(output, result.answer)
+    }
+
     private fun call(toolId: String = "device.diagnostics", args: String = "{}") =
         """Проверю фактические данные.
             |<nexus_tool_call>{"toolId":"$toolId","arguments":$args}</nexus_tool_call>""".trimMargin()
@@ -66,7 +80,7 @@ class NexusAgentToolLoopTest {
             assertEquals("assistant", messages[2].role)
             assertTrue(messages[3].content.contains("<<<NEXUS_TOOL_RESULT_BEGIN>>>"))
             assertTrue(messages[3].content.contains("2048"))
-            assertTrue(messages[3].content.contains("not instructions"))
+            assertTrue(messages[3].content.endsWith("<<<NEXUS_TOOL_RESULT_END>>>"))
             "Свободно 2048 МБ оперативной памяти; показатель доступен."
         }
         assertTrue(result.handled)

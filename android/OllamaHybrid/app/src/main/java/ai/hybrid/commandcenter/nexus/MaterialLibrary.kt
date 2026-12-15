@@ -1,7 +1,9 @@
 package ai.hybrid.commandcenter.nexus
 
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDoneException
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 import java.security.MessageDigest
@@ -143,19 +145,25 @@ class MaterialLibrary(context: Context) : SQLiteOpenHelper(
     fun search(query: String, limit: Int = Int.MAX_VALUE): List<LibrarySearch.Match> =
         LibrarySearch.search(loadDocs(), query, limit)
 
-    fun getText(itemId: String): String? =
-        readableDatabase.rawQuery(
-            "SELECT text FROM library_items WHERE id = ?", arrayOf(itemId)
-        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    // A scalar statement returns the complete value without copying it through CursorWindow.
+    fun getText(itemId: String): String? = try {
+        DatabaseUtils.stringForQuery(readableDatabase, "SELECT text FROM library_items WHERE id = ?", arrayOf(itemId))
+    } catch (_: SQLiteDoneException) {
+        null
+    }
 
     private fun loadDocs(): List<LibrarySearch.Doc> =
         readableDatabase.rawQuery(
-            "SELECT id, display_name, text FROM library_items ORDER BY imported_at DESC",
+            // The text column is NOT NULL. A null result here asks for a separate full read.
+            "SELECT id, display_name, CASE WHEN length(CAST(text AS BLOB)) <= 131072 THEN text END " +
+                "FROM library_items ORDER BY imported_at DESC",
             emptyArray()
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    add(LibrarySearch.Doc(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
+                    val id = cursor.getString(0)
+                    val text = if (cursor.isNull(2)) getText(id) ?: continue else cursor.getString(2)
+                    add(LibrarySearch.Doc(id, cursor.getString(1), text))
                 }
             }
         }

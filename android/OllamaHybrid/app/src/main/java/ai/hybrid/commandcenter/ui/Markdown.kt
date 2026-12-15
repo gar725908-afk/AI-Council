@@ -109,8 +109,7 @@ object MarkdownParser {
         return blocks
     }
 
-    /** Inline spans: **bold**, *italic* / _italic_, `code`, [text](url). */
-    /** Plain text for speech and copying: Markdown markers removed, structure kept. */
+    /** Plain text for speech: Markdown markers removed, structure kept. */
     fun plain(source: String): String = parse(source).joinToString("\n") { block ->
         fun clean(t: String) = inline(t, Color.Unspecified, Color.Unspecified).text
         when (block) {
@@ -124,43 +123,57 @@ object MarkdownParser {
         }
     }.trim()
 
+    /** Copy each plain run and span directly from the source, without allocating a suffix per character. */
     fun inline(text: String, codeColor: Color, linkColor: Color): AnnotatedString = buildAnnotatedString {
         var i = 0
+        var plainStart = 0
+        var linksPossible = true
+        fun span(style: SpanStyle, start: Int, end: Int, next: Int) {
+            if (plainStart < i) append(text, plainStart, i)
+            withStyle(style) { append(text, start, end) }
+            i = next
+            plainStart = next
+        }
         while (i < text.length) {
-            val rest = text.substring(i)
-            when {
-                rest.startsWith("**") && rest.indexOf("**", 2) > 2 -> {
-                    val end = rest.indexOf("**", 2)
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(rest.substring(2, end)) }
-                    i += end + 2
-                }
-                rest.startsWith("`") && rest.indexOf('`', 1) > 1 -> {
-                    val end = rest.indexOf('`', 1)
-                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor, background = Color(0x1FFFFFFF))) {
-                        append(rest.substring(1, end))
+            when (val marker = text[i]) {
+                '*', '_' -> {
+                    if (marker == '*' && text.startsWith("**", i)) {
+                        val end = text.indexOf("**", i + 2)
+                        if (end > i + 2) {
+                            span(SpanStyle(fontWeight = FontWeight.SemiBold), i + 2, end, end + 2)
+                            continue
+                        }
                     }
-                    i += end + 1
-                }
-                (rest.startsWith("*") || rest.startsWith("_")) && rest.length > 2 && !rest[1].isWhitespace() &&
-                    rest.indexOf(rest[0], 1) > 1 -> {
-                    val end = rest.indexOf(rest[0], 1)
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(rest.substring(1, end)) }
-                    i += end + 1
-                }
-                rest.startsWith("[") && rest.indexOf("](") > 0 && rest.indexOf(')', rest.indexOf("](")) > 0 -> {
-                    val close = rest.indexOf("](")
-                    val end = rest.indexOf(')', close)
-                    withStyle(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)) {
-                        append(rest.substring(1, close))
+                    if (text.length - i > 2 && !text[i + 1].isWhitespace()) {
+                        val end = text.indexOf(marker, i + 1)
+                        if (end > i + 1) {
+                            span(SpanStyle(fontStyle = FontStyle.Italic), i + 1, end, end + 1)
+                            continue
+                        }
                     }
-                    i += end + 1
                 }
-                else -> {
-                    append(text[i])
-                    i++
+                '`' -> {
+                    val end = text.indexOf('`', i + 1)
+                    if (end > i + 1) {
+                        val style = SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor, background = Color(0x1FFFFFFF))
+                        span(style, i + 1, end, end + 1)
+                        continue
+                    }
+                }
+                '[' -> if (linksPossible) {
+                    val close = text.indexOf("](", i + 1)
+                    val end = if (close >= 0) text.indexOf(')', close + 2) else -1
+                    if (end >= 0) {
+                        span(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline), i + 1, close, end + 1)
+                        continue
+                    }
+                    // This suffix has no complete link, even if it contains many more '[' characters.
+                    linksPossible = false
                 }
             }
+            i++
         }
+        if (plainStart < text.length) append(text, plainStart, text.length)
     }
 }
 

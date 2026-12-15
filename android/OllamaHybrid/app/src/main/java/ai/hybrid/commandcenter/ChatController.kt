@@ -2,6 +2,7 @@ package ai.hybrid.commandcenter
 
 import ai.hybrid.commandcenter.androidbridge.AgentToolCallProtocol
 import ai.hybrid.commandcenter.androidbridge.AgentToolOrigin
+import ai.hybrid.commandcenter.mesh.MeshPolicy
 import ai.hybrid.commandcenter.nexus.AndroidCredentialVault
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
 import ai.hybrid.commandcenter.nexus.ChatContextStore
@@ -64,6 +65,9 @@ import kotlinx.coroutines.withContext
 
 /** A file attached to the next message: its extracted text travels as cited context. */
 data class ChatAttachment(val name: String, val text: String, val format: String)
+
+internal fun chatInput(question: String, attachment: ChatAttachment?): String =
+    if (attachment == null) question else MaterialContext.buildPrompt(attachment.name, attachment.text) + question
 
 /** The owner's personal settings that are not about models: name and voice habits. */
 object NexusProfile {
@@ -207,7 +211,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             !settingsLoaded || needsSetup -> CoreLocation.NONE
             usesOnDeviceModel -> CoreLocation.PHONE
             providerKind == ProviderKind.OLLAMA -> CoreLocation.PC
-            providerKind == ProviderKind.OPENAI_COMPATIBLE && isPrivateEndpoint(endpoint) -> CoreLocation.PC
+            providerKind == ProviderKind.OPENAI_COMPATIBLE && providerKind.usesLocalPrompt(endpoint) -> CoreLocation.PC
             else -> CoreLocation.CLOUD
         }
 
@@ -474,15 +478,12 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
      * so the UI can open the setup instead of failing silently.
      */
     fun send(question: String, attachment: ChatAttachment? = null, fromVoice: Boolean = false): Boolean {
-        val text = question.trim()
-        if (text.isBlank() && attachment == null) return true
-        if (!settingsLoaded || conversationId == null || isRunning) return true
+        if (question.isBlank() && attachment == null) return true
+        if (!settingsLoaded || conversationId == null || isRunning) return false
         // Time, date, battery, exact arithmetic, alarms and timers work even before an AI core is connected.
-        if (attachment == null && handleLocally(text, fromVoice)) return true
+        if (attachment == null && handleLocally(question, fromVoice)) return true
         if (needsSetup) return false
-        val prompt = if (attachment != null) {
-            MaterialContext.buildPrompt(attachment.name, attachment.text) + text.ifBlank { "Кратко перескажи этот материал." }
-        } else text
+        val prompt = chatInput(question, attachment)
         speakNextAnswer = fromVoice && NexusProfile.speakVoiceAnswers(appContext)
         lastFromVoice = fromVoice
         touchActivity()
@@ -526,6 +527,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         val runProvider = providerKind
         val runOnDevice = usesOnDeviceModel
         val runEndpoint = endpoint
+        val localPrompt = runProvider.usesLocalPrompt(runEndpoint)
         val runModel = model
         // All steps in one turn, including voice and tool follow-ups, share the setting.
         val runContextTokens = if (supportsChatContext) contextTokens else 0
@@ -568,28 +570,24 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 val activeKey = withContext(Dispatchers.IO) {
                     credentialVault.get(AndroidCredentialVault.providerKeyId(runProvider.name))
                 }
+                val runtime = (appContext as NexusApplication).deviceToolRuntime
+                val instructions = if (localPrompt) "" else withContext(Dispatchers.IO) {
+                    listOf(
+                        evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
+                        evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
+                    ).filter { it.isNotBlank() }.joinToString("\n\n")
+                }
+                val toolInstructions = withContext(Dispatchers.IO) {
+                    if (!runProvider.isLocalChatProvider()) runtime.refreshMcpToolsIfNeeded()
+                    AgentToolCallProtocol.systemInstruction(
+                        registry = runtime.registryForChat(runOnDevice),
+                        deviceAwarenessContext = runtime.deviceAwarenessContext()
+                    )
+                }
                 if (council) {
-                    val toolInstructions = run {
-                        val runtime = (appContext as NexusApplication).deviceToolRuntime
-                        if (!runProvider.isLocalChatProvider()) {
-                            withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
-                        }
-                        val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
-                        AgentToolCallProtocol.systemInstruction(
-                            registry = runtime.registryForChat(runOnDevice),
-                            deviceAwarenessContext = liveContext
-                        )
-                    }
-                    val goal = withContext(Dispatchers.IO) {
-                        buildCouncilConversationContext(
-                            chatState.second,
-                            if (runProvider.isLocalChatProvider()) "" else listOf(
-                                evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
-                                evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
-                            ).filter { it.isNotBlank() }.joinToString("\n\n"),
-                            toolInstructions
-                        )
-                    }
+                    val localGoal = buildCouncilConversationContext(chatState.second, toolInstructions = toolInstructions)
+                    val goal = if (instructions.isBlank()) localGoal
+                        else buildCouncilConversationContext(chatState.second, instructions, toolInstructions)
                     val runner = CouncilMissionRunner(
                         journal = journal,
                         engineRegistry = engineRegistry,
@@ -602,6 +600,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         CouncilMissionRunner.Request(
                             missionId = missionId!!,
                             goal = goal,
+                            localGoal = localGoal,
                             providerKind = runProvider,
                             endpoint = runEndpoint,
                             model = runModel,
@@ -619,10 +618,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         response = outcome.answer,
                         origin = AgentToolOrigin.COUNCIL,
                         onDevice = runOnDevice,
-                        contextMessages = listOf(
-                            ProviderMessage("system", toolInstructions),
-                            ProviderMessage("user", goal)
-                        )
+                        contextMessages = listOf(ProviderMessage("user", goal))
                     ) { followUpMessages ->
                         streamingAnswer = ""
                         status = "Инструмент обработан — Council анализирует полученные данные…"
@@ -660,25 +656,8 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                         commitAnswer(saved)
                     }
                 } else {
-                    val instructions = if (runProvider.isLocalChatProvider()) "" else withContext(Dispatchers.IO) {
-                        listOf(
-                            evolutionExecutor.activeConfiguration(EvolutionChangeKind.PROMPT_PROFILE),
-                            evolutionExecutor.activeConfiguration(EvolutionChangeKind.SKILL_PACK)
-                        ).filter { it.isNotBlank() }.joinToString("\n\n")
-                    }
-                    val toolInstructions = run {
-                        val runtime = (appContext as NexusApplication).deviceToolRuntime
-                        if (!runProvider.isLocalChatProvider()) {
-                            withContext(Dispatchers.IO) { runtime.refreshMcpToolsIfNeeded() }
-                        }
-                        val liveContext = withContext(Dispatchers.IO) { runtime.deviceAwarenessContext() }
-                        AgentToolCallProtocol.systemInstruction(
-                            registry = runtime.registryForChat(runOnDevice),
-                            deviceAwarenessContext = liveContext
-                        )
-                    }
                     val history = buildProviderConversationMessages(
-                        chatState.second, instructions, userName, toolInstructions, runProvider
+                        chatState.second, instructions, userName, toolInstructions, runProvider, runEndpoint
                     )
                     // Voice questions: start speaking after the first finished sentence, not after the whole answer.
                     val chunker = if (speakNextAnswer) SentenceChunker() else null
@@ -832,12 +811,6 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
             }
         }
 
-        private fun isPrivateEndpoint(endpoint: String): Boolean {
-            val host = runCatching { java.net.URI(endpoint.trim()).host }.getOrNull()?.lowercase() ?: return false
-            return host == "localhost" || host.startsWith("10.") || host.startsWith("192.168.") ||
-                host.startsWith("127.") || Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").containsMatchIn(host) ||
-                host.endsWith(".local")
-        }
     }
 }
 
@@ -858,11 +831,12 @@ internal fun buildProviderConversationMessages(
     evolutionInstructions: String = "",
     userName: String = "",
     toolInstructions: String = "",
-    provider: ProviderKind = ProviderKind.OPENAI_COMPATIBLE
+    provider: ProviderKind = ProviderKind.OPENAI_COMPATIBLE,
+    endpoint: String = ""
 ): List<ProviderMessage> {
     val selected = history.filter { it.role == "user" || it.role == "assistant" }
     return buildList {
-        if (provider.isLocalChatProvider()) {
+        if (provider.usesLocalPrompt(endpoint)) {
             if (toolInstructions.isNotBlank()) add(ProviderMessage("system", toolInstructions))
         } else {
             add(
@@ -889,6 +863,9 @@ private fun ProviderKind.isLocalChatProvider(): Boolean = when (this) {
     else -> false
 }
 
+internal fun ProviderKind.usesLocalPrompt(endpoint: String): Boolean =
+    isLocalChatProvider() || (this == ProviderKind.OPENAI_COMPATIBLE && MeshPolicy.isLocalCore(name, endpoint))
+
 internal fun buildCouncilConversationContext(
     history: List<ChatMessageRecord>,
     evolutionInstructions: String = "",
@@ -906,7 +883,5 @@ internal fun buildCouncilConversationContext(
         "ПРОТОКОЛ ИНСТРУМЕНТОВ NEXUS:\n" +
             toolInstructions + "\n\n"
     } else ""
-    return (evolutionBlock + toolBlock + "КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА:\n$transcript\n\n" +
-        "ТЕКУЩАЯ ЗАДАЧА — ответь на последнее сообщение пользователя с учётом контекста выше.")
-        
+    return evolutionBlock + toolBlock + transcript
 }

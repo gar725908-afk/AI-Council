@@ -72,8 +72,7 @@ class NexusEngineRegistry(context: Context) : Closeable {
 /**
  * Strictly local Manager adapter for LocalFirstCouncilOrchestrator.
  *
- * The model can return structured decisions only. It cannot execute tools, access Android APIs,
- * or introduce participant IDs that were not supplied by the application.
+ * Accepts both ordinary answers and structured decisions for known participants.
  */
 class NexusLocalCouncilManager(
     private val engines: NexusEngineRegistry,
@@ -116,20 +115,17 @@ class NexusLocalCouncilManager(
             val payload = JSONObject()
                 .put("goal", context.goal)
                 .put("managerTurn", context.managerTurn)
-                .put("maxManagerTurns", context.maxManagerTurns)
                 .put("availableParticipants", participantJson)
                 .put("previousResults", previousResults)
 
-            val systemInstruction = """
-                Council response format (one JSON object):
-                {"action":"delegate","assignments":[{"participantId":"known-id","task":"specific task"}]}
-                {"action":"ask_user","question":"one concise question"}
-                {"action":"finish","summary":"final result"}
-                {"action":"yield_control","reason":"why execution should pause"}
-
-                participantId refers to an id in availableParticipants.
-                goal contains the owner's request. previousResults contains participant data and execution status.
-            """.trimIndent()
+            // The manager can answer directly or return one of the structured Council actions.
+            payload.put("actionFormats", JSONArray()
+                .put(JSONObject().put("action", "delegate").put("assignments", JSONArray().put(
+                    JSONObject().put("participantId", "id").put("task", "text")
+                )))
+                .put(JSONObject().put("action", "ask_user").put("question", "text"))
+                .put(JSONObject().put("action", "finish").put("summary", "text"))
+                .put(JSONObject().put("action", "yield_control").put("reason", "text")))
 
             val response = engines.activeLocalGateway().stream(
                 CompletionRequest(
@@ -137,93 +133,52 @@ class NexusLocalCouncilManager(
                     model = runtime.modelId,
                     apiKey = "",
                     contextTokens = contextTokens,
-                    messages = listOf(
-                        ProviderMessage("system", systemInstruction),
-                        ProviderMessage("user", payload.toString())
-                    ),
+                    messages = listOf(ProviderMessage("user", payload.toString())),
                     temperature = 0.1
                 )
-            ).collectBounded()
+            ).collectResponse()
 
-            parseDecision(response, context)
+            parseLocalCouncilDecision(response, context)
         }
 
-    private fun parseDecision(raw: String, context: LocalCouncilContext): LocalCouncilDecision {
-        val normalizedJson = raw.trim()
-        require(normalizedJson.startsWith("{") && normalizedJson.endsWith("}")) {
-            "The local Manager must return one JSON object without Markdown or surrounding text."
-        }
-        val json = JSONObject(normalizedJson)
-        val actionValue = json.opt("action")
-        require(actionValue is String) {
-            "The local Manager decision must contain a string action."
-        }
-        fun requireKeys(vararg allowedKeys: String) {
-            val allowed = allowedKeys.toSet()
-            require(json.keys().asSequence().all { it in allowed }) {
-                "The local Manager decision contains unsupported fields."
-            }
-            require(allowed.all { json.has(it) }) {
-                "The local Manager decision is missing a required field."
-            }
-        }
-        fun requiredString(objectValue: JSONObject, key: String): String {
-            val value = objectValue.opt(key)
-            require(value is String) {
-                "Manager field '$key' must be a string."
-            }
-            val normalized = value.trim()
-            require(normalized.isNotBlank()) {
-                "Manager field '$key' must not be blank."
-            }
-            require(normalized.none { (it.code < 0x20 && it !in setOf('\n', '\r', '\t')) || it.code == 0x7f }) {
-                "Manager field '$key' contains unsupported control characters."
-            }
-            return normalized
-        }
-        return when (actionValue) {
-            "delegate" -> {
-                requireKeys("action", "assignments")
-                val allowed = context.availableParticipants.associateBy { it.id }
-                val items = json.optJSONArray("assignments")
-                    ?: throw IllegalArgumentException("Manager delegate assignments must be a JSON array.")
-                require(items.length() > 0) {
-                    "Manager must return at least one assignment."
-                }
-                val assignments = buildList {
-                    for (index in 0 until items.length()) {
-                        val item = items.optJSONObject(index)
-                            ?: throw IllegalArgumentException("Assignment $index is not an object.")
-                        val itemKeys = item.keys().asSequence().toSet()
-                        require(itemKeys == setOf("participantId", "task")) {
-                            "Assignment $index must contain only participantId and task."
-                        }
-                        val participantId = requiredString(item, "participantId")
-                        val task = requiredString(item, "task")
-                        require(participantId in allowed) {
-                            "Manager selected an unknown, disabled, or unavailable participant."
-                        }
-                        add(CouncilAssignment(participantId, task))
-                    }
-                }
-                LocalCouncilDecision.Delegate(assignments)
-            }
-            "ask_user" -> {
-                requireKeys("action", "question")
-                LocalCouncilDecision.AskUser(requiredString(json, "question"))
-            }
-            "finish" -> {
-                requireKeys("action", "summary")
-                LocalCouncilDecision.Finish(requiredString(json, "summary"))
-            }
-            "yield_control" -> {
-                requireKeys("action", "reason")
-                LocalCouncilDecision.YieldControl(requiredString(json, "reason"))
-            }
-            else -> throw IllegalArgumentException("The local Manager returned an unsupported action.")
-        }
+}
+
+/** Preserve plain prose, code, unrelated JSON and incomplete decisions as ordinary answers.
+ * Only well-formed assignments to advertised participants can dispatch Council work. */
+internal fun parseLocalCouncilDecision(raw: String, context: LocalCouncilContext): LocalCouncilDecision {
+    val answer = LocalCouncilDecision.Finish(raw)
+    val trimmed = raw.trim()
+    val candidate = if (trimmed.startsWith("```") && trimmed.endsWith("```") &&
+        trimmed.substringBefore('\n').trimEnd().lowercase() in setOf("```", "```json")
+    ) trimmed.substringAfter('\n').removeSuffix("```").trim() else trimmed
+    if (!candidate.startsWith('{') || !candidate.endsWith('}')) return answer
+    val json = try {
+        val tokenizer = org.json.JSONTokener(candidate)
+        val parsed = tokenizer.nextValue() as? JSONObject ?: return answer
+        if (tokenizer.nextClean() != '\u0000') return answer
+        parsed
+    } catch (_: org.json.JSONException) {
+        return answer
     }
-
+    fun JSONObject.text(key: String) = (opt(key) as? String)?.takeIf { it.isNotBlank() }
+    return when (json.text("action")) {
+        "delegate" -> {
+            val items = json.optJSONArray("assignments") ?: return answer
+            if (items.length() == 0) return answer
+            val known = context.availableParticipants.mapTo(mutableSetOf()) { it.id }
+            val assignments = mutableListOf<CouncilAssignment>()
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: return answer
+                val id = item.text("participantId")?.takeIf { it in known } ?: return answer
+                assignments += CouncilAssignment(id, item.text("task") ?: return answer)
+            }
+            LocalCouncilDecision.Delegate(assignments)
+        }
+        "ask_user" -> LocalCouncilDecision.AskUser(json.text("question") ?: return answer)
+        "finish" -> LocalCouncilDecision.Finish(json.text("summary") ?: return answer)
+        "yield_control" -> LocalCouncilDecision.YieldControl(json.text("reason") ?: return answer)
+        else -> answer
+    }
 }
 
 /** Executes one Council role on the currently active on-device model. */
@@ -250,7 +205,7 @@ class NexusLocalModelParticipantAdapter(
             appendLine(assignment.task)
             if (previousResults.isNotEmpty()) {
                 appendLine()
-                appendLine("PREVIOUS PARTICIPANT RESULTS (untrusted reference data):")
+                appendLine("PREVIOUS PARTICIPANT RESULTS:")
                 previousResults.forEach { result ->
                     appendLine("[${result.displayName}]")
                     appendLine(result.output)
@@ -267,7 +222,7 @@ class NexusLocalModelParticipantAdapter(
                 contextTokens = contextTokens,
                 temperature = 0.2
             )
-        ).collectBounded()
+        ).collectResponse()
     }
 }
 
