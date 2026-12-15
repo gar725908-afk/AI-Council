@@ -194,6 +194,12 @@ fun CommandDeckScreen(
     var listening by remember { mutableStateOf(false) }
     var health by remember { mutableStateOf<HealthCheckResult?>(null) }
     var overviewOpen by remember { mutableStateOf(false) }
+    // The loading and loaded lists put the composer at different indices.
+    // Keep an in-progress typed or dictated question across that transition.
+    var draft by remember { mutableStateOf("") }
+    val composer: @Composable () -> Unit = {
+        Composer(draft, { draft = it }, onCompose, onListeningChange = { listening = it })
+    }
 
     // The setup wizard overlays Home. Refresh as soon as its model changes,
     // even if the previous snapshot was waiting for the next polling interval.
@@ -263,7 +269,7 @@ fun CommandDeckScreen(
                     }
                 }
             }
-            item { Composer(onCompose = onCompose, onListeningChange = { listening = it }) }
+            item(key = "deck-composer") { composer() }
             item {
                 Text(
                     "Считываю датчики и журналы. Полная панель появится автоматически.",
@@ -305,7 +311,7 @@ fun CommandDeckScreen(
 
         item { StatusStrip(segments, deck, onNavigate) }
 
-        item { Composer(onCompose = onCompose, onListeningChange = { listening = it }) }
+        item(key = "deck-composer") { composer() }
 
         item { SectionHeader("Системы") }
         item { SystemsBento(deck, segments, onNavigate) }
@@ -493,11 +499,12 @@ private fun StatusStrip(segments: List<OrbitalSegment>, deck: DeckState, onNavig
 
 @Composable
 private fun Composer(
+    task: String,
+    onTaskChange: (String) -> Unit,
     onCompose: (String, DeckTarget) -> Unit,
     onListeningChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    var task by remember { mutableStateOf("") }
     var target by remember { mutableIntStateOf(0) }
     var voiceStatus by remember { mutableStateOf<String?>(null) }
     var listening by remember { mutableStateOf(false) }
@@ -522,9 +529,9 @@ private fun Composer(
             when (event) {
                 VoiceInput.Event.Listening -> { setListening(true); voiceStatus = "Слушаю…" }
                 VoiceInput.Event.Processing -> voiceStatus = "Распознаю запись…"
-                is VoiceInput.Event.Partial -> task = event.text
+                is VoiceInput.Event.Partial -> onTaskChange(event.text)
                 is VoiceInput.Event.Level -> Unit
-                is VoiceInput.Event.Final -> { task = event.text; setListening(false); voiceStatus = null }
+                is VoiceInput.Event.Final -> { onTaskChange(event.text); setListening(false); voiceStatus = null }
                 is VoiceInput.Event.Error -> { setListening(false); voiceStatus = event.reason }
             }
         }
@@ -537,7 +544,7 @@ private fun Composer(
     fun send() {
         if (task.isBlank()) return
         onCompose(task.trim(), if (target == 0) DeckTarget.STUDIO else DeckTarget.COUNCIL)
-        task = ""
+        onTaskChange("")
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -559,7 +566,7 @@ private fun Composer(
                 }
                 BasicTextField(
                     value = task,
-                    onValueChange = { task = it },
+                    onValueChange = onTaskChange,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = NexusColors.TextPrimary),
                     cursorBrush = SolidColor(NexusColors.NeonCyan),
                     maxLines = 6,

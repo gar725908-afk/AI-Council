@@ -1,7 +1,6 @@
 package ai.hybrid.commandcenter
 
 import android.graphics.Bitmap
-import android.os.SystemClock
 import android.util.Log
 import ai.hybrid.commandcenter.nexus.MissionStatus
 import androidx.compose.ui.test.assertHasClickAction
@@ -76,19 +75,22 @@ class NexusSmokeTest {
     private fun sendAndAwaitAnswer(timeout: Long) {
         val journal = (instrumentation.targetContext.applicationContext as NexusApplication).missionJournal
         val previous = journal.getRecentMissions().mapTo(mutableSetOf()) { it.id }
-        compose.onNodeWithTag("send").performClick()
-        val deadline = SystemClock.elapsedRealtime() + timeout
-        while (true) {
+        compose.onNodeWithTag("send").performScrollTo().performClick()
+        // Keep advancing the Compose frame clock so the pending Home submission
+        // can switch tabs and launch its effect before we wait for the journal.
+        awaitTag("chat-agent")
+        compose.waitUntil(timeout) {
             val result = journal.getRecentMissions().firstOrNull { it.id !in previous }
             if (result != null && result.status !in setOf(
                     MissionStatus.DRAFT, MissionStatus.QUEUED, MissionStatus.RUNNING, MissionStatus.VERIFYING
                 )) {
                 assertTrue("Answer failed: ${result.status} ${result.error}", result.status == MissionStatus.COMPLETED)
                 assertTrue("Missing answer in journal", !result.result.isNullOrBlank())
-                break
+                true
+            } else {
+                Thread.sleep(100)
+                false
             }
-            assertTrue("No completed answer within ${timeout}ms", SystemClock.elapsedRealtime() < deadline)
-            Thread.sleep(350)
         }
         awaitTag("nex-message")
         assertTrue("Unexpected chat error", count("error-panel") == 0)
@@ -150,9 +152,12 @@ class NexusSmokeTest {
         compose.onNodeWithTag("tab-home").performClick()
         awaitTag("composer")
         awaitText("Контекст · ∞")
+        awaitText("ЯДРО ПОДКЛЮЧЕНО")
 
         // 4. A real question, a real streamed answer.
-        compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним коротким предложением: кто ты?")
+        val question = "Привет! Ответь одним коротким предложением: кто ты?"
+        compose.onNodeWithTag("composer").performScrollTo().performTextInput(question)
+        awaitText(question)
         awaitTag("send")
         sendAndAwaitAnswer(300_000)
         shot("05_chat_answer")
