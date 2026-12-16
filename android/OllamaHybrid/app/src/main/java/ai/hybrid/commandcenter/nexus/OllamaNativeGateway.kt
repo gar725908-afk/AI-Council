@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.catch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -117,5 +119,13 @@ class OllamaNativeGateway(
     }
         // The blocking HTTP call must never run on the collector's thread: the chat
         // collects on the main thread, where Android throws NetworkOnMainThreadException.
-        .flowOn(Dispatchers.IO)
+        .streamOnIo()
 }
+
+// A failing flowOn producer can cancel the consumer before it drains queued
+// tokens. Send the terminal error in order, then rethrow on the receiving side.
+internal fun Flow<String>.streamOnIo(): Flow<String> =
+    map { Result.success(it) }
+        .catch { emit(Result.failure(it)) }
+        .flowOn(Dispatchers.IO)
+        .map { it.getOrThrow() }

@@ -60,7 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.flowOn
+import ai.hybrid.commandcenter.nexus.streamOnIo
 import kotlinx.coroutines.withContext
 
 /** A file attached to the next message: its extracted text travels as cited context. */
@@ -648,7 +648,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                                 contextTokens = runContextTokens,
                                 temperature = 0.1
                             )
-                        ).flowOn(Dispatchers.IO).collect { chunk ->
+                        ).streamOnIo().collect { chunk ->
                             output.append(chunk)
                             streamingAnswer = output.toString()
                         }
@@ -679,7 +679,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                             messages = history,
                             contextTokens = runContextTokens
                         )
-                    ).flowOn(Dispatchers.IO).collect { chunk ->
+                    ).streamOnIo().collect { chunk ->
                         streamingAnswer += chunk
                         chunker?.add(chunk)?.forEach { sentence -> speakSentence(sentence) }
                     }
@@ -706,7 +706,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                                 contextTokens = runContextTokens,
                                 temperature = 0.1
                             )
-                        ).flowOn(Dispatchers.IO).collect { chunk ->
+                        ).streamOnIo().collect { chunk ->
                             output.append(chunk)
                             streamingAnswer = output.toString()
                             chunker?.add(chunk)?.forEach { sentence -> speakSentence(sentence) }

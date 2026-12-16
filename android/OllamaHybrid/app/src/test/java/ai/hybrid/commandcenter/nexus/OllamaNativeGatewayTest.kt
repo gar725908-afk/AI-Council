@@ -48,6 +48,18 @@ class OllamaNativeGatewayTest {
         }
     }
 
+    @Test
+    fun slowChatReceivesAllQueuedTokensBeforeFailure() = runBlocking {
+        val chunks = mutableListOf<String>()
+        val stream = kotlinx.coroutines.flow.flow {
+            repeat(1000) { emit(it.toString()) }
+            throw java.io.IOException("offline")
+        }
+        val error = runCatching { stream.streamOnIo().streamOnIo().toList(chunks) }.exceptionOrNull()
+        assertEquals("offline", error?.message)
+        assertEquals(List(1000) { it.toString() }, chunks)
+    }
+
     @After
     fun tearDown() {
         server.shutdown()
