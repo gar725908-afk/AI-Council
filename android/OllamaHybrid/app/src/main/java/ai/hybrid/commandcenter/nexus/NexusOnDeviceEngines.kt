@@ -70,6 +70,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     @Volatile private var conversation: Conversation? = null
     @Volatile private var loadedPath: String? = null
     private var loadedContextTokens = 0
+    private var loadedOnCpu = false
     private var windowPath: String? = null
     private var window = LiteRtWindow()
 
@@ -141,30 +142,27 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
 
     private fun ensureEngine(record: InstalledNexusModel, contextTokens: Int) {
         val modelPath = record.path
-        if (engine != null && loadedPath == modelPath && loadedContextTokens == contextTokens) return
+        if (engine != null && loadedPath == modelPath && loadedContextTokens == contextTokens && loadedOnCpu == window.cpuOnly) return
         storage.verifyIntegrity(record)
         releaseOwnedObjects()
         check(File(modelPath).isFile) { "Файл активной LiteRT-LM модели не найден." }
-        val candidate = try {
-            Engine(
-                EngineConfig(
-                    modelPath = modelPath,
-                    backend = Backend.GPU(),
-                    maxNumTokens = contextTokens,
-                    cacheDir = appContext.cacheDir.absolutePath
-                )
-            ).also { it.initialize() }
-        } catch (_: Throwable) {
-            Engine(
-                EngineConfig(
-                    modelPath = modelPath,
-                    backend = Backend.CPU(),
-                    maxNumTokens = contextTokens,
-                    cacheDir = appContext.cacheDir.absolutePath
-                )
-            ).also { it.initialize() }
+        fun initialize(cpu: Boolean) = Engine(
+            EngineConfig(
+                modelPath = modelPath,
+                backend = if (cpu) Backend.CPU() else Backend.GPU(),
+                maxNumTokens = contextTokens,
+                cacheDir = appContext.cacheDir.absolutePath
+            )
+        ).also { it.initialize() }
+        engine = if (window.cpuOnly) initialize(true) else try {
+            initialize(false)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            window.useCpu()
+            initialize(true)
         }
-        engine = candidate
+        loadedOnCpu = window.cpuOnly
         loadedPath = modelPath
         loadedContextTokens = contextTokens
     }

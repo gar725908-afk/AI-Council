@@ -7,6 +7,10 @@ import kotlinx.coroutines.ensureActive
 /** One per loaded model. Called under the engine lifecycle lock. */
 internal class LiteRtWindow {
     private var automatic = 8192
+    var cpuOnly = false
+        private set
+
+    fun useCpu() { cpuOnly = true }
 
     fun capacity(selection: Int): Int = if (selection == 0) automatic else selection
 
@@ -32,6 +36,13 @@ internal class LiteRtWindow {
                 throw cancel
             } catch (error: Exception) {
                 if (emitted) throw error
+                // GPU initialization may succeed before the first OpenCL operation.
+                if (!cpuOnly && generateSequence<Throwable>(error) { it.cause }.any {
+                        it.message.orEmpty().contains("OpenCL", ignoreCase = true)
+                    }) {
+                    useCpu()
+                    continue
+                }
                 val reported = generateSequence<Throwable>(error) { it.cause }
                     .mapNotNull { overflow.find(it.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull() }
                     .firstOrNull() ?: throw error

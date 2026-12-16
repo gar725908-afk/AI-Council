@@ -6,6 +6,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiteRtWindowTest {
+    @Test fun lateOpenClFailureRetriesOnceOnCpuWithFullWindow() = runBlocking {
+        val window = LiteRtWindow()
+        val attempts = mutableListOf<Pair<Int, Boolean>>()
+        window.generate(0, {}) { size, emit ->
+            attempts.add(size to window.cpuOnly)
+            if (!window.cpuOnly) error("Status Code: 2. Message: UNKNOWN: Can not find OpenCL library on this device")
+            if (size == 8192) throw overflow(size)
+            emit("ok")
+        }
+        assertEquals(listOf(8192 to false, 8192 to true, 16384 to true), attempts)
+        assertTrue(window.cpuOnly)
+    }
+
+    @Test fun openClErrorAfterOutputIsNotRetried() = runBlocking {
+        val window = LiteRtWindow()
+        val failure = runCatching {
+            window.generate(0, {}) { _, emit ->
+                emit("часть")
+                error("Can not find OpenCL library on this device")
+            }
+        }.exceptionOrNull()
+        assertNotNull(failure)
+        assertFalse(window.cpuOnly)
+    }
+
     private fun overflow(limit: Int) = IllegalStateException(
         "Status Code: 2. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: $limit"
     )
