@@ -19,6 +19,35 @@ class OllamaNativeGatewayTest {
     private val server = MockWebServer()
     private val fakeMain = Executors.newSingleThreadExecutor { task -> Thread(task, "fake-main") }
 
+    @Test
+    fun incompleteStreamsCannotBecomeCompletedCommands() = runBlocking {
+        server.start()
+        val request = CompletionRequest(server.url("/").toString(), "model", "",
+            listOf(ProviderMessage("user", "тест")))
+        for (ending in listOf("", "bad json", """{"done":true,"done_reason":"length"}""")) {
+            server.enqueue(MockResponse().setBody("""{"message":{"content":"часть"},"done":false}""" + "\n" + ending))
+            val chunks = mutableListOf<String>()
+            val error = runCatching { OllamaNativeGateway().stream(request).toList(chunks) }.exceptionOrNull()
+            assertTrue(error is java.io.IOException)
+            assertEquals(listOf("часть"), chunks)
+        }
+    }
+
+    @Test
+    fun compatibleStreamKeepsLastTokenAndDistinguishesLengthFromStop() = runBlocking {
+        server.start()
+        val request = CompletionRequest(server.url("/v1").toString(), "model", "",
+            listOf(ProviderMessage("user", "тест")))
+        for (reason in listOf("stop", "length", "")) {
+            val event = """{"choices":[{"delta":{"content":"конец"},"finish_reason":"$reason"}]}"""
+            server.enqueue(MockResponse().setBody("data: $event\n\n"))
+            val chunks = mutableListOf<String>()
+            val error = runCatching { OpenAiCompatibleGateway().stream(request).toList(chunks) }.exceptionOrNull()
+            assertEquals(reason == "stop", error == null)
+            assertEquals(listOf("конец"), chunks)
+        }
+    }
+
     @After
     fun tearDown() {
         server.shutdown()

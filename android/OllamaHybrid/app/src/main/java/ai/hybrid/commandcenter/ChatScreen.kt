@@ -150,9 +150,10 @@ fun ChatTab(
     // Keep the newest line in view. The index comes from the data, not from the
     // last layout, so a long history opens at its end even before the first frame.
     val empty = chat.messages.isEmpty() && !chat.isRunning
+    val partial = !chat.isRunning && chat.streamingAnswer.isNotBlank()
     val itemCount = chat.messages.size +
         (if (chat.isRunning && chat.councilMode) 1 else 0) +
-        (if (chat.isRunning && chat.streamVisible) 1 else 0) +
+        (if (partial || (chat.isRunning && chat.streamVisible)) 1 else 0) +
         (if (chat.lastRunFailed && !chat.isRunning) 1 else 0)
     LaunchedEffect(chat.conversationId, chat.messages.size, chat.isRunning, chat.lastRunFailed, empty) {
         if (!empty && itemCount > 0) listState.scrollToItem(itemCount - 1, 100_000)
@@ -310,6 +311,24 @@ fun ChatTab(
                                 text = chat.streamingAnswer,
                                 speaker = chat.selectedChatAgent?.displayName ?: "NEX",
                                 streaming = true
+                            )
+                        }
+                    }
+                    if (partial) {
+                        item(key = "partial") {
+                            val received = chat.streamingAnswer
+                            NexTransmission(
+                                text = received,
+                                speaker = "Ответ прерван",
+                                onCopy = {
+                                    notice = try {
+                                        clipboard.setText(AnnotatedString(received))
+                                        "Скопировано"
+                                    } catch (_: RuntimeException) {
+                                        "Android не смог скопировать ответ целиком."
+                                    }
+                                },
+                                onSpeak = { notice = chat.speak(received) ?: "Озвучиваю…" }
                             )
                         }
                     }

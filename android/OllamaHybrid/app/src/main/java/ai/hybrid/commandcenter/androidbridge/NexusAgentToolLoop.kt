@@ -22,6 +22,9 @@ data class AgentToolLoopResult(
     val toolCalls: Int
 )
 
+internal class ToolStreamFailure(val partial: String, cause: Exception) :
+    java.io.IOException(cause.message ?: cause.javaClass.simpleName, cause)
+
 class NexusAgentToolLoop(
     private val registry: BridgeToolRegistry? = null,
     private val proposeTool: suspend (AgentToolProposal, AgentToolOrigin) -> AgentToolSubmission
@@ -80,7 +83,9 @@ class NexusAgentToolLoop(
             } catch (error: Exception) {
                 return AgentToolLoopResult(
                     handled = true,
-                    answer = appendNotice(
+                    answer = if (error is ToolStreamFailure && error.partial.isNotEmpty()) {
+                        error.partial + "\n\nОтвет модели прерван. " + error.message
+                    } else appendNotice(
                         visibleText,
                         "Не удалось получить следующий ответ модели: ${error.message ?: error::class.java.simpleName}"
                     ),

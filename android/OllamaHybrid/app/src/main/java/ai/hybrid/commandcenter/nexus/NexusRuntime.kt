@@ -100,7 +100,7 @@ class OpenAiCompatibleGateway(
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
-        return SseTransport.stream(httpRequest, client) { data ->
+        return SseTransport.stream(httpRequest, client, chatCompletions = true) { data ->
             val content = JSONObject(data)
                 .optJSONArray("choices")
                 ?.optJSONObject(0)

@@ -9,6 +9,18 @@ import org.junit.Test
 
 class NexusAgentToolLoopTest {
     @Test
+    fun interruptedFollowUpKeepsTextAndDoesNotReplayActions() = runBlocking {
+        var calls = 0
+        val partial = "  " + "данные ".repeat(12000) + call() + "  "
+        val result = NexusAgentToolLoop { _, _ -> calls++; success() }.resolve(
+            call(), emptyList(), AgentToolOrigin.VOICE
+        ) { throw ToolStreamFailure(partial, java.io.IOException("обрыв")) }
+        assertEquals(1, calls)
+        assertTrue(result.answer.startsWith(partial))
+        assertTrue(result.answer.endsWith("обрыв"))
+    }
+
+    @Test
     fun toolFollowUpKeepsTheOriginalExchangeAndCompleteAnswer() = runBlocking {
         val original = call()
         val output = "  \n" + "абв".repeat(100_000) + "\n \t"

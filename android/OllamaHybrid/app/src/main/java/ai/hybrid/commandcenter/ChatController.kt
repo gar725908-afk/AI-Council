@@ -446,6 +446,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
 
     private fun replyLocally(question: String, answer: String, fromVoice: Boolean) {
         touchActivity()
+        streamingAnswer = ""
         lastRunFailed = false
         lastError = null
         scope.launch {
@@ -517,7 +518,16 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
         complete: suspend (List<ProviderMessage>) -> String
     ): String? {
         val deviceRuntime = (appContext as NexusApplication).deviceToolRuntime
-        val result = deviceRuntime.resolveChatTools(onDevice, response, contextMessages, origin, complete)
+        val result = deviceRuntime.resolveChatTools(onDevice, response, contextMessages, origin) { followUp ->
+            streamingAnswer = ""
+            try {
+                complete(followUp)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                throw ai.hybrid.commandcenter.androidbridge.ToolStreamFailure(streamingAnswer, error)
+            }
+        }
         return result.takeIf { it.handled }?.answer
     }
 

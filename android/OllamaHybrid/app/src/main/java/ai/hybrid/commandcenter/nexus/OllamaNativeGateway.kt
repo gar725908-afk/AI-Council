@@ -21,7 +21,7 @@ import org.json.JSONObject
  */
 object OllamaApi {
 
-    data class ChatChunk(val content: String?, val done: Boolean, val error: String?)
+    data class ChatChunk(val content: String?, val done: Boolean, val error: String?, val reason: String = "")
 
     /** Base LAN URL without a trailing /v1 (legacy configs) or trailing slash. */
     fun baseUrl(endpoint: String): String {
@@ -63,7 +63,7 @@ object OllamaApi {
         }
         val error = json.optString("error").takeIf { it.isNotBlank() }
         val content = json.optJSONObject("message")?.optString("content")?.takeIf { it.isNotEmpty() }
-        return ChatChunk(content = content, done = json.optBoolean("done", false), error = error)
+        return ChatChunk(content = content, done = json.optBoolean("done", false), error = error, reason = json.optString("done_reason"))
     }
 
     /** Model names from a /api/tags payload, bounded and order-preserving. */
@@ -105,10 +105,12 @@ class OllamaNativeGateway(
             val source = response.body?.source()
                 ?: throw IOException("Ollama вернул пустой ответ.")
             while (true) {
-                val line = source.readUtf8Line() ?: break
-                val chunk = OllamaApi.parseChatLine(line) ?: continue
+                val line = source.readUtf8Line() ?: throw IOException("Ollama прервал поток ответа.")
+                if (line.isBlank()) continue
+                val chunk = OllamaApi.parseChatLine(line) ?: throw IOException("Повреждён фрагмент ответа Ollama.")
                 chunk.error?.let { throw IOException("Ollama: ${it}") }
                 chunk.content?.let { emit(it) }
+                if (chunk.reason == "length") throw IOException("Ollama остановил генерацию по длине.")
                 if (chunk.done) break
             }
         }

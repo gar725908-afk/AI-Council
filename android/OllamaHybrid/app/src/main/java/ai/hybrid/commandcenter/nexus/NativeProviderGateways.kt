@@ -93,6 +93,7 @@ internal object SseTransport {
     fun stream(
         request: Request,
         client: OkHttpClient = defaultClient,
+        chatCompletions: Boolean = false,
         parseData: (String) -> String?
     ): Flow<String> = callbackFlow {
         val call = client.newCall(request)
@@ -116,11 +117,15 @@ internal object SseTransport {
                         val body = networkResponse.body
                             ?: throw IOException("Провайдер вернул пустое тело ответа.")
                         val source = body.source()
+                        var finished = false
                         while (!source.exhausted() && !channel.isClosedForSend) {
                             val line = source.readUtf8Line() ?: break
                             if (!line.startsWith("data:")) continue
                             val data = line.removePrefix("data:").trim()
-                            if (data == "[DONE]") break
+                            if (data == "[DONE]") {
+                                finished = true
+                                break
+                            }
                             if (data.isEmpty()) continue
                             val fragment = parseData(data)
                             if (!fragment.isNullOrEmpty()) {
@@ -133,7 +138,17 @@ internal object SseTransport {
                                     return
                                 }
                             }
+                            if (chatCompletions) {
+                                val event = JSONObject(data)
+                                if (event.has("error") && !event.isNull("error")) {
+                                    throw IOException(event.optJSONObject("error")?.optString("message") ?: "Ошибка сервера модели.")
+                                }
+                                val reason = event.optJSONArray("choices")?.optJSONObject(0)?.opt("finish_reason") as? String
+                                if (reason == "length") throw IOException("Сервер модели остановил генерацию по длине.")
+                                if (!reason.isNullOrBlank()) finished = true
+                            }
                         }
+                        if (chatCompletions && !finished) throw IOException("Сервер прервал поток ответа.")
                         close()
                     } catch (error: Throwable) {
                         close(error)
