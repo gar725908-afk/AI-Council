@@ -182,6 +182,7 @@ internal fun ChatContextControl(chat: ChatController, modifier: Modifier = Modif
             Text(
                 when {
                     !unlimited -> "Для точного выбора введи число. Ползунок меняет размер окна до 1 000 000 токенов."
+                    chat.contextEngineLabel == "LiteRT-LM" -> "Старт с 8 192 токенов. Если запрос не помещается, NEXUS увеличит окно и повторит его с полной историей. Размер зависит от модели и памяти телефона."
                     chat.isGgufContext -> "NEXUS не задаёт лимит на вход и ответ. Окно растёт по мере диалога."
                     else -> "NEXUS не задаёт лимит на вход и ответ. Размер окна определяет ${chat.contextEngineLabel}."
                 },

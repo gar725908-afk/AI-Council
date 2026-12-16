@@ -70,6 +70,16 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
     @Volatile private var conversation: Conversation? = null
     @Volatile private var loadedPath: String? = null
     private var loadedContextTokens = 0
+    private var windowPath: String? = null
+    private var window = LiteRtWindow()
+
+    private fun windowFor(record: InstalledNexusModel): LiteRtWindow {
+        if (windowPath != record.path) {
+            windowPath = record.path
+            window = LiteRtWindow()
+        }
+        return window
+    }
     private val closed = AtomicBoolean(false)
     private val generations = LocalGenerationQueue()
 
@@ -88,22 +98,22 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                             "Активная модель работает через другой движок. Переподключи ядро."
                         }
                         check(record.location != ModelLocation.EXTERNAL_URI) { "LiteRT-LM нужен файл, а не ссылка." }
-                        ensureEngine(record, request.contextTokens)
-                        // Each gateway request carries complete chat history. Recreate the conversation
-                        // when the history changes so old model state cannot leak between AI Studio turns.
                         val turns = liteRtTurns(request.messages)
                         require(turns.isNotEmpty()) { "Для локальной модели необходимо сообщение." }
-                        replaceConversation(request, turns.dropLast(1))
-                        val current = checkNotNull(conversation)
-                        try {
-                            current.sendMessageAsync(turns.last()).collect { chunk ->
-                                if (closed.get()) throw CancellationException("LiteRT-LM gateway закрыт.")
-                                producer.send(chunk.toString())
+                        val initial = turns.dropLast(1)
+                        windowFor(record).generate(request.contextTokens, { producer.send(it) }) { size, emit ->
+                            ensureEngine(record, size)
+                            replaceConversation(request, initial)
+                            val current = checkNotNull(conversation)
+                            try {
+                                current.sendMessageAsync(turns.last()).collect { chunk ->
+                                    if (closed.get()) throw CancellationException("LiteRT-LM gateway закрыт.")
+                                    emit(chunk.toString())
+                                }
+                            } catch (cancel: CancellationException) {
+                                runCatching { current.cancelProcess() }
+                                throw cancel
                             }
-                        } catch (cancel: CancellationException) {
-                            // Cancel this exact conversation before releasing the SDK lock.
-                            runCatching { current.cancelProcess() }
-                            throw cancel
                         }
                     }
                 }
@@ -124,7 +134,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                 if (closed.get()) return@withLock
                 val record = storage.activeModel() ?: return@withLock
                 if (record.runtime != ModelRuntimeKind.LITERT_LM || record.location == ModelLocation.EXTERNAL_URI) return@withLock
-                ensureEngine(record, contextTokens)
+                ensureEngine(record, windowFor(record).capacity(contextTokens))
             }
         }
     }
@@ -140,7 +150,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                 EngineConfig(
                     modelPath = modelPath,
                     backend = Backend.GPU(),
-                    maxNumTokens = contextTokens.takeIf { it > 0 },
+                    maxNumTokens = contextTokens,
                     cacheDir = appContext.cacheDir.absolutePath
                 )
             ).also { it.initialize() }
@@ -149,7 +159,7 @@ class LiteRtLmGateway(context: Context) : ModelGateway, Closeable, Prewarmable {
                 EngineConfig(
                     modelPath = modelPath,
                     backend = Backend.CPU(),
-                    maxNumTokens = contextTokens.takeIf { it > 0 },
+                    maxNumTokens = contextTokens,
                     cacheDir = appContext.cacheDir.absolutePath
                 )
             ).also { it.initialize() }
