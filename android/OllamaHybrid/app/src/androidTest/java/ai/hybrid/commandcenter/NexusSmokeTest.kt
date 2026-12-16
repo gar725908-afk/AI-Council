@@ -301,11 +301,19 @@ class NexusSmokeTest {
         shot("18_gemma_ready")
         assertTrue("Gemma must download and activate", count("setup-error") == 0)
         compose.onNodeWithTag("setup-finish").performClick()
-        awaitTag("composer")
+        compose.onNodeWithTag("tab-chat").performClick()
+        awaitTag("chat-agent")
         openEmptyChat()
-        compose.onNodeWithTag("composer").performTextInput("Привет! Ответь одним предложением: чем ты можешь помочь?")
+        awaitText("Контекст · ∞")
+        awaitTag("chat-context-inline")
+        // Gemma tokenizes decimal digits separately. Exercise a full input above 4096.
+        val input = "0123456789".repeat(430) + "\nОтветь одним словом: готово."
+        compose.onNodeWithTag("composer").performTextInput(input)
         awaitTag("send")
-        sendAndAwaitAnswer(900_000)
+        sendAndAwaitAnswer(1_200_000)
+        val journal = (instrumentation.targetContext.applicationContext as NexusApplication).missionJournal
+        val id = checkNotNull(journal.getLatestConversationId())
+        assertTrue("Long input changed", journal.getChatMessages(id, 2).any { it.role == "user" && it.content == input })
         shot("19_gemma_answer")
         assertTrue("NEX must answer from Gemma on LiteRT-LM", count("error-panel") == 0)
     }
