@@ -157,6 +157,13 @@ object NexusModelCatalog {
             recommended = true, ollama = "qwen3.5:2b"
         ),
         phone(
+            "josiefied-llama-1b-abliterated", "Llama 3.2 1B Abliterated", "mradermacher", "1B", ModelTier.LIGHT,
+            hf("mradermacher/Josiefied-Llama-3.2-1B-Instruct-abliterated-v1-GGUF", "49ed65593690c82b8852c16282ef1d2e865dd9cc",
+                "Josiefied-Llama-3.2-1B-Instruct-abliterated-v1.Q4_K_M.gguf", 807695072L,
+                "109d32ba93c547e9b87f3fdd2c5feeac285112eb13db1f1869043ab2ef4daa24", "llama3.2"),
+            PromptStyle.NATIVE, "Josiefied v1 · лёгкая версия Llama для коротких диалогов. GGUF Q4_K_M.", capabilities = CHAT, isNew = true
+        ),
+        phone(
             "huihui-qwen3-1.7b-abliterated", "Qwen3 1.7B Abliterated", "Huihui", "1.7B", ModelTier.LIGHT,
             hf("tensorblock/huihui-ai_Huihui-Qwen3-1.7B-abliterated-v2-GGUF", "7940e0c61b9abc228eb79d5f8af09a868f77a7a9",
                 "Huihui-Qwen3-1.7B-abliterated-v2-Q3_K_M.gguf", 939534496L,
@@ -164,6 +171,20 @@ object NexusModelCatalog {
             PromptStyle.CHATML, "Huihui v2 · компактная версия Qwen3 для телефона. GGUF Q3_K_M.", isNew = true
         ),
         // ------------------------------------------------------------ средние
+        phone(
+            "llama-3b-abliterated", "Llama 3.2 3B Abliterated", "QuantFactory", "3B", ModelTier.MEDIUM,
+            hf("QuantFactory/Llama-3.2-3B-Instruct-abliterated-GGUF", "120d74373f679f9d9e0463b435dfd3fb802d9eb0",
+                "Llama-3.2-3B-Instruct-abliterated.Q4_K_M.gguf", 2019377472L,
+                "e1f2b428e316d8bd1cb5ca13e9649329e299d951fbcee6b3cd0e9f1d646c9fa7", "llama3.2"),
+            PromptStyle.NATIVE, "Llama 3.2 Instruct · средняя по размеру версия для чата. GGUF Q4_K_M.", capabilities = CHAT, isNew = true
+        ),
+        phone(
+            "gemma-3-4b-abliterated", "Gemma 3 4B Abliterated", "mlabonne", "4B", ModelTier.MEDIUM,
+            hf("mlabonne/gemma-3-4b-it-abliterated-v2-GGUF", "63e82692eb4361788cdfdf01491bdbda28858737",
+                "gemma-3-4b-it-abliterated-v2.q4_k_m.gguf", 2489893696L,
+                "993552c1ea9880c6efac20bc98a6b590cff78643b343ab646ba8c930aea6a44e", "Gemma"),
+            PromptStyle.NATIVE, "Gemma 3 v2 · текстовая модель для многоязычного диалога. GGUF Q4_K_M.", capabilities = CHAT, isNew = true
+        ),
         phone(
             "huihui-qwen3-4b-abliterated", "Qwen3 4B Abliterated", "Huihui", "4B", ModelTier.MEDIUM,
             hf("tensorblock/huihui-ai_Huihui-Qwen3-4B-abliterated-v2-GGUF", "5acfdf128b2715bf851b860568d1c4e434a6516f",
@@ -219,6 +240,13 @@ object NexusModelCatalog {
             russian = true, ollama = "hf.co/Vikhrmodels/QVikhr-3-4B-Instruction-GGUF:Q4_K_M"
         ),
         // ------------------------------------------------------------ максимальные
+        phone(
+            "mistral-7b-abliterated", "Mistral 7B Abliterated", "mradermacher", "7B", ModelTier.MAX,
+            hf("mradermacher/Mistral-7B-Instruct-v0.3-abliterated-GGUF", "6dc4ce9ecfbf429d5894ad78e878022061a83750",
+                "Mistral-7B-Instruct-v0.3-abliterated.Q4_K_M.gguf", 4372816576L,
+                "a53f0632d9ffe2a329b0a979626b226b7b0c959219d1ab03d295820cfedd9d15", "Apache-2.0"),
+            PromptStyle.NATIVE, "Mistral Instruct v0.3 · для телефонов с большим запасом оперативной памяти. GGUF Q4_K_M.", capabilities = CHAT, isNew = true
+        ),
         phone(
             "nvidia-nemotron-3.5-bolt-e4b", "Nemotron 3.5 Bolt E4B", "NVIDIA", "E4B", ModelTier.MAX,
             hf("unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF", "b738967d6da3441a7d1c71fcec15e49e32e16ecd",

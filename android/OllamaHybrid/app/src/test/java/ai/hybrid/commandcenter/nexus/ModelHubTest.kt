@@ -81,10 +81,10 @@ internal object GgufFixture {
 class ModelCatalogTiersTest {
     @Test fun pinnedPhoneModelsInThreeTiersNoneAboveNineBillion() {
         val phone = NexusModelCatalog.onDevice
-        assertEquals(19, phone.size)
-        assertEquals(7, NexusModelCatalog.byTier(ModelTier.LIGHT).size)
-        assertEquals(6, NexusModelCatalog.byTier(ModelTier.MEDIUM).size)
-        assertEquals(6, NexusModelCatalog.byTier(ModelTier.MAX).size)
+        assertEquals(23, phone.size)
+        assertEquals(8, NexusModelCatalog.byTier(ModelTier.LIGHT).size)
+        assertEquals(8, NexusModelCatalog.byTier(ModelTier.MEDIUM).size)
+        assertEquals(7, NexusModelCatalog.byTier(ModelTier.MAX).size)
         assertEquals(phone.size, phone.map { it.id }.toSet().size)
         phone.forEach { model ->
             val artifact = model.artifact!!
@@ -110,6 +110,14 @@ class ModelCatalogTiersTest {
     }
 
     @Test fun abliteratedVariantsAreDistinctDownloads() {
+        val variants = NexusModelCatalog.onDevice.filter { it.id.contains("abliterated") }
+        assertEquals(6, variants.size)
+        assertEquals(6, variants.map { it.artifact!!.sha256 }.distinct().size)
+        for (size in listOf(807695072L, 2019377472L, 2489893696L, 4372816576L)) {
+            val model = NexusModelCatalog.matchFile(size)!!
+            assertTrue(model in variants)
+            assertEquals(PromptStyle.NATIVE, model.promptStyle)
+        }
         for (size in listOf(939534496L, 2075613952L)) {
             val model = NexusModelCatalog.matchFile(size)!!
             assertTrue(model.id.contains("abliterated"))
