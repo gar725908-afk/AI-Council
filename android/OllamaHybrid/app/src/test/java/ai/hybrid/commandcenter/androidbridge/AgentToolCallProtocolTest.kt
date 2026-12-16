@@ -21,6 +21,16 @@ class AgentToolCallProtocolTest {
             BridgeResult(true, transport, "executed")
     }
 
+    @Test fun localSchemaHasNoDescriptionOrDevicePrompt() {
+        val registry = BridgeToolRegistry().apply { register(TestTool("camera.inspect")) }
+        val data = AgentToolCallProtocol.localSchema(registry)
+        assertFalse(data.contains("Registered extension"))
+        assertTrue(data.contains("camera.inspect"))
+        assertTrue(data.contains("value"))
+        assertTrue(data.contains(AgentToolCallProtocol.ENVELOPE))
+        assertEquals("", AgentToolCallProtocol.localSchema(BridgeToolRegistry()))
+    }
+
     private fun call(id: String, args: String = """{"value":"hello"}""") =
         """<nexus_tool_call>{"toolId":"$id","arguments":$args}</nexus_tool_call>"""
 

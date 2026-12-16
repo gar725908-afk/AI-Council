@@ -141,7 +141,11 @@ class NexusSmokeTest {
         shot("04_home_ready")
 
         // Change the real chat setting, reopen it, then return to Auto for the journey.
-        awaitTag("chat-context")
+        awaitTag("chat-context-inline")
+        compose.onNodeWithTag("chat-context-inline").performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
+        awaitText("Контекст · 16К")
+        compose.onNodeWithTag("chat-context-infinity").performClick()
+        awaitText("Контекст · ∞")
         compose.onNodeWithTag("chat-context").performClick()
         awaitTag("chat-context-slider")
         compose.onNodeWithTag("chat-context-auto").assertIsOn()
@@ -155,6 +159,7 @@ class NexusSmokeTest {
         awaitText("Контекст · 1 млн")
         compose.onNodeWithTag("tab-chat").performClick()
         awaitTag("chat-agent")
+        awaitTag("chat-context-inline")
         awaitText("Контекст · 1 млн")
         compose.onNodeWithTag("chat-context").performClick()
         awaitTag("chat-context-tokens")

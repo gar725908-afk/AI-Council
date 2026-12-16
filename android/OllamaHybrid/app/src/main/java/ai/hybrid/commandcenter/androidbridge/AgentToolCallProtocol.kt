@@ -76,6 +76,18 @@ object AgentToolCallProtocol {
         }
     }
 
+    /** Local models only need the wire format and argument definitions. */
+    fun localSchema(registry: BridgeToolRegistry): String {
+        val tools = registry.all().sortedBy { it.id }
+        if (tools.isEmpty()) return ""
+        return buildString {
+            appendLine(ENVELOPE)
+            tools.forEach { tool ->
+                append(tool.id).append(' ').appendLine(tool.agentInputSchema)
+            }
+        }
+    }
+
     /** Build the live model-facing catalogue from the app-scoped registry. */
     fun systemInstruction(
         registry: BridgeToolRegistry,

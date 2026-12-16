@@ -156,7 +156,21 @@ object NexusModelCatalog {
             PromptStyle.QWEN_NOTHINK, "Лучший баланс скорости и ума среди лёгких.",
             recommended = true, ollama = "qwen3.5:2b"
         ),
+        phone(
+            "huihui-qwen3-1.7b-abliterated", "Qwen3 1.7B Abliterated", "Huihui", "1.7B", ModelTier.LIGHT,
+            hf("tensorblock/huihui-ai_Huihui-Qwen3-1.7B-abliterated-v2-GGUF", "7940e0c61b9abc228eb79d5f8af09a868f77a7a9",
+                "Huihui-Qwen3-1.7B-abliterated-v2-Q3_K_M.gguf", 939534496L,
+                "65460a9cd4d3528a35d88c3e69995ae31ea5f24ede6480f46aa14a655633e0f1", "Apache-2.0"),
+            PromptStyle.CHATML, "Huihui v2 · компактная версия Qwen3 для телефона. GGUF Q3_K_M.", isNew = true
+        ),
         // ------------------------------------------------------------ средние
+        phone(
+            "huihui-qwen3-4b-abliterated", "Qwen3 4B Abliterated", "Huihui", "4B", ModelTier.MEDIUM,
+            hf("tensorblock/huihui-ai_Huihui-Qwen3-4B-abliterated-v2-GGUF", "5acfdf128b2715bf851b860568d1c4e434a6516f",
+                "Huihui-Qwen3-4B-abliterated-v2-Q3_K_M.gguf", 2075613952L,
+                "3fdf76259681c490212402be93241782c29c48d63838f3db4a914108c747230b", "Apache-2.0"),
+            PromptStyle.CHATML, "Huihui v2 · старшая версия для диалога и анализа текста. GGUF Q3_K_M.", isNew = true
+        ),
         phone(
             "google-gemma-4-e2b-it", "Gemma 4 E2B", "Google", "E2B", ModelTier.MEDIUM,
             ModelArtifactManifest(

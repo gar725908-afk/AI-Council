@@ -44,7 +44,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -88,7 +87,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -468,29 +466,12 @@ private fun ChatHeader(
         }
         Spacer(Modifier.height(6.dp))
         val (text, color) = coreStatus(chat)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val showContext = chat.supportsChatContext && chat.conversationId != null
-            // Keep the model readable when three chips would compete for a narrow line.
-            val wrapStatus = showContext && maxWidth < 344.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (wrapStatus) {
-                    HudChip(text, color, Modifier.fillMaxWidth().testTag("core-status"), onClick = onStatus)
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (!wrapStatus) {
-                        HudChip(text, color, Modifier.weight(1f).testTag("core-status"), onClick = onStatus)
-                    }
-                    if (showContext) {
-                        ChatContextControl(chat, if (wrapStatus) Modifier.weight(1f) else Modifier)
-                    }
-                    ChatAgentPicker(chat)
-                }
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HudChip(text, color, Modifier.weight(1f).testTag("core-status"), onClick = onStatus)
+            ChatAgentPicker(chat)
         }
+        if (chat.supportsChatContext && chat.conversationId != null) ChatContextBar(chat)
     }
 }
 

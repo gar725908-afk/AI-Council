@@ -81,9 +81,9 @@ internal object GgufFixture {
 class ModelCatalogTiersTest {
     @Test fun pinnedPhoneModelsInThreeTiersNoneAboveNineBillion() {
         val phone = NexusModelCatalog.onDevice
-        assertEquals(17, phone.size)
-        assertEquals(6, NexusModelCatalog.byTier(ModelTier.LIGHT).size)
-        assertEquals(5, NexusModelCatalog.byTier(ModelTier.MEDIUM).size)
+        assertEquals(19, phone.size)
+        assertEquals(7, NexusModelCatalog.byTier(ModelTier.LIGHT).size)
+        assertEquals(6, NexusModelCatalog.byTier(ModelTier.MEDIUM).size)
         assertEquals(6, NexusModelCatalog.byTier(ModelTier.MAX).size)
         assertEquals(phone.size, phone.map { it.id }.toSet().size)
         phone.forEach { model ->
@@ -107,6 +107,15 @@ class ModelCatalogTiersTest {
         assertEquals("nemotron-3.5-bolt:e4b", nemotron.ollamaTag)
         assertEquals(PromptStyle.NATIVE, NexusModelCatalog.find("yandexgpt-5-lite-8b")!!.promptStyle)
         assertTrue(NexusModelCatalog.onDevice.count { it.russianTuned } >= 4)
+    }
+
+    @Test fun abliteratedVariantsAreDistinctDownloads() {
+        for (size in listOf(939534496L, 2075613952L)) {
+            val model = NexusModelCatalog.matchFile(size)!!
+            assertTrue(model.id.contains("abliterated"))
+            assertEquals(PromptStyle.CHATML, model.promptStyle)
+            assertTrue(model.artifact!!.artifactFileName.endsWith("-Q3_K_M.gguf"))
+        }
     }
 
     @Test fun foundFileMatchesCatalogBySize() {

@@ -52,6 +52,38 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+@Composable
+internal fun ChatContextBar(chat: ChatController) {
+    val tokens = chat.contextTokens
+    var pending by rememberSaveable(chat.conversationId, tokens) { mutableStateOf<Int?>(null) }
+    val shown = pending ?: tokens
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChatContextControl(chat, preview = shown)
+        Text("∞", style = CyberText.Title, color = if (shown == 0) Cyber.Cyan else Cyber.TextDim,
+            modifier = Modifier.clip(HudShapes.Small).clickable(role = Role.Button,
+                onClickLabel = "Автоматический контекст") {
+                pending = null
+                chat.setChatContextTokens(0)
+            }.padding(horizontal = 10.dp, vertical = 8.dp).testTag("chat-context-infinity"))
+        Slider(
+            value = if (shown == 0) 0f else 1f + ChatContextScale.position(shown),
+            onValueChange = { pending = if (it < 0.5f) 0 else ChatContextScale.tokens(it - 1f) },
+            onValueChangeFinished = {
+                pending?.let { chat.setChatContextTokens(it) }
+                pending = null
+            },
+            valueRange = 0f..(1f + ChatContextScale.end),
+            colors = SliderDefaults.colors(thumbColor = Cyber.Cyan, activeTrackColor = Cyber.Cyan),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("chat-context-inline")
+                .semantics {
+                    contentDescription = "Контекст в токенах, от автоматического до миллиона"
+                    stateDescription = if (shown == 0) "Автоматически" else shown.toString()
+                }
+        )
+    }
+}
+
 private fun Int.contextLabel(): String = when {
     this == 0 -> "∞"
     this == 1_000_000 -> "1 млн"
@@ -61,7 +93,7 @@ private fun Int.contextLabel(): String = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatContextControl(chat: ChatController, modifier: Modifier = Modifier) {
+private fun ChatContextControl(chat: ChatController, modifier: Modifier = Modifier, preview: Int) {
     var open by rememberSaveable(chat.conversationId) { mutableStateOf(false) }
     val accent = Cyber.Cyan
     val tokens = chat.contextTokens
@@ -78,7 +110,7 @@ internal fun ChatContextControl(chat: ChatController, modifier: Modifier = Modif
     ) {
         NexIcon(NexIcons.SlidersHorizontal, tint = accent, size = 14.dp)
         Text(
-            "Контекст · ${tokens.contextLabel()}",
+            "Контекст · ${preview.contextLabel()}",
             style = CyberText.Label,
             color = accent,
             maxLines = 1,

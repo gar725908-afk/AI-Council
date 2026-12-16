@@ -345,9 +345,6 @@ fun CommandDeckScreen(
 private fun TopBar(onNavigate: (DeckTarget) -> Unit, chat: ChatController?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("NEXUS", style = NexusText.Wordmark, modifier = Modifier.weight(1f), maxLines = 1)
-        if (chat != null && chat.supportsChatContext && chat.conversationId != null) {
-            ChatContextControl(chat, Modifier.padding(end = 8.dp))
-        }
         CircleIconButton(
             NexIcons.Settings2,
             onClick = { onNavigate(DeckTarget.SETTINGS) },
@@ -355,6 +352,7 @@ private fun TopBar(onNavigate: (DeckTarget) -> Unit, chat: ChatController?) {
             contentDescription = "Настройки"
         )
     }
+    if (chat != null && chat.supportsChatContext && chat.conversationId != null) ChatContextBar(chat)
 }
 
 @Composable
