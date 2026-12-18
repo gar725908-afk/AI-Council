@@ -4,7 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -44,60 +43,40 @@ class NexusUpdateChecker(
             }
             val payload = response.body?.string()
                 ?: throw IOException("GitHub вернул пустой ответ.")
-            val releases = org.json.JSONArray(payload)
-            val candidates = buildList {
-                for (index in 0 until releases.length()) {
-                    val item = releases.optJSONObject(index) ?: continue
-                    if (item.optBoolean("draft") || item.optBoolean("prerelease")) continue
-                    val releaseTag = item.optString("tag_name")
-                    if (!releaseTag.startsWith(NEXUS_TAG_PREFIX)) continue
-                    val version = releaseTag.removePrefix(NEXUS_TAG_PREFIX)
-                    if (isSemVer(version)) add(item)
-                }
-            }
-            val json = candidates.maxWithOrNull { left, right ->
-                compareVersions(
-                    left.optString("tag_name").removePrefix(NEXUS_TAG_PREFIX),
-                    right.optString("tag_name").removePrefix(NEXUS_TAG_PREFIX)
-                )
-            } ?: throw IOException("Android-релизы NEXUS пока не опубликованы.")
-
-            val tag = json.optString("tag_name").removePrefix(NEXUS_TAG_PREFIX).trim()
-
-            val assets = json.optJSONArray("assets")
-            var apkUrl: String? = null
-            var apkDigest: String? = null
-            if (assets != null) {
-                for (index in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(index) ?: continue
-                    val name = asset.optString("name")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://") }
-                        apkDigest = asset.optString("digest").takeIf { it.startsWith("sha256:") }
-                        break
-                    }
-                }
-            }
-
-            val release = NexusRelease(
-                version = tag,
-                title = json.optString("name").ifBlank { "NEXUS $tag" },
-                notes = json.optString("body").take(4_000),
-                pageUrl = json.optString("html_url").takeIf { it.startsWith("https://github.com/") }
-                    ?: RELEASES_URL,
-                apkUrl = apkUrl,
-                apkDigest = apkDigest
-            )
-            if (compareVersions(tag, currentVersion) > 0) {
-                NexusUpdateResult.Available(release)
-            } else {
-                NexusUpdateResult.UpToDate(currentVersion, tag)
-            }
+            selectRelease(org.json.JSONArray(payload), currentVersion)
         }
     }
 
+    internal fun selectRelease(releases: org.json.JSONArray, currentVersion: String): NexusUpdateResult {
+        var best: NexusRelease? = null
+        for (index in 0 until releases.length()) {
+            val item = releases.optJSONObject(index) ?: continue
+            if (item.optBoolean("draft") || item.optBoolean("prerelease")) continue
+            val tag = item.optString("tag_name")
+            if (!tag.startsWith(NEXUS_TAG_PREFIX)) continue
+            val version = tag.removePrefix(NEXUS_TAG_PREFIX)
+            if (!isSemVer(version)) continue
+            val assets = item.optJSONArray("assets") ?: continue
+            val apk = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                .filter { asset ->
+                    val name = asset.optString("name")
+                    name.endsWith(".apk", true) &&
+                        asset.optString("browser_download_url") == "$RELEASES_URL/download/$tag/$name" &&
+                        asset.optString("digest").matches(Regex("sha256:[0-9a-fA-F]{64}"))
+                }.maxByOrNull { it.optString("name") == "NEXUS-Android.apk" } ?: continue
+            if (best == null || compareVersions(version, best.version) > 0) {
+                best = NexusRelease(version, item.optString("name").ifBlank { "NEXUS $version" },
+                    item.optString("body").take(4000), "$RELEASES_URL/tag/$tag",
+                    apk.getString("browser_download_url"), apk.getString("digest"))
+            }
+        }
+        val release = best ?: throw IOException("На GitHub пока нет готового APK NEXUS.")
+        return if (compareVersions(release.version, currentVersion) > 0) NexusUpdateResult.Available(release)
+            else NexusUpdateResult.UpToDate(currentVersion, release.version)
+    }
+
     private fun isSemVer(value: String): Boolean =
-        Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$").matches(value)
+        Regex("^\\d+\\.\\d+\\.\\d+$").matches(value)
 
     private fun compareVersions(left: String, right: String): Int {
         fun parts(value: String) = value.substringBefore('-').substringBefore('+')

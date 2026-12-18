@@ -23,11 +23,11 @@ class NexusApkInstaller(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
-        .callTimeout(120, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 ) {
-    suspend fun downloadAndLaunch(release: NexusRelease) = withContext(Dispatchers.IO) {
+    suspend fun downloadAndLaunch(release: NexusRelease, progress: (Long, Long) -> Unit = { _, _ -> }) = withContext(Dispatchers.IO) {
         val apkUrl = release.apkUrl ?: throw IOException("В релизе нет APK.")
         val expectedDigest = release.apkDigest?.removePrefix("sha256:")?.lowercase()
             ?: throw IOException("Релиз не содержит SHA-256 для APK.")
@@ -45,7 +45,7 @@ class NexusApkInstaller(
         val safeVersion = release.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val apkFile = File(directory, "nexus-$safeVersion.apk")
         if (!apkFile.exists() || sha256(apkFile) != expectedDigest) {
-            download(apkUrl, apkFile, expectedDigest)
+            download(apkUrl, apkFile, expectedDigest, progress)
         }
 
         verifyPackageAndSignature(apkFile, release.version)
@@ -54,9 +54,8 @@ class NexusApkInstaller(
         }
     }
 
-    private fun download(url: String, target: File, expectedDigest: String) {
-        val temporary = File(target.parentFile, target.name + ".part")
-        temporary.delete()
+    private fun download(url: String, target: File, expectedDigest: String, progress: (Long, Long) -> Unit) {
+        val temporary = File.createTempFile("update-", ".part", target.parentFile)
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.android.package-archive")
@@ -81,7 +80,9 @@ class NexusApkInstaller(
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
+                            val before = total
                             total += count
+                            if ((total shr 20) != (before shr 20)) progress(total, body.contentLength())
                             digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }
@@ -147,6 +148,11 @@ class NexusApkInstaller(
             context.packageName + ".fileprovider",
             apkFile
         )
+        if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+            context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            throw IOException("Разрешите установку из NEXUS, вернитесь и нажмите обновление ещё раз. APK уже скачан.")
+        }
         val installIntent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(contentUri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)

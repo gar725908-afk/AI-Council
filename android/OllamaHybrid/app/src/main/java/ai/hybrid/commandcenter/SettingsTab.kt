@@ -117,6 +117,8 @@ fun SettingsTab(
                 }
             }
 
+            QuickNexusUpdate()
+
             // ---- profile ----
             HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Magenta, title = "Профиль", index = "USR") {
                 HudTextField(name, { name = it }, label = "Как к тебе обращаться", placeholder = "Имя",
@@ -281,4 +283,43 @@ private fun VoicePicker(chat: ChatController) {
         }
     )
     note?.let { Text(it, style = NexusTypography.bodySmall, color = Cyber.Amber) }
+}
+
+@Composable
+private fun QuickNexusUpdate() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Версия " + BuildConfig.VERSION_NAME + " · GitHub Releases") }
+    HudPanel(Modifier.fillMaxWidth(), accent = Cyber.Cyan, title = "Обновление NEXUS", index = "APK") {
+        Text(status, style = NexusTypography.bodySmall, color = Cyber.TextDim)
+        HudButton(if (busy) "Обновление…" else "Обновить NEXUS", {
+            busy = true
+            status = "Проверяю последнюю версию…"
+            scope.launch {
+                try {
+                    val update = ai.hybrid.commandcenter.nexus.NexusUpdateChecker().check(BuildConfig.VERSION_NAME)
+                    when (update) {
+                        is ai.hybrid.commandcenter.nexus.NexusUpdateResult.UpToDate ->
+                            status = "Установлена актуальная версия " + update.currentVersion
+                        is ai.hybrid.commandcenter.nexus.NexusUpdateResult.Available -> {
+                            val label = "Скачиваю NEXUS " + update.release.version
+                            status = label
+                            ai.hybrid.commandcenter.nexus.NexusApkInstaller(context).downloadAndLaunch(update.release) { bytes, size ->
+                                status = if (size > 0) "$label · ${bytes * 100 / size}%"
+                                    else "$label · ${bytes / 1_000_000} МБ"
+                            }
+                            status = "APK проверен. Подтвердите установку в Android."
+                        }
+                    }
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    status = error.message ?: "Не удалось получить обновление."
+                } finally {
+                    busy = false
+                }
+            }
+        }, Modifier.fillMaxWidth().testTag("settings-update"), enabled = !busy, icon = NexIcons.Download)
+    }
 }
