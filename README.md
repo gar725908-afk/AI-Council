@@ -1,3 +1,13 @@
+# NEXUS для Android
+
+**[Скачать NEXUS-Android.apk](https://github.com/gar725908-afk/AI-Council/releases/latest/download/NEXUS-Android.apk)** · [Все версии и контрольные суммы](https://github.com/gar725908-afk/AI-Council/releases)
+
+Android 8.0 и новее, ARM64. Для скачивания аккаунт GitHub не нужен. Локальные модели загружаются отдельно в приложении.
+
+Для обновления откройте **Настройки → Обновить NEXUS** и подтвердите установку в Android. В версиях до 0.8.15 скачайте APK по ссылке выше и установите поверх текущей версии с той же подписью.
+
+---
+
 # AI Консилиум (AI Council)
 
 Desktop-приложение на Python / PySide6 / Qt WebEngine для одновременной работы нескольких веб-ИИ с общим чатом и отдельными профилями.
