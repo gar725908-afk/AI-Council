@@ -1,5 +1,6 @@
 package ai.hybrid.commandcenter
 
+import androidx.compose.foundation.layout.asPaddingValues
 import ai.hybrid.commandcenter.ui.ThemeState
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
@@ -177,7 +178,13 @@ fun NexusApp(
             tab == AppTab.CHAT -> chatScene(chat)
             else -> BackdropScene.DIM
         }
-        CyberBackdrop(Modifier.fillMaxSize(), scene = scene) {
+        // Keep the skyline in the open space next to the greeting, with or without a slider.
+        val horizon = if (tab == AppTab.HOME && scene == BackdropScene.CITY && !voiceOpen) {
+            val inlineContext = chat.supportsChatContext && chat.conversationId != null
+            WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                if (inlineContext) 226.dp else 178.dp
+        } else 280.dp
+        CyberBackdrop(Modifier.fillMaxSize(), scene = scene, focalHeight = horizon) {
             val frame = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)

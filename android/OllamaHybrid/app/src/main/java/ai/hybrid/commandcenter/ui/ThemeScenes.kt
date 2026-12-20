@@ -69,7 +69,7 @@ private fun DrawScope.glow(center: Offset, radius: Float, color: Color, alpha: F
 }
 
 /** Deep space: nebulae, a twinkling star field, a ringed gas giant rising from below and a small moon. */
-internal fun DrawScope.drawSpaceScene(stars: List<Star>, sceneAlpha: Float, t: Float, vivid: Boolean) {
+internal fun DrawScope.drawSpaceScene(stars: List<Star>, sceneAlpha: Float, t: Float, vivid: Boolean, focus: Offset) {
     val w = size.width
     val h = size.height
     val d = 1.dp.toPx()
@@ -129,7 +129,7 @@ internal fun DrawScope.drawSpaceScene(stars: List<Star>, sceneAlpha: Float, t: F
     // Gas giant beside the greeting. Warm orbit has a wider disk and steeper rings.
     val warm = ThemeState.theme == NexusTheme.ORBIT
     val r = minOf(w * (if (warm) 0.19f else 0.15f), h * 0.18f).coerceAtLeast(16f * d)
-    val c = skyFocus()
+    val c = focus
     val tilt = if (warm) 26f else -17f
     val ring = Rect(c.x - r * 1.55f, c.y - r * 0.28f, c.x + r * 1.55f, c.y + r * 0.28f)
     val ringBrush = Brush.horizontalGradient(listOf(p.primary.copy(alpha = 0.0f), p.primarySoft.copy(alpha = 0.55f), p.secondary.copy(alpha = 0.35f), p.primary.copy(alpha = 0.0f)), startX = ring.left, endX = ring.right)
@@ -195,13 +195,14 @@ internal fun DrawScope.drawAnimeScene(
     hexLattice: Path?,
     sceneAlpha: Float,
     t: Float,
-    vivid: Boolean
+    vivid: Boolean,
+    focus: Offset
 ) {
     val w = size.width
     val h = size.height
     val d = 1.dp.toPx()
     val p = ThemeState.palette
-    val horizon = minOf(h * 0.64f, skyFocus().y + 144 * d)
+    val horizon = minOf(h * 0.64f, focus.y + 144 * d)
     drawRect(
         Brush.verticalGradient(
             0f to p.void, 0.40f to p.night, 0.62f to p.panelHigh, 0.70f to p.panel, 1f to p.void
@@ -220,7 +221,7 @@ internal fun DrawScope.drawAnimeScene(
 
     if (sceneAlpha > 0.01f) {
         // the striped sun
-        val sun = skyFocus()
+        val sun = focus
         val sr = minOf(w * 0.155f, h * 0.16f)
         glow(sun, sr * 3.8f, p.primary, 0.54f * sceneAlpha)
         clipRect(bottom = horizon) {
@@ -240,7 +241,7 @@ internal fun DrawScope.drawAnimeScene(
                 k++
             }
         }
-        blossom(sceneAlpha)
+        blossom(sceneAlpha, focus)
         skylineDraw(horizon, sceneAlpha)
         gridDraw(horizon, sceneAlpha)
     }

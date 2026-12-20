@@ -1,5 +1,7 @@
 package ai.hybrid.commandcenter.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -80,6 +82,7 @@ fun CyberBackdrop(
     modifier: Modifier = Modifier,
     scene: BackdropScene = BackdropScene.CITY,
     accent: Color = Cyber.Cyan,
+    focalHeight: Dp = 280.dp,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val mode = LocalEffects.current.effective
@@ -112,11 +115,13 @@ fun CyberBackdrop(
             TextStyle(fontFamily = JpFamily, fontWeight = FontWeight.Bold, fontSize = 64.sp, lineHeight = 70.sp, color = Cyber.Cyan)
         )
     }
-    Box(
-        modifier.drawWithCache {
+    Box(modifier) {
+        // Keep the scene in its own display list when child controls or progress indicators update.
+        Box(Modifier.matchParentSize().graphicsLayer().drawWithCache {
             val w = size.width
             val h = size.height
             val p = theme.palette
+            val focus = Offset(w * 0.79f, minOf(h * 0.37f, focalHeight.toPx()))
             val base = Brush.verticalGradient(listOf(p.void, p.night, p.void))
             val scan = Path().apply {
                 var y = 0f
@@ -138,8 +143,8 @@ fun CyberBackdrop(
                             drawCircle(p.primarySoft, s.r * 0.72.dp.toPx(), Offset(s.x * w, s.y * h), 0.64f * sceneAlpha)
                         }
                         lightTrails(p, sceneAlpha)
-                        eclipse(p, sceneAlpha)
-                        val horizon = minOf(h * 0.61f, skyFocus().y + 151.dp.toPx())
+                        eclipse(p, sceneAlpha, focus)
+                        val horizon = minOf(h * 0.61f, focus.y + 151.dp.toPx())
                         drawCity(buildings, horizon, sceneAlpha * 0.86f)
                         drawGrid(horizon, sceneAlpha * 0.76f, drift)
                     }
@@ -148,11 +153,11 @@ fun CyberBackdrop(
                         pool(Offset(w * 0.95f, h * 0.18f), w * 0.85f, Cyber.Violet, 0.28f)
                         pool(Offset(w * 0.06f, h * 0.69f), w * 0.76f, Cyber.Cyan, 0.18f)
                         lightTrails(p, sceneAlpha * 0.67f)
-                        eclipse(p, 0.62f * sceneAlpha)
+                        eclipse(p, 0.62f * sceneAlpha, focus)
                     }
-                    NexusTheme.COSMOS -> drawSpaceScene(stars, sceneAlpha, t, vivid)
+                    NexusTheme.COSMOS -> drawSpaceScene(stars, sceneAlpha, t, vivid, focus)
                     NexusTheme.ORBIT -> {
-                        drawSpaceScene(stars, sceneAlpha, t, vivid)
+                        drawSpaceScene(stars, sceneAlpha, t, vivid, focus)
                         pool(Offset(w * 0.81f, h * 0.27f), w * 0.95f, theme.palette.primary, 0.11f)
                     }
                     NexusTheme.TIDE -> {
@@ -175,7 +180,7 @@ fun CyberBackdrop(
                         skylineDraw = { horizon, a -> drawCity(buildings, horizon, a, silhouette = true) },
                         gridDraw = { horizon, a -> drawGrid(horizon, a, drift, haze = Color(0xFF1C0709)) },
                         petalList = petalList, watermark = watermark, hexLattice = hexes,
-                        sceneAlpha = sceneAlpha, t = t, vivid = vivid
+                        sceneAlpha = sceneAlpha, t = t, vivid = vivid, focus = focus
                     )
                 }
                 if (!theme.isLight) {
@@ -200,9 +205,9 @@ fun CyberBackdrop(
                     )
                 )
             }
-        },
-        content = content
-    )
+        })
+        content()
+    }
 }
 
 private fun DrawScope.pool(center: Offset, radius: Float, color: Color, alpha: Float) {

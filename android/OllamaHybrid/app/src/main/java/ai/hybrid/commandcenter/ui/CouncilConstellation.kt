@@ -68,20 +68,24 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** Phase of one executor node, from orchestrator events or the journal. */
-enum class NodePhase(val label: String, val color: Color) {
-    IDLE("в резерве", NexusColors.TextMuted),
-    ASSIGNED("назначен", NexusColors.NeonCyan),
-    RUNNING("выполняет", NexusColors.NeonViolet),
-    COMPLETED("готово", NexusColors.SignalGreen),
-    FAILED("ошибка", NexusColors.SignalRed)
+enum class NodePhase(val label: String, private val tint: () -> Color) {
+    IDLE("в резерве", { NexusColors.TextMuted }),
+    ASSIGNED("назначен", { NexusColors.NeonCyan }),
+    RUNNING("выполняет", { NexusColors.NeonViolet }),
+    COMPLETED("готово", { NexusColors.SignalGreen }),
+    FAILED("ошибка", { NexusColors.SignalRed });
+
+    val color: Color get() = tint()
 }
 
-enum class ManagerPhase(val label: String, val color: Color) {
-    IDLE("ждёт задачу", NexusColors.TextSecondary),
-    DISPATCHING("распределяет и ждёт исполнителей", NexusColors.NeonViolet),
-    SYNTHESIS("сводит результаты", NexusColors.NeonCyan),
-    DONE("итог готов", NexusColors.SignalGreen),
-    FAILED("миссия с ошибкой", NexusColors.SignalRed)
+enum class ManagerPhase(val label: String, private val tint: () -> Color) {
+    IDLE("ждёт задачу", { NexusColors.TextSecondary }),
+    DISPATCHING("распределяет и ждёт исполнителей", { NexusColors.NeonViolet }),
+    SYNTHESIS("сводит результаты", { NexusColors.NeonCyan }),
+    DONE("итог готов", { NexusColors.SignalGreen }),
+    FAILED("миссия с ошибкой", { NexusColors.SignalRed });
+
+    val color: Color get() = tint()
 }
 
 data class ConstellationNode(

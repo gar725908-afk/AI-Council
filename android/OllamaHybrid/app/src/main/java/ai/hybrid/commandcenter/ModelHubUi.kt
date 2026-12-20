@@ -1,5 +1,6 @@
 package ai.hybrid.commandcenter
 
+import androidx.compose.runtime.State
 import ai.hybrid.commandcenter.nexus.FoundModelFile
 import ai.hybrid.commandcenter.nexus.InstalledNexusModel
 import ai.hybrid.commandcenter.nexus.LocalModelScanner
@@ -106,8 +107,11 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
     var found by remember { mutableStateOf<List<FoundModelFile>?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var busyKey by remember { mutableStateOf<String?>(null) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var progressLine by remember { mutableStateOf("") }
+    // Observe fast-changing progress in the active card, not in every catalog entry.
+    val progressState = remember { mutableFloatStateOf(0f) }
+    var progress by progressState
+    val lineState = remember { mutableStateOf("") }
+    var progressLine by lineState
     var error by remember { mutableStateOf<String?>(null) }
     var call by remember { mutableStateOf<Call?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -246,8 +250,8 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
                     ramTotal = ramTotal,
                     busy = busyKey == "found:" + file.path,
                     enabled = busyKey == null,
-                    progress = progress,
-                    progressLine = progressLine,
+                    progress = progressState,
+                    progressLine = lineState,
                     onLaunch = { launchFound(file) }
                 )
             }
@@ -304,8 +308,8 @@ fun PhoneModelHub(chat: ChatController?, onActivated: (InstalledNexusModel) -> U
                 foundOnPhone = foundFile,
                 busy = busyKey == model.id || (foundFile != null && busyKey == "found:" + foundFile.path),
                 enabled = busyKey == null,
-                progress = progress,
-                progressLine = progressLine,
+                progress = progressState,
+                progressLine = lineState,
                 onActivate = { record?.let { r -> runTask(model.id) { activate(r) } } },
                 onLaunchFound = { foundFile?.let { launchFound(it) } },
                 onDownload = { download(model) },
@@ -332,8 +336,8 @@ private fun FoundModelRow(
     ramTotal: Long,
     busy: Boolean,
     enabled: Boolean,
-    progress: Float,
-    progressLine: String,
+    progress: State<Float>,
+    progressLine: State<String>,
     onLaunch: () -> Unit
 ) {
     val accent = if (file.catalogMatch != null) tierAccent(file.catalogMatch.tier) else Cyber.Yellow
@@ -356,8 +360,8 @@ private fun FoundModelRow(
         }
         when {
             busy -> {
-                HudProgress(progress, accent = accent)
-                HudLabel(progressLine, color = accent)
+                HudProgress(progress.value, accent = accent)
+                HudLabel(progressLine.value, color = accent)
             }
             file.runnable -> HudButton(
                 "Запустить без скачивания", onLaunch, Modifier.fillMaxWidth().testTag("found-run-" + file.fileName),
@@ -378,8 +382,8 @@ private fun CatalogModelCard(
     foundOnPhone: FoundModelFile?,
     busy: Boolean,
     enabled: Boolean,
-    progress: Float,
-    progressLine: String,
+    progress: State<Float>,
+    progressLine: State<String>,
     onActivate: () -> Unit,
     onLaunchFound: () -> Unit,
     onDownload: () -> Unit,
@@ -410,12 +414,12 @@ private fun CatalogModelCard(
             isActive -> HudChip("Активна · NEX думает на ней", Cyber.Green)
             busy -> {
                 HudProgress(
-                    progress,
+                    progress.value,
                     modifier = Modifier.fillMaxWidth().testTag("download-busy-" + model.id),
                     accent = accent
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    HudLabel(progressLine, color = accent, modifier = Modifier.weight(1f))
+                    HudLabel(progressLine.value, color = accent, modifier = Modifier.weight(1f))
                     HudButton("Отмена", onCancel, style = HudButtonStyle.Ghost, height = 36.dp)
                 }
             }

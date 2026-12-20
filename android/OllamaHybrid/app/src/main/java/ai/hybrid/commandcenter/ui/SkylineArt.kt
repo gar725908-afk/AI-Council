@@ -11,9 +11,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 
-/** The right-hand horizon stays beside the greeting, even on a tall display. */
-internal fun DrawScope.skyFocus() = Offset(size.width * 0.79f, minOf(size.height * 0.37f, 280.dp.toPx()))
-
 internal fun DrawScope.lightTrails(p: ThemePalette, opacity: Float) {
     val w = size.width
     val h = size.height
@@ -43,8 +40,7 @@ internal fun DrawScope.lightTrails(p: ThemePalette, opacity: Float) {
     }
 }
 
-internal fun DrawScope.eclipse(p: ThemePalette, alpha: Float) {
-    val c = skyFocus()
+internal fun DrawScope.eclipse(p: ThemePalette, alpha: Float, c: Offset) {
     val d = 1.dp.toPx()
     val r = minOf(size.width * 0.117f, size.height * 0.095f)
     if (r <= 0f) return
@@ -73,8 +69,7 @@ internal fun DrawScope.eclipse(p: ThemePalette, alpha: Float) {
 }
 
 /** Cherry blossom bough with small five-petal flowers. */
-internal fun DrawScope.blossom(alpha: Float) {
-    val c = skyFocus()
+internal fun DrawScope.blossom(alpha: Float, c: Offset) {
     val w = size.width
     val d = 1.dp.toPx()
     val branch = Color(0xFF351331)

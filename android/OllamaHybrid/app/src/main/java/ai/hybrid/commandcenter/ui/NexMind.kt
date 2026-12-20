@@ -105,12 +105,14 @@ object NexMind {
 }
 
 /** One segment of the Core Orbital — measured state only. */
-enum class SegmentStatus(val color: Color, val label: String) {
-    OK(NexusColors.SignalGreen, "норма"),
-    ACTIVE(NexusColors.NeonViolet, "активно"),
-    WARN(NexusColors.SignalAmber, "внимание"),
-    ERROR(NexusColors.SignalRed, "сбой"),
-    UNKNOWN(NexusColors.TextMuted, "нет данных")
+enum class SegmentStatus(private val tint: () -> Color, val label: String) {
+    OK({ NexusColors.SignalGreen }, "норма"),
+    ACTIVE({ NexusColors.NeonViolet }, "активно"),
+    WARN({ NexusColors.SignalAmber }, "внимание"),
+    ERROR({ NexusColors.SignalRed }, "сбой"),
+    UNKNOWN({ NexusColors.TextMuted }, "нет данных");
+
+    val color: Color get() = tint()
 }
 
 data class OrbitalSegment(val title: String, val value: String, val status: SegmentStatus)

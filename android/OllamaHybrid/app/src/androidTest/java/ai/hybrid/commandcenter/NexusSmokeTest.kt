@@ -1,5 +1,7 @@
 package ai.hybrid.commandcenter
 
+import androidx.test.espresso.IdlingPolicies
+import java.util.concurrent.TimeUnit
 import ai.hybrid.commandcenter.ui.ThemeState
 import ai.hybrid.commandcenter.ui.NexusTheme
 import android.graphics.Bitmap
@@ -289,9 +291,19 @@ class NexusSmokeTest {
         )
         Thread.sleep(6_000)
         shot("14_phone_downloading", idle = false)
-        compose.waitUntil(1_200_000) {
-            compose.onAllNodesWithTag("setup-done", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodesWithTag("setup-error", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        // Download progress can invalidate frames continuously on a software-rendered device.
+        // Keep the setup result and local-answer assertions, allowing a longer Espresso idle wait.
+        val originalIdle = IdlingPolicies.getDynamicIdlingResourceErrorPolicy()
+        val master = IdlingPolicies.getMasterIdlingPolicy()
+        try {
+            IdlingPolicies.setMasterPolicyTimeout(6, TimeUnit.MINUTES)
+            IdlingPolicies.setIdlingResourceTimeout(5, TimeUnit.MINUTES)
+            compose.waitUntil(1_200_000) {
+                count("setup-done") > 0 || count("setup-error") > 0
+            }
+        } finally {
+            IdlingPolicies.setIdlingResourceTimeout(originalIdle.idleTimeout, originalIdle.idleTimeoutUnit)
+            IdlingPolicies.setMasterPolicyTimeout(master.idleTimeout, master.idleTimeoutUnit)
         }
         shot("15_phone_model_ready")
         assertTrue("the on-device model must download and activate", count("setup-error") == 0)

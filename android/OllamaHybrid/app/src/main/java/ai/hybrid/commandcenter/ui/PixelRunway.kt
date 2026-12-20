@@ -1,5 +1,6 @@
 package ai.hybrid.commandcenter.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -73,7 +74,7 @@ internal fun PixelRunway() {
     val scarf = Cyber.Magenta
     val violet = Cyber.Violet
     val track = Brush.horizontalGradient(listOf(Color.Transparent, light, violet, scarf, Color.Transparent))
-    Canvas(Modifier.fillMaxWidth().height(43.dp).clipToBounds().testTag("pixel-runway")) {
+    Canvas(Modifier.fillMaxWidth().height(43.dp).graphicsLayer().clipToBounds().testTag("pixel-runway")) {
         val time = clock?.value ?: 0f
         val pose = pixelPose(time)
         val u = minOf(size.height / 50f, size.width / 80f)
