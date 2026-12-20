@@ -150,7 +150,8 @@ internal fun PixelRunway() {
                     drawCircle(violet, 4f, Offset(-3.2f, -22f))
                     drawCircle(ink, 2.1f, Offset(-3.2f, -22f))
                     val blink = abs((time * 5f % 1f) - 0.54f) < 0.024f
-                    for (eye in listOf(9f, 19f)) {
+                    repeat(2) { index ->
+                        val eye = 9f + 10f * index
                         drawLine(Color(0xFF5CFFF7), Offset(eye, if (blink) -22f else -25f), Offset(eye, -21f),
                             3.3f, StrokeCap.Round)
                     }

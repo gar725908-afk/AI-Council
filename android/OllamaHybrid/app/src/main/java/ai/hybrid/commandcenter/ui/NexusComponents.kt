@@ -119,7 +119,7 @@ fun SectionCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    GlassCard(modifier.fillMaxWidth()) {
+    GlassCard(modifier.fillMaxWidth(), accent = accent) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (icon != null) IconBadge(icon, accent, size = 36.dp)
             Column(Modifier.weight(1f)) {

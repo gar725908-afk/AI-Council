@@ -1,5 +1,8 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.ThemeState
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
 import ai.hybrid.commandcenter.ui.PixelRunway
 import ai.hybrid.commandcenter.ui.BackdropScene
 import ai.hybrid.commandcenter.ui.CyberBackdrop
@@ -67,7 +70,16 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         receiveLogin(intent)
-        setContent { NexusApp(loginCallback = pluginReturn, onLoginHandled = { pluginReturn = null }) }
+        setContent {
+            val light = ThemeState.theme.isLight
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
+            NexusApp(loginCallback = pluginReturn, onLoginHandled = { pluginReturn = null })
+        }
     }
 }
 

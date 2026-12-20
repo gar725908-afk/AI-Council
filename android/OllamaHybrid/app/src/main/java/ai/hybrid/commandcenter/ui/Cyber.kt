@@ -4,7 +4,6 @@ import androidx.compose.foundation.shape.CircleShape
 import ai.hybrid.commandcenter.R
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,19 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -154,42 +142,6 @@ object HudShapes {
 
     /** Small glass key for icon buttons. */
     val Octagon = RoundedCornerShape(16.dp)
-}
-
-/** Lit accents along the two chamfers, extended a little along the edges. */
-fun DrawScope.drawChamferAccents(accent: Color, cut: Float, extension: Float = 14.dp.toPx(), alpha: Float = 1f) {
-    val w = size.width
-    val h = size.height
-    if (w <= cut * 2 || h <= cut * 2) return
-    val ext = extension.coerceAtMost(minOf(w, h) / 3f)
-    val topLeft = Path().apply {
-        moveTo(0f, cut + ext)
-        lineTo(0f, cut)
-        lineTo(cut, 0f)
-        lineTo(cut + ext, 0f)
-    }
-    val bottomRight = Path().apply {
-        moveTo(w, h - cut - ext)
-        lineTo(w, h - cut)
-        lineTo(w - cut, h)
-        lineTo(w - cut - ext, h)
-    }
-    val glow = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Square, join = StrokeJoin.Miter)
-    val line = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Square, join = StrokeJoin.Miter)
-    for (p in listOf(topLeft, bottomRight)) {
-        drawPath(p, accent.copy(alpha = 0.16f * alpha), style = glow)
-        drawPath(p, accent.copy(alpha = 0.95f * alpha), style = line)
-    }
-    // three short pips on the open corner: the HUD "signature"
-    val pip = 2.dp.toPx()
-    val gap = 4.dp.toPx()
-    for (i in 0 until 3) {
-        drawRect(
-            accent.copy(alpha = (0.75f - i * 0.2f) * alpha),
-            topLeft = Offset(w - 8.dp.toPx() - i * (pip + gap) - pip, 6.dp.toPx()),
-            size = androidx.compose.ui.geometry.Size(pip, pip)
-        )
-    }
 }
 
 /** Tinted glass surface shared by panels and selectable rows. */

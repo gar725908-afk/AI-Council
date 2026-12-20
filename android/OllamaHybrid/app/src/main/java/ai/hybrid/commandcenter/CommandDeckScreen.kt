@@ -35,7 +35,6 @@ import ai.hybrid.commandcenter.ui.ListRow
 import ai.hybrid.commandcenter.ui.LocalEffects
 import ai.hybrid.commandcenter.ui.NexIcon
 import ai.hybrid.commandcenter.ui.NexIcons
-import ai.hybrid.commandcenter.ui.NexHoloAvatar
 import ai.hybrid.commandcenter.ui.NexMind
 import ai.hybrid.commandcenter.ui.NexState
 import ai.hybrid.commandcenter.ui.NexusColors
