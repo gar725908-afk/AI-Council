@@ -98,6 +98,27 @@ if ! instrumentation_ok "$OUT/agent-runtime.txt" "$AGENT_EXIT"; then
 fi
 
 echo "== instrumentation"
+# Keep the same phone layout in dp at a lower software-renderer pixel count.
+# Preserve live screenshots and progress even if the CI emulator disconnects.
+df -h "$OUT"
+free -m
+density=$(adb shell wm density | awk '/Physical density:/ {print $3}' | tr -d '\r')
+if [[ "$density" =~ ^[0-9]+$ ]]; then
+  adb shell wm size 720x1600
+  adb shell wm density $(( (density * 2 + 1) / 3 ))
+fi
+adb logcat -c
+mkfifo "$OUT/progress.pipe"
+adb logcat -v brief -s NexusSmoke:I AndroidRuntime:E ActivityManager:W libc:F > "$OUT/progress.pipe" &
+log_pid=$!
+while IFS= read -r line; do
+  echo "$line"
+  if [[ "$line" =~ screenshot[[:space:]]([a-z0-9_]+)$ ]]; then
+    shot=${BASH_REMATCH[1]}
+    timeout 10 adb exec-out run-as "$PKG" cat "files/smoke/$shot.png" > "$OUT/shots/$shot.png" || true
+  fi
+done < "$OUT/progress.pipe" > "$OUT/screen-progress.txt" 2>&1 &
+progress_pid=$!
 adb shell am instrument -w \
   -e class "$PKG.NexusSmokeTest" \
   -e notClass "$PKG.NexusSmokeTest#e_meshJourney" \
@@ -107,6 +128,12 @@ adb shell am instrument -w \
   -e found "$FOUND" \
   "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tee "$OUT/instrument.txt"
 INSTRUMENT_EXIT=${PIPESTATUS[0]}
+kill "$log_pid" 2>/dev/null || true
+wait "$progress_pid" || true
+rm -f "$OUT/progress.pipe"
+tail -n 40 "$OUT/screen-progress.txt" || true
+df -h "$OUT"
+free -m
 if ! instrumentation_ok "$OUT/instrument.txt" "$INSTRUMENT_EXIT"; then
   echo "Owner journey failed — see instrument.txt and logcat.txt"
   exit 1

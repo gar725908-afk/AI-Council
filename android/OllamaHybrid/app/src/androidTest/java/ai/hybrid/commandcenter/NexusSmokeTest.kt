@@ -56,7 +56,11 @@ class NexusSmokeTest {
         Thread.sleep(1_500)
         val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
         val dir = File(instrumentation.targetContext.filesDir, "smoke").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        try {
+            File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            bitmap.recycle()
+        }
         Log.i("NexusSmoke", "screenshot $name")
     }
 
@@ -142,7 +146,6 @@ class NexusSmokeTest {
         awaitText("ЯДРО ПОДКЛЮЧЕНО")
         awaitTag("pixel-runway")
         shot("04_home_ready")
-        compose.mainClock.advanceTimeBy(1_400)
         shot("04_pet_run")
         val initialTheme = ThemeState.theme
         try {
