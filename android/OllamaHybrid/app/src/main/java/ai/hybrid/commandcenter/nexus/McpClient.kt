@@ -119,7 +119,8 @@ class McpClient(
         .connectTimeout(0, TimeUnit.MILLISECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .callTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
+        .build(),
+    private val authorize: ((McpServer, Boolean) -> String?)? = null
 ) {
     private val json = "application/json; charset=utf-8".toMediaType()
 
@@ -127,9 +128,19 @@ class McpClient(
         runCatching {
             val session = Session(server)
             session.initialize()
-            val response = session.call(3, "tools/list", JSONObject())
-            McpProtocol.errorMessage(response)?.let { throw IOException("tools/list: $it") }
-            McpProtocol.parseTools(response)
+            val tools = mutableListOf<McpTool>()
+            val seen = mutableSetOf<String>()
+            var cursor = ""
+            do {
+                val params = JSONObject()
+                if (cursor.isNotEmpty()) params.put("cursor", cursor)
+                val response = session.call(3 + seen.size, "tools/list", params)
+                McpProtocol.errorMessage(response)?.let { throw IOException("tools/list: $it") }
+                tools.addAll(McpProtocol.parseTools(response))
+                cursor = response.optJSONObject("result")?.opt("nextCursor") as? String ?: ""
+                if (cursor.isNotEmpty() && !seen.add(cursor)) throw IOException("Повтор страницы инструментов MCP.")
+            } while (cursor.isNotEmpty())
+            tools
         }
     }
 
@@ -147,38 +158,66 @@ class McpClient(
 
     private inner class Session(private val server: McpServer) {
         private var sessionId: String? = null
+        private var protocol: String? = null
+        private var bearer = authorize?.invoke(server, false) ?: server.bearerToken
 
         fun initialize() {
             val response = call(1, "initialize", McpProtocol.initializeParams())
             McpProtocol.errorMessage(response)?.let { throw IOException("initialize: $it") }
+            protocol = response.optJSONObject("result")?.optString("protocolVersion")
+                ?.takeIf { it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) } ?: McpProtocol.PROTOCOL_VERSION
             post(McpProtocol.notification("notifications/initialized"), expectBody = false)
         }
 
         fun call(id: Int, method: String, params: JSONObject): JSONObject {
-            val (body, contentType) = post(McpProtocol.request(id, method, params), expectBody = true)
+            val payload = McpProtocol.request(id, method, params)
+            val (body, contentType) = try {
+                post(payload, true, id)
+            } catch (error: Unauthorized) {
+                // Retry only the handshake, never replay a tool call.
+                if (method != "initialize" || authorize == null || bearer == null) throw error
+                bearer = authorize.invoke(server, true) ?: throw error
+                sessionId = null
+                post(payload, true, id)
+            }
             return McpProtocol.parseResponse(body, contentType, id)
                 ?: throw IOException("Сервер MCP не вернул ответ на $method.")
         }
 
-        private fun post(payload: String, expectBody: Boolean): Pair<String, String?> {
+        private fun post(payload: String, expectBody: Boolean, id: Int = 0): Pair<String, String?> {
             val builder = Request.Builder()
                 .url(server.url)
                 .header("Accept", "application/json, text/event-stream")
                 .post(payload.toRequestBody(json))
             sessionId?.let { builder.header("Mcp-Session-Id", it) }
-            server.bearerToken?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
+            protocol?.let { builder.header("MCP-Protocol-Version", it) }
+            bearer?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
             client.newCall(builder.build()).execute().use { response ->
                 response.header("Mcp-Session-Id")?.let { sessionId = it }
+                if (response.code == 401) throw Unauthorized()
                 if (!response.isSuccessful && !(response.code == 202 && !expectBody)) {
                     throw IOException("Сервер MCP вернул HTTP ${response.code}.")
                 }
                 if (!expectBody) return "" to null
+                if (response.header("Content-Type").orEmpty().contains("text/event-stream", true)) {
+                    // Providers may keep SSE open indefinitely after the requested event.
+                    val source = response.body?.source() ?: throw IOException("Пустой ответ MCP.")
+                    val event = StringBuilder()
+                    while (true) {
+                        val line = source.readUtf8Line()
+                        if (line.isNullOrBlank()) {
+                            val parsed = McpProtocol.parseResponse(event.toString(), "text/event-stream", id)
+                            if (parsed != null) return parsed.toString() to "application/json"
+                            if (line == null) throw IOException("Поток MCP завершился без ответа.")
+                            event.clear()
+                        } else if (line.startsWith("data:")) event.appendLine(line)
+                    }
+                }
                 val text = response.body?.string().orEmpty()
                 return text to response.header("Content-Type")
             }
         }
     }
 
-    private companion object {
-    }
+    private class Unauthorized : IOException("Сервис MCP вернул HTTP 401. Подключите аккаунт заново.")
 }

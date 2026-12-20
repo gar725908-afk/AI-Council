@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -92,6 +94,18 @@ class ScreenRenderSmokeTest {
     fun repairPanelRendersWithEmptyJournal() {
         compose.setContent { RepairPanel() }
         compose.onRoot().assertExists()
+    }
+
+    @Test
+    fun pluginMarketSearchAndMyPluginsWorkWithoutKeys() {
+        compose.setContent { NexusTheme { PluginMarket() } }
+        compose.onNodeWithTag("plugin-github").assertExists()
+        compose.onNodeWithText("Ключ доступа").assertDoesNotExist()
+        compose.onNodeWithTag("plugin-search").performTextReplacement("notion")
+        compose.onNodeWithTag("plugin-notion").assertExists()
+        compose.onNodeWithTag("plugin-github").assertDoesNotExist()
+        compose.onNodeWithText("Мои · 0").performClick()
+        compose.onNodeWithText("Здесь появятся подключённые плагины.").assertExists()
     }
 
     @Test

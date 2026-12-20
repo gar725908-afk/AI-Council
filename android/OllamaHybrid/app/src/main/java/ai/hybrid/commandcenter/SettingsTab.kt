@@ -117,6 +117,10 @@ fun SettingsTab(
                 }
             }
 
+            HudButton("Магазин плагинов", { onOpenModule(ModulePage.CONNECTORS) },
+                Modifier.fillMaxWidth().testTag("settings-plugins"), icon = NexIcons.Plug,
+                style = HudButtonStyle.Secondary, accent = Cyber.Magenta)
+
             QuickNexusUpdate()
 
             // ---- profile ----

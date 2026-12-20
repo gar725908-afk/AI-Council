@@ -112,6 +112,8 @@ class NexusDeviceToolRuntime(
         gateway = gateway
     )
 
+    internal val plugins = ai.hybrid.commandcenter.nexus.PluginStore(appContext, registry)
+
     // Root detection is a transport-discovery hint shared across all agent surfaces.
     // It does not grant Root; the superuser service remains the actual authority.
     @Volatile private var lastRootProbeResult: RootProbeResult? = null

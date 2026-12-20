@@ -45,7 +45,7 @@ object GitHubSettings {
 }
 
 private fun tokenOrNull(context: Context): String? =
-    AndroidCredentialVault(context).get(GITHUB_TOKEN_KEY)?.takeIf { it.isNotBlank() }
+    AndroidCredentialVault(context).let { it.get(GITHUB_TOKEN_KEY) ?: it.get("connector.github.token") }
 
 class GitHubReadFileTool(private val context: Context) : VerifiableBridgeTool {
     override val id: String = "github.read_file"
@@ -61,8 +61,7 @@ class GitHubReadFileTool(private val context: Context) : VerifiableBridgeTool {
     override suspend fun execute(request: BridgeRequest, transport: BridgeTransport): BridgeResult {
         val repo = GitHubSettings.load(context)
             ?: return BridgeResult(false, transport, "Репозиторий не настроен в разделе «Исправления».", errorCode = "E_NO_REPO")
-        val token = tokenOrNull(context)
-            ?: return BridgeResult(false, transport, "Токен GitHub не сохранён.", errorCode = "E_NO_TOKEN")
+        val token = tokenOrNull(context).orEmpty()
         val path = request.arguments["path"].orEmpty().trim()
         if (!GitHubPaths.isSafe(path)) {
             return BridgeResult(false, transport, "Недопустимый путь: " + path, errorCode = "E_BAD_PATH")

@@ -54,6 +54,16 @@ class GitHubClient(
 ) {
     private val json = "application/json; charset=utf-8".toMediaType()
 
+    suspend fun resolveRepository(input: String): GitHubRepo = withContext(Dispatchers.IO) {
+        val slug = input.trim().removePrefix("https://github.com/").removePrefix("github.com/").trimEnd('/').removeSuffix(".git")
+        require(Regex("[A-Za-z0-9-]+/[A-Za-z0-9_.-]+").matches(slug) && slug.substringAfter('/') !in setOf(".", "..")) {
+            "Укажите ссылку на репозиторий или имя владельца и проекта через /."
+        }
+        val response = JSONObject(get("/repos/$slug"))
+        GitHubRepo(response.getJSONObject("owner").getString("login"), response.getString("name"),
+            response.getString("default_branch"))
+    }
+
     suspend fun readFile(repo: GitHubRepo, path: String, ref: String = repo.defaultBranch): Result<GitHubFile> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -136,7 +146,7 @@ class GitHubClient(
 
     private fun requestBuilder(path: String): Request.Builder = Request.Builder()
         .url(apiBase + path)
-        .header("Authorization", "Bearer $token")
+        .apply { if (token.isNotBlank()) header("Authorization", "Bearer $token") }
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-Agent", "NEXUS-Android")

@@ -9,8 +9,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val nexusVersionName = providers.environmentVariable("NEXUS_VERSION_NAME").orElse("0.8.15").get()
-val nexusVersionCode = providers.environmentVariable("NEXUS_VERSION_CODE").orNull?.toIntOrNull() ?: 23
+val nexusVersionName = providers.environmentVariable("NEXUS_VERSION_NAME").orElse("0.8.16").get()
+val nexusVersionCode = providers.environmentVariable("NEXUS_VERSION_CODE").orNull?.toIntOrNull() ?: 24
 val nexusSigningStoreFile = providers.environmentVariable("NEXUS_SIGNING_STORE_FILE").orNull
 val nexusSigningStorePassword = providers.environmentVariable("NEXUS_SIGNING_STORE_PASSWORD").orNull
 val nexusSigningKeyAlias = providers.environmentVariable("NEXUS_SIGNING_KEY_ALIAS").orNull
@@ -122,6 +122,9 @@ android {
         targetSdk = 35
         versionCode = nexusVersionCode
         versionName = nexusVersionName
+        val githubId = providers.environmentVariable("NEXUS_GITHUB_CLIENT_ID").orElse("").get()
+        require(githubId.matches(Regex("[A-Za-z0-9_]*")))
+        buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubId\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             if (nexusAsan) {

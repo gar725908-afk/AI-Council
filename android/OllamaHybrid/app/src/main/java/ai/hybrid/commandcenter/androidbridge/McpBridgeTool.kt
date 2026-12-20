@@ -12,9 +12,10 @@ import org.json.JSONObject
 class McpBridgeTool(
     private val server: McpServer,
     val remote: McpTool,
-    private val client: McpClient
+    private val client: McpClient,
+    namespace: String = serverPrefix(server.name)
 ) : AndroidBridgeTool {
-    override val id: String = toolId(server.name, remote.name)
+    override val id: String = namespace + safePart(remote.name, "tool")
     override val capability: BridgeCapability = BridgeCapability.REMOTE_CONNECTOR
     override val risk: ActionRisk = if (remote.readOnlyHint) ActionRisk.READ_ONLY else ActionRisk.SENSITIVE
     override val supportedTransports: Set<BridgeTransport> = setOf(BridgeTransport.NATIVE)

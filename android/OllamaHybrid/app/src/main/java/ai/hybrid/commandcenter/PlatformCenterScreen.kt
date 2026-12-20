@@ -64,13 +64,13 @@ fun PlatformCenterScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ai.hybrid.commandcenter.ui.SegmentedTabs(
-            options = listOf("Расширения", "Коннекторы", "Обновления"),
+            options = listOf("Расширения", "Плагины", "Обновления"),
             selected = selectedTab,
             onSelect = { selectedTab = it }
         )
         when (selectedTab) {
             0 -> ExtensionsPanel(Modifier.weight(1f))
-            1 -> ConnectorsPanel(Modifier.weight(1f))
+            1 -> PluginMarket(Modifier.weight(1f))
             else -> UpdatesPanel(Modifier.weight(1f))
         }
     }
@@ -180,13 +180,13 @@ private fun ExtensionsPanel(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ConnectorsPanel(modifier: Modifier = Modifier) {
+internal fun ManualConnections(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val service = remember { NexusConnectorAuthService(context) }
     LazyColumn(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text(
-                "Подключение выполняется по токену провайдера. Секреты хранятся в Android Keystore и не попадают в настройки или журнал приложения.",
+                "Дополнительные способы входа для разработчиков. Для Notion через сайт вернитесь в каталог.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

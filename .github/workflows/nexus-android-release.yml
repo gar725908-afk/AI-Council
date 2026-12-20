@@ -9,6 +9,7 @@ jobs:
     timeout-minutes: 90
     env:
       NEXUS_CI_DISABLE_KLEIDIAI: "1"
+      NEXUS_GITHUB_CLIENT_ID: ${{ vars.NEXUS_GITHUB_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

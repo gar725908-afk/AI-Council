@@ -43,13 +43,30 @@ internal class NexusDraftState : ViewModel() {
 }
 
 class MainActivity : ComponentActivity() {
+    private var pluginReturn by mutableStateOf<String?>(null)
+
+    private fun receiveLogin(incoming: android.content.Intent?) {
+        val uri = incoming?.data ?: return
+        if (incoming.action == android.content.Intent.ACTION_VIEW &&
+            uri.scheme == "ai.hybrid.commandcenter" && uri.host == "oauth") {
+            pluginReturn = uri.toString()
+            incoming.data = null
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        receiveLogin(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        setContent { NexusApp() }
+        receiveLogin(intent)
+        setContent { NexusApp(loginCallback = pluginReturn, onLoginHandled = { pluginReturn = null }) }
     }
 }
 
@@ -64,7 +81,9 @@ fun NexusApp(
     startTab: AppTab = AppTab.HOME,
     startModule: ModulePage? = null,
     startSetup: Boolean = false,
-    startVoice: Boolean = false
+    startVoice: Boolean = false,
+    loginCallback: String? = null,
+    onLoginHandled: () -> Unit = {}
 ) {
     NexusTheme {
         val chat = rememberChatController()
@@ -78,6 +97,16 @@ fun NexusApp(
         var pendingDeckSubmission by remember { mutableStateOf<String?>(null) }
         var pendingDeckCouncil by remember { mutableStateOf(false) }
         val context = LocalContext.current
+
+        LaunchedEffect(loginCallback) {
+            if (loginCallback != null) {
+                module = ModulePage.CONNECTORS
+                setupOpen = false
+                voiceOpen = false
+                (context.applicationContext as NexusApplication).deviceToolRuntime.plugins.finish(loginCallback)
+                onLoginHandled()
+            }
+        }
 
         // First launch with nothing connected: open the setup by itself, once.
         LaunchedEffect(chat.settingsLoaded) {
@@ -233,7 +262,7 @@ private fun ModuleContent(page: ModulePage, chat: ChatController, onToChat: (Str
         ModulePage.MESH -> MeshCenterScreen(fill)
         ModulePage.DEVICE -> DeviceCoreScreen(fill)
         ModulePage.REPAIRS -> RepairPanel(fill, onSendToCouncil = { onToChat(it, true) })
-        ModulePage.CONNECTORS -> McpConnectorsPanel(fill)
+        ModulePage.CONNECTORS -> PluginMarket(fill)
         ModulePage.STATUS -> CommandDeckScreen(
             chat = chat,
             onNavigate = onTarget,

@@ -92,12 +92,12 @@ enum class AppTab(val label: String, @DrawableRes val icon: Int) {
 /** Tools that open as a full page from «Модули» (or from other screens). */
 enum class ModulePage(val title: String, val subtitle: String, @DrawableRes val icon: Int, val accent: Color) {
     BROWSER("Браузер", "Сайты и агент в браузере", NexIcons.Globe, Cyber.Cyan),
+    CONNECTORS("Плагины", "Магазин и аккаунты", NexIcons.Plug, Cyber.Magenta),
     ARCHIVE("Архив", "Файлы, PDF и поиск по материалам", NexIcons.Archive, Cyber.Violet),
     MODELS("Модели", "ИИ прямо на телефоне", NexIcons.Boxes, Cyber.Cyan),
     MESH("Mesh", "Сеть своих телефонов", NexIcons.Network, Cyber.Magenta),
     DEVICE("Устройство", "Состояние и управление телефоном", NexIcons.Smartphone, Cyber.Green),
     REPAIRS("Ремонт", "Журнал ошибок и самоисправление", NexIcons.Wrench, Cyber.Amber),
-    CONNECTORS("Коннекторы", "MCP-серверы и сервисы", NexIcons.Plug, Cyber.Magenta),
     STATUS("Мостик", "Состояние всех систем", NexIcons.Gauge, Cyber.Cyan),
     PLATFORM("Платформа", "Расширения и обновления", NexIcons.Layers, Cyber.Violet),
     SYSTEM("Система", "Хранилище и приватность", NexIcons.HardDrive, Cyber.TextDim),

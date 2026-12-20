@@ -11,7 +11,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 enum class NexusConnectorId(val title: String, val secretId: String) {
-    GITHUB("GitHub", "connector.github.token"),
+    GITHUB("GitHub", ai.hybrid.commandcenter.androidbridge.GITHUB_TOKEN_KEY),
     NOTION("Notion", "connector.notion.integration-token"),
     TINYFISH("TinyFish", "connector.tinyfish.api-key")
 }
@@ -36,6 +36,34 @@ class NexusConnectorAuthService(context: Context) {
         .callTimeout(25, TimeUnit.SECONDS)
         .followRedirects(false)
         .build()
+
+    init {
+        // A pre-0.8.16 repair token takes precedence. Do not lose a different legacy account.
+        synchronized(NexusConnectorAuthService::class.java) {
+            val old = vault.get("connector.github.token")
+            if (old != null) {
+                val key = NexusConnectorId.GITHUB.secretId
+                val current = vault.get(key)
+                if (current == null) vault.put(key, old)
+                else if (current != old) {
+                    vault.put("connector.github.previous", old)
+                    metadata.edit().remove("GITHUB.identity").remove("GITHUB.detail").apply()
+                }
+                vault.remove("connector.github.token")
+            }
+        }
+    }
+
+    fun hasPreviousGitHub(): Boolean = vault.get("connector.github.previous") != null
+
+    suspend fun switchGitHub(): NexusConnectorAccount = withContext(Dispatchers.IO) {
+        val old = requireNotNull(vault.get("connector.github.previous"))
+        val current = vault.get(NexusConnectorId.GITHUB.secretId)
+        val account = connect(NexusConnectorId.GITHUB,old)
+        if (current != null) vault.put("connector.github.previous",current)
+        else vault.remove("connector.github.previous")
+        account
+    }
 
     suspend fun connect(connector: NexusConnectorId, credential: String): NexusConnectorAccount =
         withContext(Dispatchers.IO) {
@@ -71,6 +99,10 @@ class NexusConnectorAuthService(context: Context) {
     }
 
     fun disconnect(connector: NexusConnectorId) {
+        if (connector == NexusConnectorId.GITHUB) {
+            vault.remove("connector.github.token")
+            vault.remove("connector.github.previous")
+        }
         vault.remove(connector.secretId)
         metadata.edit()
             .remove(connector.name + ".identity")

@@ -79,7 +79,7 @@ fun RepairPanel(
     var owner by remember { mutableStateOf("") }
     var repoName by remember { mutableStateOf("") }
     var branch by remember { mutableStateOf("main") }
-    var token by remember { mutableStateOf("") }
+    val auth = remember { ai.hybrid.commandcenter.nexus.NexusConnectorAuthService(context) }
     var tokenSaved by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusError by remember { mutableStateOf(false) }
@@ -94,7 +94,7 @@ fun RepairPanel(
                 repoName = repo.name
                 branch = repo.defaultBranch
             }
-            tokenSaved = withContext(Dispatchers.IO) { !vault.get(GITHUB_TOKEN_KEY).isNullOrBlank() }
+            tokenSaved = withContext(Dispatchers.IO) { auth.account(ai.hybrid.commandcenter.nexus.NexusConnectorId.GITHUB) != null }
         }
     }
 
@@ -116,41 +116,13 @@ fun RepairPanel(
                 OutlinedTextField(owner, { owner = it.take(60) }, label = { Text("Владелец") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(repoName, { repoName = it.take(100) }, label = { Text("Репозиторий") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(branch, { branch = it.take(60) }, label = { Text("Основная ветка") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    token, { token = it.take(200) },
-                    label = { Text(if (tokenSaved) "Токен сохранён — введите новый, чтобы заменить" else "Токен GitHub (repo)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            GitHubSettings.save(context, owner, repoName, branch)
-                            if (token.isNotBlank()) {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { vault.put(GITHUB_TOKEN_KEY, token) }
-                                    token = ""
-                                    tokenSaved = true
-                                }
-                            }
-                            status = "Настройки сохранены."
-                            statusError = false
-                        },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
-                    ) { Text("Сохранить", fontSize = 12.sp) }
-                    if (tokenSaved) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    withContext(Dispatchers.IO) { vault.put(GITHUB_TOKEN_KEY, "") }
-                                    tokenSaved = false
-                                    status = "Токен удалён."
-                                    statusError = false
-                                }
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SignalRed)
-                        ) { Text("Удалить токен", fontSize = 12.sp) }
-                    }
-                }
+                Text(if (tokenSaved) "Аккаунт GitHub подключён" else "Открытые репозитории доступны без входа. Для личного аккаунта откройте «Плагины → GitHub».",
+                    color = SecondaryText, fontSize = 12.sp)
+                OutlinedButton(onClick = {
+                    GitHubSettings.save(context, owner, repoName, branch)
+                    status = "Репозиторий сохранён."
+                    statusError = false
+                }) { Text("Сохранить") }
                 val line = status
                 if (line != null) Text(line, color = if (statusError) SignalRed else SignalGreen, fontSize = 11.sp)
             }
@@ -176,14 +148,14 @@ fun RepairPanel(
                         scope.launch {
                             val repo = GitHubSettings.load(context)
                             val saved = withContext(Dispatchers.IO) { vault.get(GITHUB_TOKEN_KEY) }
-                            if (repo == null || saved.isNullOrBlank()) {
-                                status = "Сначала сохраните репозиторий и токен."
+                            if (repo == null) {
+                                status = "Сначала выберите репозиторий."
                                 statusError = true
                                 busy = false
                                 return@launch
                             }
                             val result = withContext(Dispatchers.IO) {
-                                GitHubClient(saved).readFile(repo, codePath.trim())
+                                GitHubClient(saved.orEmpty()).readFile(repo, codePath.trim())
                             }
                             result.fold(
                                 onSuccess = { file ->

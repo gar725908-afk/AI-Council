@@ -61,7 +61,7 @@ enum class SystemTab(val label: String, @androidx.annotation.DrawableRes val ico
     DEVICE("Устройство", ai.hybrid.commandcenter.ui.NexIcons.Smartphone),
     MODELS("Модели", ai.hybrid.commandcenter.ui.NexIcons.Boxes),
     SETTINGS("Настройки", ai.hybrid.commandcenter.ui.NexIcons.Settings2),
-    CONNECTORS("Коннекторы", ai.hybrid.commandcenter.ui.NexIcons.Plug),
+    CONNECTORS("Плагины", ai.hybrid.commandcenter.ui.NexIcons.Plug),
     REPAIRS("Исправления", ai.hybrid.commandcenter.ui.NexIcons.Wrench),
     CENTER("Центр", ai.hybrid.commandcenter.ui.NexIcons.Layers)
 }
@@ -85,7 +85,7 @@ fun SystemScreen(
             SystemTab.DEVICE -> DeviceCoreScreen(Modifier.fillMaxSize())
             SystemTab.MODELS -> ModelCenterScreen(Modifier.fillMaxSize())
             SystemTab.SETTINGS -> SettingsPanel(Modifier.fillMaxSize())
-            SystemTab.CONNECTORS -> McpConnectorsPanel(Modifier.fillMaxSize())
+            SystemTab.CONNECTORS -> PluginMarket(Modifier.fillMaxSize())
             SystemTab.REPAIRS -> RepairPanel(
                 modifier = Modifier.fillMaxSize(),
                 onSendToCouncil = onSendToCouncil
