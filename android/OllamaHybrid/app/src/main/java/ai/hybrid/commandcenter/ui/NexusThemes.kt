@@ -38,14 +38,14 @@ data class ThemePalette(
  */
 enum class NexusTheme(val id: String, val title: String, val glyph: String, val tagline: String, val palette: ThemePalette) {
     NEON_CITY(
-        "neon", "NEXUS Signature", "NX", "Обсидиан, титан и сдержанное золото",
+        "neon", "Неон 2900", "NX", "Ночной мегаполис, полярное сияние и световые орбиты",
         ThemePalette(
-            void = Color(0xFF0A0A0F), night = Color(0xFF12121A), panel = Color(0xFF1A1A26), panelHigh = Color(0xFF22223A),
-            primary = Color(0xFFC9A060), primarySoft = Color(0xFFE8D2A0), secondary = Color(0xFFB8A8FF),
-            tertiary = Color(0xFF00A7B8), highlight = Color(0xFFE8A030),
-            text = Color(0xFFF0EDE6), textDim = Color(0xFFA8A4B8), textFaint = Color(0xFF6E6A7E),
-            onNeon = Color(0xFF171820),
-            wordmark = listOf(Color(0xFFF0EDE6), Color(0xFFE8D2A0), Color(0xFFC9A060))
+            void = Color(0xFF05091C), night = Color(0xFF0D1432), panel = Color(0xFF101A3A), panelHigh = Color(0xFF1E2A50),
+            primary = Color(0xFF65F3FF), primarySoft = Color(0xFFC9FAFF), secondary = Color(0xFFFF89D9),
+            tertiary = Color(0xFFAA9BFF), highlight = Color(0xFFFFD382),
+            text = Color(0xFFF4F9FF), textDim = Color(0xFFBFCEEE), textFaint = Color(0xFF94A8D0),
+            onNeon = Color(0xFF07132C),
+            wordmark = listOf(Color(0xFFFFFFFF), Color(0xFFA6FCFF), Color(0xFFAEADFF), Color(0xFFFFAAE3))
         )
     ),
     COSMOS(
@@ -54,7 +54,7 @@ enum class NexusTheme(val id: String, val title: String, val glyph: String, val 
             void = Color(0xFF01020A), night = Color(0xFF040817), panel = Color(0xFF080D22), panelHigh = Color(0xFF0E1533),
             primary = Color(0xFF6FD8FF), primarySoft = Color(0xFFC6EEFF), secondary = Color(0xFFFF7AD3),
             tertiary = Color(0xFF9D7CFF), highlight = Color(0xFFFFD36E),
-            text = Color(0xFFEEF3FF), textDim = Color(0xFF9AA6CF), textFaint = Color(0xFF5A6488),
+            text = Color(0xFFEEF3FF), textDim = Color(0xFF9AA6CF), textFaint = Color(0xFF899BC8),
             onNeon = Color(0xFF031024),
             wordmark = listOf(Color(0xFFFFFFFF), Color(0xFF9FE8FF), Color(0xFFB9A2FF), Color(0xFFFF8AD8))
         )
@@ -71,14 +71,14 @@ enum class NexusTheme(val id: String, val title: String, val glyph: String, val 
         )
     ),
     PEARL(
-        "pearl", "Pearl", "PL", "Светлый фарфор, графит и тёплое золото",
+        "pearl", "Pearl", "PL", "Светлое стекло, индиго и перламутровое сияние",
         ThemePalette(
-            void = Color(0xFFF6F4EF), night = Color(0xFFFFFEFB), panel = Color(0xFFF1EEE7), panelHigh = Color(0xFFE6E1D7),
-            primary = Color(0xFF8F6A37), primarySoft = Color(0xFFD8BC8D), secondary = Color(0xFF756A82),
-            tertiary = Color(0xFF3D7377), highlight = Color(0xFFB27A2F),
+            void = Color(0xFFF1F6FF), night = Color(0xFFFDFDFF), panel = Color(0xFFF7FAFF), panelHigh = Color(0xFFDDE9FF),
+            primary = Color(0xFF264EB8), primarySoft = Color(0xFF516FC2), secondary = Color(0xFF8D378A),
+            tertiary = Color(0xFF5341AB), highlight = Color(0xFF94511F),
             text = Color(0xFF25242A), textDim = Color(0xFF55545B), textFaint = Color(0xFF77757D),
             onNeon = Color(0xFFFFFFFF),
-            wordmark = listOf(Color(0xFF25242A), Color(0xFF8F6A37), Color(0xFFB27A2F))
+            wordmark = listOf(Color(0xFF25242A), Color(0xFF264EB8), Color(0xFF94511F))
         )
     ),
     ANIME(

@@ -1,5 +1,7 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.ThemeState
+import ai.hybrid.commandcenter.ui.NexusTheme
 import android.graphics.Bitmap
 import android.util.Log
 import ai.hybrid.commandcenter.nexus.MissionStatus
@@ -138,7 +140,19 @@ class NexusSmokeTest {
         // 3. Command Deck with a connected core.
         awaitTag("composer")
         awaitText("ЯДРО ПОДКЛЮЧЕНО")
+        awaitTag("pixel-runway")
         shot("04_home_ready")
+        compose.mainClock.advanceTimeBy(1_400)
+        shot("04_pet_run")
+        val initialTheme = ThemeState.theme
+        try {
+            for (theme in NexusTheme.entries.filterNot { it == initialTheme }) {
+                compose.runOnIdle { ThemeState.theme = theme }
+                shot("04_theme_" + theme.id)
+            }
+        } finally {
+            compose.runOnIdle { ThemeState.theme = initialTheme }
+        }
 
         // Change the real chat setting, reopen it, then return to Auto for the journey.
         awaitTag("chat-context-inline")

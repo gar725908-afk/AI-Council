@@ -1,5 +1,6 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.PixelRunway
 import ai.hybrid.commandcenter.ui.BackdropScene
 import ai.hybrid.commandcenter.ui.CyberBackdrop
 import ai.hybrid.commandcenter.ui.LocalEffects
@@ -160,6 +161,7 @@ fun NexusApp(
         val scene = when {
             voiceOpen -> BackdropScene.CITY
             setupOpen || module != null -> BackdropScene.PLAIN
+            tab == AppTab.HOME -> BackdropScene.CITY
             tab == AppTab.CHAT -> chatScene(chat)
             else -> BackdropScene.DIM
         }
@@ -212,6 +214,7 @@ fun NexusApp(
                     }
                 }
                 if (!WindowInsets.isImeVisible) {
+                    if (module == null && !setupOpen && !voiceOpen) PixelRunway()
                     CyberDock(
                         selected = tab,
                         onSelect = { tab = it; module = null },

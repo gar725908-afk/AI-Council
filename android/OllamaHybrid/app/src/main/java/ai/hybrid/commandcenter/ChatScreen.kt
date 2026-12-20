@@ -1,5 +1,8 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.glassKey
+import ai.hybrid.commandcenter.ui.crystal
+import androidx.compose.foundation.shape.RoundedCornerShape
 import ai.hybrid.commandcenter.nexus.ChatConversationRecord
 import ai.hybrid.commandcenter.nexus.AudioTranscription
 import ai.hybrid.commandcenter.nexus.ChatAgent
@@ -105,7 +108,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The scene the backdrop should show for the chat right now. */
-fun chatScene(chat: ChatController): BackdropScene = BackdropScene.PLAIN
+fun chatScene(chat: ChatController): BackdropScene = BackdropScene.DIM
 
 /**
  * NEXUS chat: the hologram greets on an empty bridge, then steps back into
@@ -449,9 +452,7 @@ private fun ChatHeader(
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(36.dp).clip(HudShapes.Octagon)
-                    .background(Cyber.Cyan.copy(alpha = 0.08f))
-                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.18f), HudShapes.Octagon),
+                Modifier.size(40.dp).glassKey(HudShapes.Octagon),
                 contentAlignment = Alignment.Center
             ) {
                 NexHoloAvatar(chat.nexState, mode, size = 34.dp, speaking = chat.speaking)
@@ -637,13 +638,11 @@ private fun ModeSwitch(council: Boolean, enabled: Boolean, onChange: (Boolean) -
 
 @Composable
 private fun ModeChip(label: String, @DrawableRes icon: Int, active: Boolean, accent: Color, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = HudShapes.Small
+    val shape = HudShapes.Control
     Row(
         modifier
-            .heightIn(min = 40.dp)
-            .clip(shape)
-            .background(if (active) accent.copy(alpha = 0.16f) else Cyber.Panel)
-            .border(1.dp, if (active) accent.copy(alpha = 0.55f) else Cyber.Line, shape)
+            .heightIn(min = 42.dp)
+            .crystal(shape, accent, control = active, edge = if (active) 0.72f else 0.18f)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -672,7 +671,7 @@ private fun Composer(
     Row(
         Modifier
             .fillMaxWidth()
-            .hud(accent, cut = 12.dp, fill = Cyber.PanelHigh, borderAlpha = 0.22f)
+            .hud(accent, cut = 15.dp, fill = Cyber.Panel, borderAlpha = 0.5f)
             .padding(6.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -717,7 +716,9 @@ private fun NexTransmission(
     onCopy: (() -> Unit)? = null,
     onSpeak: (() -> Unit)? = null
 ) {
-    Row(Modifier.fillMaxWidth().testTag(if (streaming) "nex-streaming" else "nex-message")) {
+    Row(Modifier.fillMaxWidth().testTag(if (streaming) "nex-streaming" else "nex-message")
+        .crystal(RoundedCornerShape(6.dp, 21.dp, 21.dp, 21.dp))
+        .padding(12.dp)) {
         Box(
             Modifier
                 .padding(top = 4.dp)
@@ -805,7 +806,7 @@ private fun UserTransmission(content: String) {
         Column(
             Modifier
                 .widthIn(max = 310.dp)
-                .hud(Cyber.Magenta, cut = 10.dp, fill = Color(0xE01A0A22), borderAlpha = 0.6f)
+                .crystal(RoundedCornerShape(21.dp, 6.dp, 21.dp, 21.dp), Cyber.Magenta, edge = 0.46f, control = true)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
                 .testTag("user-message"),
             verticalArrangement = Arrangement.spacedBy(6.dp)

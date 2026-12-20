@@ -116,7 +116,7 @@ internal fun DrawScope.drawSpaceScene(stars: List<Star>, sceneAlpha: Float, t: F
     if (sceneAlpha <= 0.01f) return
 
     // small moon, top-left
-    val moon = Offset(w * 0.17f, h * 0.17f)
+    val moon = Offset(w * 0.59f, h * 0.08f)
     val mr = 15f * d
     glow(moon, mr * 3f, p.primarySoft, 0.10f * sceneAlpha)
     drawCircle(
@@ -126,10 +126,11 @@ internal fun DrawScope.drawSpaceScene(stars: List<Star>, sceneAlpha: Float, t: F
     drawCircle(Color(0xFF5B6684).copy(alpha = 0.55f * sceneAlpha), radius = mr * 0.22f, center = moon + Offset(mr * 0.25f, -mr * 0.1f))
     drawCircle(Color(0xFF5B6684).copy(alpha = 0.45f * sceneAlpha), radius = mr * 0.14f, center = moon + Offset(-mr * 0.35f, mr * 0.35f))
 
-    // ringed gas giant rising from the bottom-right corner
-    val r = w * 0.60f
-    val c = Offset(w * 0.80f, h + r * 0.14f)
-    val tilt = -14f
+    // Gas giant beside the greeting. Warm orbit has a wider disk and steeper rings.
+    val warm = ThemeState.theme == NexusTheme.ORBIT
+    val r = minOf(w * (if (warm) 0.19f else 0.15f), h * 0.18f).coerceAtLeast(16f * d)
+    val c = skyFocus()
+    val tilt = if (warm) 26f else -17f
     val ring = Rect(c.x - r * 1.55f, c.y - r * 0.28f, c.x + r * 1.55f, c.y + r * 0.28f)
     val ringBrush = Brush.horizontalGradient(listOf(p.primary.copy(alpha = 0.0f), p.primarySoft.copy(alpha = 0.55f), p.secondary.copy(alpha = 0.35f), p.primary.copy(alpha = 0.0f)), startX = ring.left, endX = ring.right)
     rotate(tilt, pivot = c) {
@@ -140,7 +141,8 @@ internal fun DrawScope.drawSpaceScene(stars: List<Star>, sceneAlpha: Float, t: F
     glow(c, r * 1.35f, p.primary, 0.12f * sceneAlpha)
     drawCircle(
         Brush.radialGradient(
-            listOf(lerp(p.tertiary, Color.White, 0.35f), p.tertiary, Color(0xFF1B1243), Color(0xFF07051A)),
+            if (warm) listOf(p.primarySoft, p.primary, Color(0xFF9A4161), p.void)
+            else listOf(lerp(p.tertiary, Color.White, 0.35f), p.tertiary, Color(0xFF1B1243), Color(0xFF07051A)),
             center = c - Offset(r * 0.35f, r * 0.55f), radius = r * 1.5f
         ),
         radius = r, center = c, alpha = sceneAlpha
@@ -199,7 +201,7 @@ internal fun DrawScope.drawAnimeScene(
     val h = size.height
     val d = 1.dp.toPx()
     val p = ThemeState.palette
-    val horizon = h * 0.66f
+    val horizon = minOf(h * 0.64f, skyFocus().y + 144 * d)
     drawRect(
         Brush.verticalGradient(
             0f to p.void, 0.40f to p.night, 0.62f to p.panelHigh, 0.70f to p.panel, 1f to p.void
@@ -218,9 +220,9 @@ internal fun DrawScope.drawAnimeScene(
 
     if (sceneAlpha > 0.01f) {
         // the striped sun
-        val sun = Offset(w * 0.5f, horizon - 6 * d)
-        val sr = w * 0.34f
-        glow(sun, sr * 2.2f, p.primary, 0.20f * sceneAlpha)
+        val sun = skyFocus()
+        val sr = minOf(w * 0.155f, h * 0.16f)
+        glow(sun, sr * 3.8f, p.primary, 0.54f * sceneAlpha)
         clipRect(bottom = horizon) {
             drawCircle(
                 Brush.verticalGradient(
@@ -231,13 +233,14 @@ internal fun DrawScope.drawAnimeScene(
             // horizontal cuts across the lower half, thicker towards the horizon
             var k = 0
             var cut = sun.y - sr * 0.18f
-            while (cut < horizon && k < 9) {
-                val thickness = (1.5f + k * 1.4f) * d
-                drawRect(p.panel, topLeft = Offset(sun.x - sr, cut), size = Size(2 * sr, thickness))
+            while (cut < sun.y + sr && k < 9) {
+                val thickness = (1.0f + k * 0.5f) * d
+                drawRect(p.panel.copy(alpha = sceneAlpha * 0.8f), topLeft = Offset(sun.x - sr, cut), size = Size(2 * sr, thickness))
                 cut += thickness + (9f - k * 0.6f) * d
                 k++
             }
         }
+        blossom(sceneAlpha)
         skylineDraw(horizon, sceneAlpha)
         gridDraw(horizon, sceneAlpha)
     }
@@ -264,9 +267,7 @@ internal fun DrawScope.drawAnimeScene(
         }
     }
 
-    // hazard stripes along the top and bottom edges
-    hazardBand(0f, 5f * d, 0.55f)
-    hazardBand(h - 4f * d, 4f * d, 0.45f)
+
 }
 
 /** One path with every hexagon of the lattice above the horizon; cheap to draw each frame. */

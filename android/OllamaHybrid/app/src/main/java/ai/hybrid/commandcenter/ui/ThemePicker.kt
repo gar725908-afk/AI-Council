@@ -36,7 +36,7 @@ fun ThemePicker(selected: NexusTheme, onSelect: (NexusTheme) -> Unit, modifier: 
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         NexusTheme.pickerOrder.forEach { theme ->
-            ThemeTile(theme, theme == selected, Modifier.width(116.dp)) { onSelect(theme) }
+            ThemeTile(theme, theme == selected, Modifier.width(136.dp)) { onSelect(theme) }
         }
     }
 }
@@ -52,7 +52,7 @@ private fun ThemeTile(theme: NexusTheme, active: Boolean, modifier: Modifier, on
             .clickable(role = Role.RadioButton, onClick = onClick)
             .testTag("theme-" + theme.id)
     ) {
-        Canvas(Modifier.fillMaxWidth().height(64.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(76.dp)) {
             val w = size.width
             val h = size.height
             drawRect(Brush.verticalGradient(listOf(p.void, p.panelHigh, p.night)))

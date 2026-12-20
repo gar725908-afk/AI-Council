@@ -1,5 +1,10 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.crystal
+import ai.hybrid.commandcenter.ui.glassKey
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Brush
 import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.nexus.NexPetStore
 import ai.hybrid.commandcenter.nexus.PetMood
@@ -132,9 +137,7 @@ fun PetStage(chat: ChatController, mode: EffectsMode, size: Dp = 44.dp) {
     Column(Modifier.fillMaxWidth().testTag("pet-status"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth()
-                .clip(HudShapes.Card)
-                .background(Cyber.Panel.copy(alpha = 0.94f))
-                .border(1.dp, accent.copy(alpha = 0.24f), HudShapes.Card)
+                .crystal(HudShapes.Card, accent, edge = 0.44f)
                 .combinedClickable(
                     onClickLabel = "Поздороваться с Пикселем",
                     onClick = {
@@ -144,15 +147,13 @@ fun PetStage(chat: ChatController, mode: EffectsMode, size: Dp = 44.dp) {
                     onLongClickLabel = "Открыть профиль Пикселя",
                     onLongClick = openProfile
                 )
-                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
                 .testTag("pet"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
-                Modifier.size(size + 4.dp).clip(HudShapes.Small)
-                    .background(accent.copy(alpha = 0.10f))
-                    .border(1.dp, accent.copy(alpha = 0.22f), HudShapes.Small),
+                Modifier.size(size + 6.dp).glassKey(CircleShape, accent),
                 contentAlignment = Alignment.Center
             ) {
                 NexPetRobot(accent, mode, sleeping, size = size)
@@ -166,10 +167,14 @@ fun PetStage(chat: ChatController, mode: EffectsMode, size: Dp = 44.dp) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Box(Modifier.fillMaxWidth().height(3.dp).background(accent.copy(alpha = 0.19f), CircleShape)) {
+                    Box(Modifier.fillMaxWidth(PetRules.progress(pet.xp)).height(3.dp)
+                        .background(Brush.horizontalGradient(listOf(Cyber.Violet, accent)), CircleShape))
+                }
             }
             TextButton(
                 onClick = openProfile,
-                modifier = Modifier.testTag("pet-profile"),
+                modifier = Modifier.testTag("pet-profile").glassKey(CircleShape, accent),
                 colors = ButtonDefaults.textButtonColors(contentColor = accent)
             ) { Text("Профиль", style = NexusTypography.labelMedium, maxLines = 1) }
         }

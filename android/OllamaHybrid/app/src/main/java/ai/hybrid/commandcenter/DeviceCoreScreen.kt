@@ -80,11 +80,11 @@ private val Void: Color get() = ai.hybrid.commandcenter.ui.Cyber.Void
 private val SurfaceDeep: Color get() = Cyber.Night
 private val SurfaceRaised: Color get() = Cyber.Panel
 // Device Core uses the quieter titanium / champagne / teal palette from the approved redesign.
-private val Cyan: Color get() = if (ThemeState.theme.isLight) Color(0xFF876B3E) else Color(0xFFC8AE78)
-private val Violet: Color get() = if (ThemeState.theme.isLight) Color(0xFF477B77) else Color(0xFF78AAA4)
-private val SignalGreen: Color get() = if (ThemeState.theme.isLight) Color(0xFF246B45) else Color(0xFF6FAE91)
-private val SignalAmber: Color get() = if (ThemeState.theme.isLight) Color(0xFF86540A) else Color(0xFFD4AD70)
-private val SignalRed: Color get() = if (ThemeState.theme.isLight) Color(0xFFB3261E) else Color(0xFFD18484)
+private val Cyan: Color get() = Cyber.Cyan
+private val Violet: Color get() = Cyber.Violet
+private val SignalGreen: Color get() = Cyber.Green
+private val SignalAmber: Color get() = Cyber.Amber
+private val SignalRed: Color get() = Cyber.Red
 private val PrimaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.Text
 private val SecondaryText: Color get() = ai.hybrid.commandcenter.ui.Cyber.TextDim
 

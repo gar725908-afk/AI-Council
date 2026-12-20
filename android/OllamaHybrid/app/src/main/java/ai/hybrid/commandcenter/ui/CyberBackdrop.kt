@@ -2,7 +2,6 @@ package ai.hybrid.commandcenter.ui
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -87,10 +85,11 @@ fun CyberBackdrop(
     val mode = LocalEffects.current.effective
     val theme = ThemeState.theme
     val vivid = mode == EffectsMode.EXPERIMENTAL
-    val cityAlpha by animateFloatAsState(
-        when (scene) { BackdropScene.CITY -> 0.14f; BackdropScene.DIM -> 0.045f; BackdropScene.PLAIN -> 0.0f },
-        tween(NexusMotion.PANEL * 2), label = "city"
-    )
+    val sceneAlpha = when (scene) {
+        BackdropScene.CITY -> 1f
+        BackdropScene.DIM -> 0.48f
+        BackdropScene.PLAIN -> 0.23f
+    }
     val clock = if (vivid) {
         rememberInfiniteTransition(label = "scene").animateFloat(
             0f, 1f, infiniteRepeatable(tween(60_000, easing = LinearEasing)), label = "scene-clock"
@@ -100,12 +99,8 @@ fun CyberBackdrop(
     // Draw callbacks can be recorded by Android's render pipeline off the UI thread.
     // Keep animated snapshot reads in a coroutine and expose only atomic scalar values to drawing.
     val drawClock = remember(clock) { AtomicReference(clock.value) }
-    val drawCityAlpha = remember { AtomicReference(cityAlpha) }
     LaunchedEffect(clock) {
         snapshotFlow { clock.value }.collect { drawClock.set(it) }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { cityAlpha }.collect { drawCityAlpha.set(it) }
     }
     val stars = remember { starfield() }
     val petalList = remember { petals() }
@@ -121,12 +116,8 @@ fun CyberBackdrop(
         modifier.drawWithCache {
             val w = size.width
             val h = size.height
-            val base = Brush.verticalGradient(
-                0f to Color(0xFF0A0A0F),
-                0.45f to Color(0xFF101018),
-                0.62f to Color(0xFF15151F),
-                1f to Color(0xFF0A0A0F)
-            )
+            val p = theme.palette
+            val base = Brush.verticalGradient(listOf(p.void, p.night, p.void))
             val scan = Path().apply {
                 var y = 0f
                 val step = 3.dp.toPx()
@@ -135,29 +126,29 @@ fun CyberBackdrop(
             val hexes = if (theme == NexusTheme.ANIME) buildHexLattice(w, h * 0.66f, 20.dp.toPx()) else null
             onDrawBehind {
                 val t = drawClock.get()
-                val sceneAlpha = drawCityAlpha.get()
                 val drift = (t * 10f) % 1f
                 when (theme) {
                     NexusTheme.NEON_CITY -> {
                         drawRect(base)
-                        pool(Offset(w * 0.08f, h * 0.06f), w * 0.95f, accent, 0.13f)
-                        pool(Offset(w * 0.98f, h * 0.30f), w * 0.70f, Cyber.Violet, 0.035f)
-                        pool(Offset(w * 0.75f, h * 0.98f), w * 0.95f, Cyber.Magenta, 0.025f)
-                        if (sceneAlpha > 0.01f) {
-                            drawCity(buildings, h * 0.70f, sceneAlpha)
-                            drawGrid(h * 0.70f, sceneAlpha, drift)
+                        pool(Offset(w * 0.05f, h * 0.04f), w * 0.94f, accent, 0.19f)
+                        pool(Offset(w * 0.95f, h * 0.22f), w * 0.81f, Color(0xFF6841FF), 0.55f)
+                        pool(Offset(w * 0.95f, h * 0.44f), w * 0.74f, Cyber.Magenta, 0.24f)
+                        pool(Offset(w * 0.1f, h * 0.94f), w * 0.94f, Color(0xFF274EFF), 0.32f)
+                        for (s in stars) {
+                            drawCircle(p.primarySoft, s.r * 0.72.dp.toPx(), Offset(s.x * w, s.y * h), 0.64f * sceneAlpha)
                         }
+                        lightTrails(p, sceneAlpha)
+                        eclipse(p, sceneAlpha)
+                        val horizon = minOf(h * 0.61f, skyFocus().y + 151.dp.toPx())
+                        drawCity(buildings, horizon, sceneAlpha * 0.86f)
+                        drawGrid(horizon, sceneAlpha * 0.76f, drift)
                     }
                     NexusTheme.PEARL -> {
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color(0xFFFAF8F3),
-                                0.56f to Color(0xFFF4F1EA),
-                                1f to Color(0xFFECE7DC)
-                            )
-                        )
-                        pool(Offset(w * 0.10f, h * 0.08f), w * 0.90f, Cyber.Cyan, 0.055f)
-                        pool(Offset(w * 0.94f, h * 0.76f), w * 0.78f, Cyber.Violet, 0.025f)
+                        drawRect(base)
+                        pool(Offset(w * 0.95f, h * 0.18f), w * 0.85f, Cyber.Violet, 0.28f)
+                        pool(Offset(w * 0.06f, h * 0.69f), w * 0.76f, Cyber.Cyan, 0.18f)
+                        lightTrails(p, sceneAlpha * 0.67f)
+                        eclipse(p, 0.62f * sceneAlpha)
                     }
                     NexusTheme.COSMOS -> drawSpaceScene(stars, sceneAlpha, t, vivid)
                     NexusTheme.ORBIT -> {
@@ -167,7 +158,12 @@ fun CyberBackdrop(
                     NexusTheme.TIDE -> {
                         val palette = theme.palette
                         drawRect(Brush.verticalGradient(listOf(palette.night, palette.void, palette.panel)))
-                        pool(Offset(w * 0.68f, h * 0.14f), w, palette.primary, 0.15f)
+                        pool(Offset(w * 0.76f, h * 0.12f), w, palette.primary, 0.32f)
+                        lightTrails(p, sceneAlpha)
+                        for (s in stars.take(64)) {
+                            drawCircle(p.secondary, s.r * 3.dp.toPx(), Offset(s.x * w, s.y * h), 0.42f * sceneAlpha,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(0.7.dp.toPx()))
+                        }
                         repeat(6) { band ->
                             val y = h * (0.28f + band * 0.13f)
                             drawOval(palette.secondary.copy(alpha = 0.09f - band * 0.009f),
@@ -182,6 +178,10 @@ fun CyberBackdrop(
                         sceneAlpha = sceneAlpha, t = t, vivid = vivid
                     )
                 }
+                if (!theme.isLight) {
+                    drawRect(Brush.horizontalGradient(0f to p.void.copy(alpha = 0.64f),
+                        0.51f to p.void.copy(alpha = 0.46f), 0.76f to Color.Transparent))
+                }
                 drawPath(
                     scan,
                     Color.Black.copy(alpha = when {
@@ -194,7 +194,7 @@ fun CyberBackdrop(
                 drawRect(
                     Brush.radialGradient(
                         0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (theme.isLight) 0.025f else 0.40f),
+                        1f to Color.Black.copy(alpha = if (theme.isLight) 0.025f else 0.22f),
                         center = Offset(w / 2f, h * 0.45f),
                         radius = maxOf(w, h) * 0.75f
                     )
@@ -253,7 +253,7 @@ private fun DrawScope.drawCity(buildings: List<Building>, horizon: Float, alpha:
             )
         }
         drawLine(
-            (if (b.far) Cyber.Violet else Cyber.Cyan).copy(alpha = (if (b.far) 0.25f else 0.40f) * alpha),
+            (if (b.far) Cyber.Violet else Cyber.Cyan).copy(alpha = (if (b.far) 0.25f else 0.22f) * alpha),
             Offset(left, top), Offset(left + bw, top), 1f
         )
         val ww = if (b.far) 1.4f * d else 1.8f * d

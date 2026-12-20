@@ -85,17 +85,8 @@ private fun DrawScope.drawAurora() {
     pool(Offset(w * 0.85f, h * 1.02f), w * 0.95f, NexusColors.NeonMagenta, 0.02f)
 }
 
-/**
- * HUD surface (name kept for the many call sites): dark translucent fill so
- * the city behind never speckles the text, a cyan tint at the top, a
- * gradient hairline and — on chamfered panels — lit chamfer accents.
- */
-fun Modifier.glass(shape: Shape = NexusShapes.Card, accent: Color? = null): Modifier {
-    return this
-        .clip(shape)
-        .background(NexusColors.RaisedSurface.copy(alpha = 0.96f))
-        .border(1.dp, if (accent != null) accent.copy(alpha = 0.20f) else NexusColors.Hairline, shape)
-}
+fun Modifier.glass(shape: Shape = NexusShapes.Card, accent: Color? = null): Modifier =
+    crystal(shape, accent ?: Cyber.Cyan, edge = if (accent != null) 0.42f else 0.27f)
 
 @Composable
 fun GlassCard(
@@ -149,11 +140,7 @@ fun IconBadge(@DrawableRes icon: Int, accent: Color, modifier: Modifier = Modifi
     Box(
         modifier
             .size(size)
-            .clip(HudShapes.chamfer(size * 0.22f))
-            .background(
-                Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.06f)))
-            )
-            .border(1.dp, accent.copy(alpha = 0.20f), HudShapes.chamfer(size * 0.22f)),
+            .glassKey(HudShapes.chamfer(size * 0.23f), accent),
         contentAlignment = Alignment.Center
     ) {
         NexIcon(icon, tint = accent, size = size * 0.5f)
@@ -177,8 +164,7 @@ fun PrimaryButton(
     Row(
         modifier
             .then(if (enabled) Modifier.shadow(2.dp, shape, ambientColor = glow.copy(alpha = 0.18f), spotColor = glow.copy(alpha = 0.18f)) else Modifier)
-            .clip(shape)
-            .background(if (enabled) brush else SolidColor(NexusColors.ElevatedSurface))
+            .crystal(shape, glow, control = true, fill = if (enabled) brush else SolidColor(NexusColors.ElevatedSurface))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -204,10 +190,7 @@ fun SoftButton(
     val edge = if (tint == NexusColors.TextPrimary) NexusColors.NeonCyan else tint
     Row(
         modifier
-            .clip(shape)
-            .background(NexusColors.DeepSurface.copy(alpha = 0.94f))
-            .background(edge.copy(alpha = 0.07f))
-            .border(1.dp, edge.copy(alpha = if (enabled) 0.5f else 0.18f), shape)
+            .crystal(shape, edge, control = enabled, edge = if (enabled) 0.48f else 0.18f)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -234,25 +217,13 @@ fun CircleIconButton(
     Box(
         modifier
             .size(size)
-            .then(
-                if (filled) {
-                    Modifier
-                        .shadow(10.dp, HudShapes.Octagon, ambientColor = NexusColors.NeonCyan, spotColor = NexusColors.NeonCyan)
-                        .clip(HudShapes.Octagon)
-                        .background(brush)
-                } else {
-                    Modifier
-                        .clip(HudShapes.Octagon)
-                        .background(NexusColors.DeepSurface.copy(alpha = 0.94f))
-                        .border(1.dp, NexusColors.NeonCyan.copy(alpha = 0.4f), HudShapes.Octagon)
-                }
-            )
+            .crystal(HudShapes.Octagon, Cyber.Cyan, control = true, fill = if (filled) brush else null)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         NexIcon(
             icon,
-            tint = if (filled) Color.White else tint,
+            tint = if (filled) Cyber.OnNeon else tint,
             size = size * 0.45f,
             contentDescription = contentDescription
         )
@@ -300,9 +271,7 @@ fun Tag(text: String, color: Color, modifier: Modifier = Modifier) {
         color = color,
         maxLines = 1,
         modifier = modifier
-            .clip(HudShapes.Small)
-            .background(color.copy(alpha = 0.12f))
-            .border(1.dp, color.copy(alpha = 0.4f), HudShapes.Small)
+            .crystal(CircleShape, color, edge = 0.38f)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
@@ -394,8 +363,7 @@ fun SegmentedTabs(
                 .offset(x = offset)
                 .width(thumbWidth)
                 .fillMaxHeight()
-                .clip(NexusShapes.Pill)
-                .background(Brush.horizontalGradient(listOf(NexusColors.NeonCyan, Color(0xFF7DF3FF))))
+                .glassKey(NexusShapes.Pill, filled = true)
         )
         Row(Modifier.fillMaxWidth().fillMaxHeight()) {
             options.forEachIndexed { index, option ->
@@ -577,7 +545,7 @@ fun ChipTabs(
                 Modifier
                     .clip(NexusShapes.Pill)
                     .then(
-                        if (active) Modifier.background(Brush.horizontalGradient(listOf(NexusColors.NeonCyan, Color(0xFF7DF3FF))))
+                        if (active) Modifier.glassKey(NexusShapes.Pill, filled = true)
                         else Modifier.glass(NexusShapes.Pill)
                     )
                     .clickable { onSelect(index) }

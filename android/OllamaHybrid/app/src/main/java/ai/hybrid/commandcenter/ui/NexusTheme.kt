@@ -55,7 +55,7 @@ object NexusColors {
 
 object NexusBrushes {
     /** Primary action: primary through tertiary into secondary. */
-    val Primary: Brush get() = Brush.linearGradient(listOf(Cyber.Cyan, Cyber.Cyan.copy(alpha = 0.88f)))
+    val Primary: Brush get() = glassInk(Cyber.Cyan)
 
     /** Cool accent: primary into tertiary. */
     val Cool: Brush get() = Brush.linearGradient(listOf(Cyber.Cyan, Cyber.Violet.copy(alpha = 0.82f)))
@@ -70,12 +70,12 @@ object NexusBrushes {
         Brush.linearGradient(listOf(accent.copy(alpha = 0.6f), accent.copy(alpha = 0.12f), accent.copy(alpha = 0.4f)))
 }
 
-/** Chamfered silhouettes: HUD panels instead of soft rounded cards. */
+/** Shared panel and control radii. */
 object NexusShapes {
-    val ControlRadius = 9.dp
-    val CardRadius = 12.dp
-    val PanelRadius = 14.dp
-    val SheetRadius = 18.dp
+    val ControlRadius = 16.dp
+    val CardRadius = 19.dp
+    val PanelRadius = 22.dp
+    val SheetRadius = 26.dp
 
     val Control = RoundedCornerShape(ControlRadius)
     val Card = RoundedCornerShape(CardRadius)

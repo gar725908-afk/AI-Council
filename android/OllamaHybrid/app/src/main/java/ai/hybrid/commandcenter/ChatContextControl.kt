@@ -1,5 +1,12 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.glassKey
+import ai.hybrid.commandcenter.ui.crystal
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
 import ai.hybrid.commandcenter.nexus.MAX_CHAT_CONTEXT_TOKENS
 import ai.hybrid.commandcenter.nexus.ChatContextScale
 import ai.hybrid.commandcenter.ui.Cyber
@@ -57,25 +64,43 @@ internal fun ChatContextBar(chat: ChatController) {
     val tokens = chat.contextTokens
     var pending by rememberSaveable(chat.conversationId, tokens) { mutableStateOf<Int?>(null) }
     val shown = pending ?: tokens
+    val position = if (shown == 0) 0f else 1f + ChatContextScale.position(shown)
+    val rail = Cyber.Signature
+    val tick = Cyber.TextDim
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ChatContextControl(chat, preview = shown)
         Text("∞", style = CyberText.Title, color = if (shown == 0) Cyber.Cyan else Cyber.TextDim,
-            modifier = Modifier.clip(HudShapes.Small).clickable(role = Role.Button,
+            modifier = Modifier.crystal(CircleShape, Cyber.Cyan, control = shown == 0).clickable(role = Role.Button,
                 onClickLabel = "Автоматический контекст") {
                 pending = null
                 chat.setChatContextTokens(0)
             }.padding(horizontal = 10.dp, vertical = 8.dp).testTag("chat-context-infinity"))
         Slider(
-            value = if (shown == 0) 0f else 1f + ChatContextScale.position(shown),
+            value = position,
             onValueChange = { pending = if (it < 0.5f) 0 else ChatContextScale.tokens(it - 1f) },
             onValueChangeFinished = {
                 pending?.let { chat.setChatContextTokens(it) }
                 pending = null
             },
             valueRange = 0f..(1f + ChatContextScale.end),
-            colors = SliderDefaults.colors(thumbColor = Cyber.Cyan, activeTrackColor = Cyber.Cyan),
+            colors = SliderDefaults.colors(thumbColor = Cyber.Cyan, activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("chat-context-inline")
+                .drawBehind {
+                    val margin = 3.dp.toPx()
+                    val length = (size.width - 2 * margin).coerceAtLeast(0f)
+                    val from = Offset(margin, center.y)
+                    val to = Offset(margin + length, center.y)
+                    drawLine(tick.copy(alpha = 0.24f), from, to, 5.dp.toPx(), StrokeCap.Round)
+                    drawLine(rail, from, to, 3.dp.toPx(), StrokeCap.Round, alpha = 0.46f)
+                    repeat(11) { i ->
+                        drawCircle(tick, 1.15.dp.toPx(), Offset(margin + i * length / 10f, center.y))
+                    }
+                    val progress = position / (1f + ChatContextScale.end)
+                    if (progress > 0) drawLine(rail, from, Offset(margin + progress * length, center.y),
+                        5.dp.toPx(), StrokeCap.Round)
+                }
                 .semantics {
                     contentDescription = "Контекст в токенах, от автоматического до миллиона"
                     stateDescription = if (shown == 0) "Автоматически" else shown.toString()
@@ -100,9 +125,7 @@ private fun ChatContextControl(chat: ChatController, modifier: Modifier = Modifi
     Row(
         modifier
             .testTag("chat-context")
-            .clip(HudShapes.Small)
-            .background(accent.copy(alpha = 0.06f))
-            .border(1.dp, accent.copy(alpha = 0.22f), HudShapes.Small)
+            .glassKey(CircleShape, accent)
             .clickable(role = Role.Button, onClickLabel = "Настроить контекст чата") { open = true }
             .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,

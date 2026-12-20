@@ -1,5 +1,13 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.crystal
+import ai.hybrid.commandcenter.ui.glassKey
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.animation.core.animateDpAsState
 import ai.hybrid.commandcenter.nexus.VoiceInput
 import ai.hybrid.commandcenter.ui.Cyber
 import ai.hybrid.commandcenter.ui.CyberText
@@ -90,18 +98,20 @@ enum class AppTab(val label: String, @DrawableRes val icon: Int) {
 }
 
 /** Tools that open as a full page from «Модули» (or from other screens). */
-enum class ModulePage(val title: String, val subtitle: String, @DrawableRes val icon: Int, val accent: Color) {
-    BROWSER("Браузер", "Сайты и агент в браузере", NexIcons.Globe, Cyber.Cyan),
-    CONNECTORS("Плагины", "Магазин и аккаунты", NexIcons.Plug, Cyber.Magenta),
-    ARCHIVE("Архив", "Файлы, PDF и поиск по материалам", NexIcons.Archive, Cyber.Violet),
-    MODELS("Модели", "ИИ прямо на телефоне", NexIcons.Boxes, Cyber.Cyan),
-    MESH("Mesh", "Сеть своих телефонов", NexIcons.Network, Cyber.Magenta),
-    DEVICE("Устройство", "Состояние и управление телефоном", NexIcons.Smartphone, Cyber.Green),
-    REPAIRS("Ремонт", "Журнал ошибок и самоисправление", NexIcons.Wrench, Cyber.Amber),
-    STATUS("Мостик", "Состояние всех систем", NexIcons.Gauge, Cyber.Cyan),
-    PLATFORM("Платформа", "Расширения и обновления", NexIcons.Layers, Cyber.Violet),
-    SYSTEM("Система", "Хранилище и приватность", NexIcons.HardDrive, Cyber.TextDim),
-    MISSIONS("Миссии", "Текущая задача, агенты и журнал действий", NexIcons.Activity, Cyber.Violet)
+enum class ModulePage(val title: String, val subtitle: String, @DrawableRes val icon: Int, private val tint: () -> Color) {
+    BROWSER("Браузер", "Сайты и агент в браузере", NexIcons.Globe, { Cyber.Cyan }),
+    CONNECTORS("Плагины", "Магазин и аккаунты", NexIcons.Plug, { Cyber.Magenta }),
+    ARCHIVE("Архив", "Файлы, PDF и поиск по материалам", NexIcons.Archive, { Cyber.Violet }),
+    MODELS("Модели", "ИИ прямо на телефоне", NexIcons.Boxes, { Cyber.Cyan }),
+    MESH("Mesh", "Сеть своих телефонов", NexIcons.Network, { Cyber.Magenta }),
+    DEVICE("Устройство", "Состояние и управление телефоном", NexIcons.Smartphone, { Cyber.Green }),
+    REPAIRS("Ремонт", "Журнал ошибок и самоисправление", NexIcons.Wrench, { Cyber.Amber }),
+    STATUS("Мостик", "Состояние всех систем", NexIcons.Gauge, { Cyber.Cyan }),
+    PLATFORM("Платформа", "Расширения и обновления", NexIcons.Layers, { Cyber.Violet }),
+    SYSTEM("Система", "Хранилище и приватность", NexIcons.HardDrive, { Cyber.TextDim }),
+    MISSIONS("Миссии", "Текущая задача, агенты и журнал действий", NexIcons.Activity, { Cyber.Violet });
+
+    val accent: Color get() = tint()
 }
 
 /** Bottom dock with a separate touch area for every destination and voice. */
@@ -113,14 +123,23 @@ fun CyberDock(
     onCore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = HudShapes.Card
+    val shape = RoundedCornerShape(29.dp)
+    val motion = MotionPolicy.animates(LocalEffects.current.effective)
     BoxWithConstraints(
         modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp)
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Cyber.PanelHigh, Cyber.Panel)))
-            .border(1.dp, Cyber.Cyan.copy(alpha = 0.22f), shape)
-            .padding(horizontal = 3.dp, vertical = 5.dp)
+            .crystal(shape, Cyber.Violet, base = Cyber.Panel, edge = 0.54f)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
     ) {
+        val cell = maxWidth / (AppTab.entries.size + 1)
+        val index = selected.ordinal + if (selected.ordinal >= AppTab.COUNCIL.ordinal) 1 else 0
+        val x by animateDpAsState(cell * index, tween(if (motion) 260 else 0), label = "destination")
+        Box(
+            Modifier.offset(x = x).width(cell).height(54.dp).padding(horizontal = 1.dp)
+                .glassKey(RoundedCornerShape(21.dp)),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Box(Modifier.width(20.dp).height(2.dp).background(Cyber.Cyan, CircleShape))
+        }
         val compact = maxWidth < 355.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.18f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AppTab.entries.forEach { tab ->
@@ -136,12 +155,11 @@ fun CyberDock(
 @Composable
 private fun DockItem(tab: AppTab, active: Boolean, compact: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val color by animateColorAsState(if (active) Cyber.Cyan else Cyber.TextDim, tween(160), label = "dock")
-    val shape = HudShapes.Small
+    val shape = RoundedCornerShape(21.dp)
     Column(
         modifier
             .heightIn(min = 54.dp)
             .clip(shape)
-            .background(if (active) Cyber.Cyan.copy(alpha = 0.13f) else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onClick)
             .testTag("tab-" + tab.name.lowercase())
             .semantics {
@@ -152,15 +170,15 @@ private fun DockItem(tab: AppTab, active: Boolean, compact: Boolean, modifier: M
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
     ) {
-        NexIcon(tab.icon, tint = color, size = 21.dp)
+        NexIcon(tab.icon, tint = color, size = if (active) 23.dp else 21.dp)
         if (!compact || active) {
-            Text(tab.label, style = CyberText.Label.copy(fontSize = 10.sp, letterSpacing = 0.sp), color = color,
+            Text(tab.label, style = CyberText.Label.copy(fontSize = if (compact) 9.sp else 10.sp, letterSpacing = 0.sp), color = color,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
     }
 }
 
-/** The voice core: a lit disc with a turning HUD ring, coloured by the real state. */
+/** The voice core: a lit disc with a spectral ring, coloured by the real state. */
 @Composable
 private fun CoreButton(state: NexState, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val accent = when (state) {
@@ -170,16 +188,19 @@ private fun CoreButton(state: NexState, onClick: () -> Unit, modifier: Modifier 
         else -> Cyber.Cyan
     }
     Box(
-        modifier.size(48.dp).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.32f), Cyber.PanelHigh)))
-            .border(1.dp, accent.copy(alpha = 0.55f), CircleShape)
+        modifier.size(52.dp).clip(CircleShape)
+            .background(Brush.sweepGradient(listOf(accent, Cyber.Violet, Cyber.Magenta, accent)))
             .clickable(role = Role.Button, onClick = onClick)
             .testTag("voice-core")
             .semantics { contentDescription = "Голос: говорить с NEX" },
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            NexIcon(NexIcons.Mic, tint = Cyber.Text, size = 22.dp)
+        Box(
+            Modifier.size(49.dp).background(Cyber.Void, CircleShape).padding(3.dp)
+                .glassKey(CircleShape, accent, filled = true),
+            contentAlignment = Alignment.Center
+        ) {
+            NexIcon(NexIcons.Mic, tint = Cyber.OnNeon, size = 24.dp)
         }
     }
 }
@@ -193,11 +214,11 @@ fun TabHeader(title: String, subtitle: String, @DrawableRes icon: Int, accent: C
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
-            Modifier.size(40.dp).clip(ai.hybrid.commandcenter.ui.HudShapes.Small).background(accent.copy(alpha = 0.12f)),
+            Modifier.size(48.dp).glassKey(HudShapes.Card, accent),
             contentAlignment = Alignment.Center
-        ) { NexIcon(icon, tint = accent, size = 22.dp) }
+        ) { NexIcon(icon, tint = accent, size = 25.dp) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = CyberText.Title.copy(letterSpacing = 0.4.sp), color = Cyber.Text)
+            Text(title, style = CyberText.Title.copy(fontSize = 22.sp, lineHeight = 27.sp, letterSpacing = 0.4.sp), color = Cyber.Text)
             Text(subtitle, style = NexusTypography.bodySmall, color = Cyber.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         trailing()
@@ -215,10 +236,10 @@ fun ModulesTab(onOpen: (ModulePage) -> Unit, modifier: Modifier = Modifier) {
         ) {
             val pages = ModulePage.entries
             for (row in pages.chunked(2)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (page in row) {
                         HudTile(
-                            page.icon, page.title, Modifier.weight(1f).testTag("module-" + page.name.lowercase()),
+                            page.icon, page.title, Modifier.weight(1f).fillMaxHeight().testTag("module-" + page.name.lowercase()),
                             subtitle = page.subtitle,
                             index = String.format(java.util.Locale.ROOT, "%02d", page.ordinal + 1),
                             accent = page.accent
@@ -374,7 +395,7 @@ fun VoiceOverlay(chat: ChatController, onClose: () -> Unit, onNeedSetup: () -> U
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                NexHoloStage(state, LocalEffects.current.effective, size = 140.dp, speaking = chat.speaking, level = smooth)
+                NexHoloStage(state, LocalEffects.current.effective, size = 204.dp, speaking = chat.speaking, level = smooth)
                 Text(
                     transcript.ifBlank { if (asked) "" else line },
                     style = CyberText.Heading.copy(fontSize = 18.sp, lineHeight = 24.sp),

@@ -1,5 +1,6 @@
 package ai.hybrid.commandcenter.ui
 
+import androidx.compose.foundation.shape.CircleShape
 import ai.hybrid.commandcenter.R
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -84,8 +85,8 @@ object Cyber {
 
     // Signals mean the same in every theme.
     val Green: Color get() = if (ThemeState.theme.isLight) Color(0xFF26734D) else Color(0xFF4ADE80)
-    val Amber: Color get() = if (ThemeState.theme.isLight) Color(0xFF86540A) else Color(0xFFE8A030)
-    val Red: Color get() = if (ThemeState.theme.isLight) Color(0xFFB3261E) else Color(0xFFCF4A4A)
+    val Amber: Color get() = if (ThemeState.theme.isLight) Color(0xFF86540A) else Color(0xFFFFC46D)
+    val Red: Color get() = if (ThemeState.theme.isLight) Color(0xFFB3261E) else Color(0xFFFF829A)
 
     val Text: Color get() = p.text
     val TextDim: Color get() = p.textDim
@@ -143,16 +144,16 @@ object CyberText {
 }
 
 object HudShapes {
-    /** Two opposite chamfers: the signature HUD panel silhouette. */
-    fun chamfer(cut: Dp) = RoundedCornerShape(cut)
+    /** One corner family across navigation, cards and controls. */
+    fun chamfer(cut: Dp) = RoundedCornerShape(cut * 1.5f)
 
     val Panel = chamfer(14.dp)
     val Card = chamfer(12.dp)
     val Control = chamfer(9.dp)
     val Small = chamfer(6.dp)
 
-    /** Octagon for icon buttons. */
-    val Octagon = RoundedCornerShape(14.dp)
+    /** Small glass key for icon buttons. */
+    val Octagon = RoundedCornerShape(16.dp)
 }
 
 /** Lit accents along the two chamfers, extended a little along the edges. */
@@ -191,11 +192,7 @@ fun DrawScope.drawChamferAccents(accent: Color, cut: Float, extension: Float = 1
     }
 }
 
-/**
- * The HUD panel surface: dark translucent fill (the city never speckles the
- * text), a faint tint of the accent at the top, a gradient hairline border
- * and lit chamfer accents drawn outside the clip.
- */
+/** Tinted glass surface shared by panels and selectable rows. */
 fun Modifier.hud(
     accent: Color = Cyber.Cyan,
     cut: Dp = 12.dp,
@@ -203,26 +200,11 @@ fun Modifier.hud(
     borderAlpha: Float = 0.16f,
     accents: Boolean = false
 ): Modifier {
-    val shape = HudShapes.chamfer(cut)
-    return this
-        .drawWithContent {
-            drawContent()
-            if (accents) drawChamferAccents(accent, cut.toPx())
-        }
-        .clip(shape)
-        .background(fill)
-        .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.025f), Color.Transparent)))
-        .border(
-            1.dp,
-            Brush.linearGradient(
-                listOf(
-                    accent.copy(alpha = borderAlpha),
-                    accent.copy(alpha = borderAlpha * 0.22f),
-                    accent.copy(alpha = borderAlpha * 0.65f)
-                )
-            ),
-            shape
-        )
+    return crystal(
+        shape = HudShapes.chamfer(cut), tint = accent, base = fill,
+        edge = if (accents) 0.78f else borderAlpha.coerceAtLeast(0.28f),
+        control = accents
+    )
 }
 
 @Composable
@@ -297,15 +279,10 @@ fun HudButton(
     val base = modifier
         .heightIn(min = height)
         .alpha(if (enabled) 1f else 0.42f)
-        .clip(shape)
     val surface = when (style) {
-        HudButtonStyle.Primary -> base.background(
-            Brush.horizontalGradient(listOf(tint, lerp(tint, Color.White, 0.25f)))
-        )
-        HudButtonStyle.Secondary, HudButtonStyle.Danger -> base
-            .background(tint.copy(alpha = 0.06f))
-            .border(1.dp, tint.copy(alpha = 0.20f), shape)
-        HudButtonStyle.Ghost -> base.border(1.dp, Cyber.Line, shape)
+        HudButtonStyle.Primary -> base.glassKey(shape, tint, filled = true)
+        HudButtonStyle.Secondary, HudButtonStyle.Danger -> base.glassKey(shape, tint)
+        HudButtonStyle.Ghost -> base.crystal(shape, tint, edge = 0.20f)
     }
     val content = when (style) {
         HudButtonStyle.Primary -> Cyber.OnNeon
@@ -324,7 +301,7 @@ fun HudButton(
     }
 }
 
-/** Octagonal icon button with a lit rim. */
+/** Glass icon button with a lit rim. */
 @Composable
 fun HudIconButton(
     @DrawableRes icon: Int,
@@ -349,11 +326,7 @@ fun HudIconButton(
             Modifier
                 .size(size)
                 .alpha(if (enabled) 1f else 0.4f)
-                .clip(shape)
-                .then(
-                    if (filled) Modifier.background(Brush.linearGradient(listOf(tint, lerp(tint, Color.White, 0.3f))))
-                    else Modifier.background(Color(0xCC060C19)).border(1.dp, tint.copy(alpha = 0.45f), shape)
-                ),
+                .glassKey(shape, tint, filled),
             contentAlignment = Alignment.Center
         ) {
             NexIcon(
@@ -379,7 +352,8 @@ fun HudTile(
 ) {
     Column(
         modifier
-            .hud(accent, cut = 10.dp, borderAlpha = 0.32f)
+            .hud(accent, cut = 14.dp, borderAlpha = 0.46f)
+            .tileOrbit(accent)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -387,14 +361,12 @@ fun HudTile(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(34.dp)
-                    .clip(HudShapes.Small)
-                    .background(accent.copy(alpha = 0.12f))
-                    .border(1.dp, accent.copy(alpha = 0.5f), HudShapes.Small),
+                    .size(40.dp)
+                    .glassKey(HudShapes.Control, accent),
                 contentAlignment = Alignment.Center
-            ) { NexIcon(icon, tint = accent, size = 18.dp) }
+            ) { NexIcon(icon, tint = accent, size = 21.dp) }
             Spacer(Modifier.weight(1f))
-            if (index != null) Text(index, style = CyberText.Label, color = accent.copy(alpha = 0.55f))
+            if (index != null) Text(index, style = CyberText.Mono, color = Cyber.TextDim)
         }
         Text(title, style = CyberText.Heading, color = Cyber.Text, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
@@ -409,15 +381,13 @@ fun HudTile(
 fun HudChip(text: String, color: Color, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Row(
         modifier
-            .clip(HudShapes.Small)
-            .background(color.copy(alpha = 0.06f))
-            .border(1.dp, color.copy(alpha = 0.18f), HudShapes.Small)
+            .crystal(CircleShape, color, edge = 0.38f)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Box(Modifier.size(6.dp).background(color))
+        Box(Modifier.size(7.dp).background(color, CircleShape))
         Text(cjkAware(text), style = CyberText.Label, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -461,9 +431,7 @@ fun HudTextField(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clip(HudShapes.Control)
-                .background(Color(0xE6040913))
-                .border(1.dp, accent.copy(alpha = if (enabled) 0.18f else 0.10f), HudShapes.Control)
+                .crystal(HudShapes.Control, accent, base = Cyber.Night, edge = if (enabled) 0.35f else 0.14f)
                 .padding(horizontal = 14.dp, vertical = 13.dp),
             contentAlignment = Alignment.CenterStart
         ) {

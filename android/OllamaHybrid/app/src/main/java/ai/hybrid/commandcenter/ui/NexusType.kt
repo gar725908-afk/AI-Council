@@ -8,7 +8,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
@@ -135,8 +135,8 @@ private fun nexusColorScheme() = if (ThemeState.theme.isLight) {
     darkColorScheme(
         primary = NexusColors.NeonCyan,
         onPrimary = Cyber.OnNeon,
-        primaryContainer = Color(0xFF302719),
-        onPrimaryContainer = Color(0xFFF0E2C7),
+        primaryContainer = Cyber.PanelHigh,
+        onPrimaryContainer = Cyber.CyanSoft,
         secondary = NexusColors.NeonMagenta,
         onSecondary = Color(0xFF17121F),
         tertiary = NexusColors.NeonViolet,
@@ -158,11 +158,11 @@ private fun nexusColorScheme() = if (ThemeState.theme.isLight) {
 }
 
 private val NexusMaterialShapes = Shapes(
-    extraSmall = CutCornerShape(5.dp),
-    small = CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp),
-    medium = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp),
-    large = CutCornerShape(topStart = 16.dp, bottomEnd = 16.dp),
-    extraLarge = CutCornerShape(topStart = 20.dp, bottomEnd = 20.dp)
+    extraSmall = RoundedCornerShape(5.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 /**

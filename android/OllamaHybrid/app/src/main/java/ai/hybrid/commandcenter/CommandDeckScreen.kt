@@ -1,5 +1,10 @@
 package ai.hybrid.commandcenter
 
+import ai.hybrid.commandcenter.ui.NexusMark
+import ai.hybrid.commandcenter.ui.CyberText
+import ai.hybrid.commandcenter.ui.glassKey
+import ai.hybrid.commandcenter.ui.NexHoloStage
+import androidx.compose.foundation.shape.CircleShape
 import ai.hybrid.commandcenter.androidbridge.DeviceDiagnostics
 import ai.hybrid.commandcenter.androidbridge.DeviceInspector
 import ai.hybrid.commandcenter.nexus.AgentJournalRecord
@@ -232,7 +237,7 @@ fun CommandDeckScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { TopBar(onNavigate, chat) }
         if (companionCard != null) item { companionCard() }
@@ -344,7 +349,9 @@ fun CommandDeckScreen(
 @Composable
 private fun TopBar(onNavigate: (DeckTarget) -> Unit, chat: ChatController?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("NEXUS", style = NexusText.Wordmark, modifier = Modifier.weight(1f), maxLines = 1)
+        NexusMark(Modifier.size(33.dp))
+        Spacer(Modifier.width(10.dp))
+        Text("NEXUS", style = CyberText.Wordmark, modifier = Modifier.weight(1f), maxLines = 1)
         CircleIconButton(
             NexIcons.Settings2,
             onClick = { onNavigate(DeckTarget.SETTINGS) },
@@ -366,7 +373,7 @@ private fun Greeting(nowMillis: Long) {
     }
     val date = SimpleDateFormat("EEEE, d MMMM", RU).format(Date(nowMillis)).replaceFirstChar { it.titlecase(RU) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(greeting, style = MaterialTheme.typography.displaySmall, color = NexusColors.TextPrimary)
+        Text(greeting, style = CyberText.Hero)
         Text(date, style = MaterialTheme.typography.bodyMedium, color = NexusColors.TextSecondary)
     }
 }
@@ -385,7 +392,8 @@ private fun Hero(
 ) {
     GlassCard(
         shape = NexusShapes.Sheet,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
+        accent = nexState.color,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
         spacing = 6.dp
     ) {
         Row(
@@ -393,12 +401,11 @@ private fun Hero(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(Modifier.size(52.dp).clip(NexusShapes.Card)
-                .background(Brush.linearGradient(listOf(nexState.color.copy(alpha = 0.23f), NexusColors.RaisedSurface)))
-                .border(1.dp, nexState.color.copy(alpha = 0.38f), NexusShapes.Card),
+            Box(
+                Modifier.size(72.dp).glassKey(CircleShape, nexState.color),
                 contentAlignment = Alignment.Center
             ) {
-                NexHoloAvatar(nexState, mode, size = 48.dp)
+                NexHoloStage(nexState, mode, size = 70.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Tag("NEX · " + nexState.title, nexState.color)
@@ -813,7 +820,7 @@ private fun RowScope.QuickAction(@DrawableRes icon: Int, label: String, accent: 
     ) {
         Box {
             Box(
-                Modifier.size(42.dp).clip(NexusShapes.Card).background(accent.copy(alpha = 0.13f)),
+                Modifier.size(42.dp).glassKey(NexusShapes.Card, accent),
                 contentAlignment = Alignment.Center
             ) { NexIcon(icon, tint = accent, size = 22.dp) }
             if (badge != null) {
