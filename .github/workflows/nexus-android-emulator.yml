@@ -56,6 +56,21 @@ jobs:
         working-directory: android/OllamaHybrid
         run: gradle --no-daemon --stacktrace -Pnexus.emulatorAbi=true :app:assembleDebug :app:assembleDebugAndroidTest :app:compileDebugUnitTestKotlin
 
+      - name: Render the six themes with the JVM Android renderer
+        continue-on-error: true
+        working-directory: android/OllamaHybrid
+        run: >-
+          gradle --no-daemon -Pnexus.emulatorAbi=true -Pnexus.screenshots=true
+          :app:testDebugUnitTest --tests 'ai.hybrid.commandcenter.gallery.ThemeGalleryTest.t01HomeNeon'
+      - name: Save independent theme previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-theme-previews
+          path: android/OllamaHybrid/app/build/gallery/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Start Ollama with a small model on the runner
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
@@ -80,7 +95,7 @@ jobs:
           ram-size: ${{ inputs.gemma && '6144M' || '4096M' }}
           disk-size: 8000M
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none -no-snapshot
           working-directory: android/OllamaHybrid
           script: bash scripts/emulator-smoke.sh
 

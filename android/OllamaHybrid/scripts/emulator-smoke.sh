@@ -109,7 +109,7 @@ if [[ "$density" =~ ^[0-9]+$ ]]; then
 fi
 adb logcat -c
 mkfifo "$OUT/progress.pipe"
-adb logcat -v brief -s NexusSmoke:I AndroidRuntime:E ActivityManager:W libc:F > "$OUT/progress.pipe" &
+adb logcat -v brief -s NexusSmoke:I AndroidRuntime:E ActivityManager:I libc:F TestRunner:I > "$OUT/progress.pipe" &
 log_pid=$!
 while IFS= read -r line; do
   echo "$line"
@@ -132,6 +132,10 @@ kill "$log_pid" 2>/dev/null || true
 wait "$progress_pid" || true
 rm -f "$OUT/progress.pipe"
 tail -n 40 "$OUT/screen-progress.txt" || true
+if [ "$INSTRUMENT_EXIT" -ne 0 ]; then
+  cat /sys/fs/cgroup/memory.events 2>/dev/null || true
+  adb get-state || true
+fi
 df -h "$OUT"
 free -m
 if ! instrumentation_ok "$OUT/instrument.txt" "$INSTRUMENT_EXIT"; then

@@ -82,11 +82,22 @@ class ThemeGalleryTest {
     private fun home(theme: NexusTheme, name: String) {
         ThemeState.theme = theme
         compose.setContent { NexusApp() }
-        awaitText("Письмо, пост")
+        compose.waitUntil(30_000) {
+            compose.onAllNodesWithTag("core-status", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
         compose.onRoot().captureRoboImage(shot(name))
     }
 
-    @Test fun t01HomeNeon() = home(NexusTheme.NEON_CITY, "t01_home_neon")
+    @Test
+    fun t01HomeNeon() {
+        home(NexusTheme.NEON_CITY, "t01_home_neon")
+        for (theme in NexusTheme.entries.filterNot { it == NexusTheme.NEON_CITY }) {
+            compose.runOnIdle { ThemeState.theme = theme }
+            compose.waitForIdle()
+            compose.onRoot().captureRoboImage(shot("home_" + theme.id))
+        }
+    }
     @Test fun t02HomeCosmos() = home(NexusTheme.COSMOS, "t02_home_cosmos")
     @Test fun t03HomeAnime() = home(NexusTheme.ANIME, "t03_home_anime")
 
