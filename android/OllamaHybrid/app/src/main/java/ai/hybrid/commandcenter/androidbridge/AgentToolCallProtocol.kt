@@ -76,16 +76,26 @@ object AgentToolCallProtocol {
         }
     }
 
-    /** Local models only need the wire format and argument definitions. */
-    fun localSchema(registry: BridgeToolRegistry): String {
-        val tools = registry.all().sortedBy { it.id }
-        if (tools.isEmpty()) return ""
+    /** Executable tool documentation shared by every local model backend. */
+    fun localSchema(registry: BridgeToolRegistry, deviceAwarenessContext: String = ""): String {
+        if (registry.all().isEmpty()) return ""
         return buildString {
-            appendLine(ENVELOPE)
-            tools.forEach { tool ->
-                append(tool.id).append(' ').appendLine(tool.agentInputSchema)
+            appendLine(systemInstruction(registry, deviceAwarenessContext = deviceAwarenessContext))
+            appendLine("Выполнение действий пользователя происходит через инструменты NEXUS. " +
+                "Для выполнения действия отправь вызов инструмента в указанном формате. " +
+                "NEXUS выполнит его автоматически и вернёт NEXUS_TOOL_RESULT. " +
+                "Используй результат для следующего действия или ответа пользователю.")
+            appendLine("Один вызов на ответ, после результата можно вызвать следующий инструмент. " +
+                "Команда в обычном блоке кода отображается как текст. " +
+                "Для выполнения команды помести её в arguments.command внутри nexus_tool_call.")
+            for (id in listOf("shell.exec", "termux.exec", "shizuku.shell", "root.shell")) {
+                if (registry.get(id) != null) {
+                    appendLine("Пример формата для $id:")
+                    appendLine(OPEN + JSONObject().put("toolId", id)
+                        .put("arguments", JSONObject().put("command", "id")).toString() + CLOSE)
+                }
             }
-        }
+        }.trim()
     }
 
     /** Build the live model-facing catalogue from the app-scoped registry. */

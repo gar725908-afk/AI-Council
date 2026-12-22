@@ -21,10 +21,10 @@ class AgentToolCallProtocolTest {
             BridgeResult(true, transport, "executed")
     }
 
-    @Test fun localSchemaHasNoDescriptionOrDevicePrompt() {
+    @Test fun localSchemaIncludesToolPurposeArgumentsAndExecutionFormat() {
         val registry = BridgeToolRegistry().apply { register(TestTool("camera.inspect")) }
         val data = AgentToolCallProtocol.localSchema(registry)
-        assertFalse(data.contains("Registered extension"))
+        assertTrue(data.contains("Registered extension test tool."))
         assertTrue(data.contains("camera.inspect"))
         assertTrue(data.contains("value"))
         assertTrue(data.contains(AgentToolCallProtocol.ENVELOPE))

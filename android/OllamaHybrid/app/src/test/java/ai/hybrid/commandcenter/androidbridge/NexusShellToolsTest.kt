@@ -29,7 +29,16 @@ class NexusShellToolsTest {
             assertNotNull("Local model must see $id", registry.get(id))
             val parsed = AgentToolCallProtocol.parse(call(id), registry)
             assertTrue("$id must be callable without manual console", parsed is AgentToolParseResult.Call)
-            assertTrue(AgentToolCallProtocol.systemInstruction(registry).contains(id))
+            val tool = registry.get(id)!!
+            val documentation = AgentToolCallProtocol.localSchema(registry, "EXECUTION HOST: Android")
+            assertTrue(documentation.contains(tool.agentDescription))
+            assertTrue(documentation.contains(tool.agentInputSchema))
+            assertTrue(documentation.contains("EXECUTION HOST: Android"))
+            assertTrue(documentation.contains("NEXUS_TOOL_RESULT"))
+            val examples = Regex("<nexus_tool_call>.*?</nexus_tool_call>").findAll(documentation)
+                .map { AgentToolCallProtocol.parse(it.value, registry) }
+                .filterIsInstance<AgentToolParseResult.Call>().toList()
+            assertTrue(examples.any { it.proposal.toolId == id && it.proposal.arguments["command"] == "id" })
         }
     }
 

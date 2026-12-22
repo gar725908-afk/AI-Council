@@ -590,7 +590,7 @@ class ChatController(context: Context, private val scope: CoroutineScope) {
                 val toolInstructions = withContext(Dispatchers.IO) {
                     if (!runProvider.isLocalChatProvider()) runtime.refreshMcpToolsIfNeeded()
                     val registry = runtime.registryForChat(runOnDevice)
-                    if (localPrompt) AgentToolCallProtocol.localSchema(registry)
+                    if (localPrompt) AgentToolCallProtocol.localSchema(registry, runtime.deviceAwarenessContext())
                     else AgentToolCallProtocol.systemInstruction(
                         registry = registry,
                         deviceAwarenessContext = runtime.deviceAwarenessContext()
